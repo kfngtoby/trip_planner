@@ -2,11 +2,11 @@
 const discoveryLabel = (en, zh) => language === 'zh' ? zh : en;
 const discoveryTypes = {
  food:[['any','Any','不限'],['ramen','Ramen','拉麵'],['sushi','Sushi','壽司'],['dessert','Café','咖啡甜品'],['udon','Udon','烏冬'],['yakiniku','Yakiniku','燒肉']],
- shop:[['any','Any','不限'],['clothes','Fashion & cosmetics','時裝・美妝'],['tcg','Pokémon & cards','寶可夢・卡牌'],['budget','Shopping','購物'],['beauty','Beauty & drugstores','美妝藥妝'],['arcade','Arcade','遊樂場']]
+ shop:[['any','All','全部'],['clothes','Fashion & vintage','時裝・古著'],['tcg','Pokémon & cards','寶可夢・卡牌'],['budget','100-yen & discount','百円・折扣'],['beauty','Beauty & drugstores','美妝藥妝'],['arcade','Arcade','遊樂場'],['food','Food & café','美食・咖啡']]
 };
-const discTerms={ramen:'ramen|ラーメン|拉麵|拉面|中華そば',sushi:'sushi|寿司|鮨|壽司',dessert:'dessert|cafe|café|coffee|スイーツ|喫茶|カフェ|甜品',local:'おでん|郷土料理|姫路グルメ',italian:'italian|pizza|pasta|イタリアン|ピザ|意大利',udon:'udon|うどん|烏冬',arcade:'arcade|game.cent|ゲームセンター|ゲーセン|アミューズメント|遊樂|電玩',yakiniku:'yakiniku|焼肉|焼き肉|燒肉',izakaya:'izakaya|居酒屋',okonomi:'okonomiyaki|お好み焼|大阪燒|もんじゃ',clothes:'clothes|fashion|boutique|古着|服飾|衣料|streetwear',tcg:'trading.cards|card.shop|トレカ|カードショップ|ポケカ|卡牌|pokemon|カードラボ|card.labo|晴れる屋|hareruya|ドラゴンスター|カードキングダム|card.kingdom|ポケモンセンター|pokemon.center|ホビー',budget:'100円|100.yen|daiso|ダイソー|セリア|cando|discount|budget store|ディスカウント|secondhand|中古|平價',beauty:'cosmetics|chemist|drugstore|pharmacy|薬局|ドラッグ|美妝',hobby:'hobby|collectibles|toys|ホビー|中古玩具'};
+const discTerms={ramen:'ramen|ラーメン|拉麵|拉面|中華そば',sushi:'sushi|寿司|鮨|壽司',dessert:'dessert|cafe|café|coffee|スイーツ|喫茶|カフェ|甜品',local:'おでん|郷土料理|姫路グルメ',italian:'italian|pizza|pasta|イタリアン|ピザ|意大利',udon:'udon|うどん|烏冬',arcade:'arcade|game.cent|ゲームセンター|ゲーセン|アミューズメント|遊樂|電玩',yakiniku:'yakiniku|焼肉|焼き肉|燒肉',izakaya:'izakaya|居酒屋',okonomi:'okonomiyaki|お好み焼|大阪燒|もんじゃ',clothes:'clothes|fashion|boutique|古着|服飾|衣料|streetwear',tcg:'trading.cards|card.shop|トレカ|カードショップ|ポケカ|卡牌|pokemon|カードラボ|card.labo|晴れる屋|hareruya|ドラゴンスター|カードキングダム|card.kingdom|ポケモンセンター|pokemon.center|ホビー',budget:'100円|100.yen|daiso|ダイソー|セリア|cando|discount|budget store|ディスカウント|secondhand|中古|平價',beauty:'cosmetics|chemist|drugstore|pharmacy|薬局|ドラッグ|美妝',hobby:'hobby|collectibles|toys|ホビー|中古玩具',food:'restaurant|izakaya|食堂|レストラン|居酒屋|美食'};
 const discRef = {tcg:[['ポケカ シングル','Pokémon singles'],['ポケカ','Pokémon'],['ワンピースカード','One Piece'],['遊戯王','Yu-Gi-Oh!'],['MTG','MTG'],['シングル','Singles'],['未開封','Sealed']],clothes:[['古着','Vintage / second-hand'],['ストリート','Streetwear'],['ベーシック','Basics']],budget:[['100円','100-yen'],['discount','Discount'],['中古','Second-hand']]};
-const discJP={any:'',ramen:'ラーメン',sushi:'寿司',dessert:'カフェ スイーツ',local:'郷土料理',italian:'イタリアン',udon:'うどん',arcade:'ゲームセンター',yakiniku:'焼肉',izakaya:'居酒屋',okonomi:'お好み焼き',clothes:'古着 ファッション',tcg:'トレカ カードショップ',budget:'100円ショップ',beauty:'ドラッグストア',hobby:'ホビーショップ'};
+const discJP={any:'',ramen:'ラーメン',sushi:'寿司',dessert:'カフェ スイーツ',local:'郷土料理',italian:'イタリアン',udon:'うどん',arcade:'ゲームセンター',yakiniku:'焼肉',izakaya:'居酒屋',okonomi:'お好み焼き',clothes:'古着 ファッション',tcg:'トレカ カードショップ',budget:'100円ショップ',beauty:'ドラッグストア',hobby:'ホビーショップ',food:'グルメ レストラン'};
 const discFixAll=()=>{try{return JSON.parse(localStorage.getItem('trip-disc-fix-v1'))||{}}catch{return {}}};
 function discFixPut(p,patch){const c=discFixAll(),k=discId(p);c[k]={...c[k],...patch};try{localStorage.setItem('trip-disc-fix-v1',JSON.stringify(c));}catch{}}
 const discNorm=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'');
@@ -26,6 +26,15 @@ function discoveryButtons(d){return `<div class="discover-buttons"><button type=
 const discBtn=(act,text)=>`<button type="button" data-disc="${act}">${esc(text)}</button>`;
 const discOptions=(rows,value)=>rows.map(([id,en,zh])=>`<option value="${esc(id)}" ${id===value?'selected':''}>${esc(zh?discoveryLabel(en,zh):en)}</option>`).join('');
 const discArea=s=>discNorm(s).replaceAll('姫路','himeji').replaceAll('姬路','himeji');
+/* Spots with no coordinates (lat/lon NaN) still match by city, district name or note text, so they are not silently dropped. */
+const discDistrict={sannomiya:'kobe',三宮:'kobe',motomachi:'kobe',元町:'kobe',kitano:'kobe',北野:'kobe',神戸:'kobe',akihabara:'tokyo',秋葉原:'tokyo',nakano:'tokyo',中野:'tokyo',shibuya:'tokyo',渋谷:'tokyo',harajuku:'tokyo',原宿:'tokyo',ikebukuro:'tokyo',池袋:'tokyo',shinjuku:'tokyo',新宿:'tokyo',asakusa:'tokyo',浅草:'tokyo',kinshicho:'tokyo',錦糸町:'tokyo',machida:'tokyo',町田:'tokyo',kichijoji:'tokyo',吉祥寺:'tokyo',東京:'tokyo',姫路:'himeji',高松:'takamatsu',岡山:'okayama',鳥取:'tottori'};
+const discUnpinned=(p,area)=>{
+ const ar=discArea(area);if(!ar)return false;
+ const cc=discArea(p.city),hay=discArea([p.city,p.name,p.jp,p.note].join(' '));
+ if(cc&&(ar.includes(cc)||cc.includes(ar)))return true;
+ if(hay.includes(ar))return true;
+ return Object.entries(discDistrict).some(([k,v])=>ar.includes(discNorm(k))&&(cc===v||hay.includes(v)));
+};
 const discImports=()=>{try{return JSON.parse(localStorage.getItem('trip-discovery-v1'))||[]}catch{return []}};
 const discLink=(url,text)=>`<a class="btn" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>`;
 /* Overpass search: filter by type on the server (so busy areas don't hit the result cap before the type filter runs),
@@ -41,6 +50,7 @@ const discOsmSpec={
  yakiniku:{re:'yakiniku|焼肉|焼き肉|燒肉',tags:['[cuisine~"yakiniku|barbecue|korean_bbq",i]']},
  izakaya:{re:'izakaya|居酒屋',tags:['[amenity=pub]','[cuisine~"izakaya",i]']},
  okonomi:{re:'okonomiyaki|お好み焼|大阪燒|もんじゃ',tags:['[cuisine~"okonomiyaki|monjayaki",i]']},
+ food:{re:'restaurant|cafe|café|食堂|レストラン|カフェ|居酒屋',tags:['[amenity~"^(restaurant|cafe|fast_food|ice_cream|pub)$"]']},
  clothes:{re:'clothes|fashion|boutique|古着|服飾|衣料|streetwear',tags:['[shop~"^(clothes|fashion|boutique|second_hand|fashion_accessories)$"]']},
  tcg:{re:'trading.cards|card.shop|トレカ|カードショップ|ポケカ|卡牌|pokemon|ポケモン|遊戯王|TCG|カードラボ|card.labo|晴れる屋|hareruya|ドラゴンスター|カードキングダム|card.kingdom|ポケモンセンター|pokemon.center|ホビー',tags:['[shop~"^(trading_cards|collector|games|toys|hobby|anime)$"]']},
  budget:{re:'100円|100.yen|daiso|ダイソー|セリア|cando|キャンドゥ|discount|ディスカウント|ドン・キホーテ|donki|中古',tags:['[shop~"^(variety_store|discount|second_hand|department_store)$"]']},
@@ -62,9 +72,10 @@ function discDayHours(oh,date){
 }
 const discGames=[['','All','全部'],['ポケカ','Pokémon','寶可夢'],['ワンピースカード','One Piece','海賊王'],['遊戯王','Yu-Gi-Oh!','遊戯王'],['MTG','MTG','MTG']],discGameRe={'ポケカ':'ポケカ|ポケモン|pok[eé]mon|寶可夢','ワンピースカード':'one piece|ワンピース','遊戯王':'遊戯王|yu.?gi.?oh','MTG':'mtg|magic'};
 function discOverpassQuery(food,type,km,p){
- const base=food?'[amenity~"^(restaurant|cafe|fast_food|ice_cream)$"]':'[shop]', around=`(around:${km*1000},${p.lat},${p.lon})`, spec=discOsmSpec[type];
+ const isFood=food||type==='food';
+ const base=isFood?'[amenity~"^(restaurant|cafe|fast_food|ice_cream)$"]':'[shop]', around=`(around:${km*1000},${p.lat},${p.lon})`, spec=discOsmSpec[type];
  const sel=spec?[...spec.tags,...['name','name:ja','name:en','brand','brand:ja'].map(k=>`${base}["${k}"~"${spec.re}",i]`)]
-  :[food?base:'[shop~"^(clothes|fashion|boutique|second_hand|variety_store|discount|chemist|cosmetics|games|toys|hobby|trading_cards|collector|department_store)$"]'];
+  :[isFood?base:'[shop~"^(clothes|fashion|boutique|second_hand|variety_store|discount|chemist|cosmetics|games|toys|hobby|trading_cards|collector|department_store)$"]'];
  return `[out:json][timeout:10];(${sel.map(x=>`nwr${x}${around};`).join('')});out center 400;`;
 }
 async function discOverpassFetch(q,signal){
@@ -106,12 +117,15 @@ function discover(tr, dayId, mode){
  let area=first?.city||((d.place||'').match(/(?:→|➜)\s*(.+)$/)?.[1])||d.place||'', point=first||null, anchor=first?.name||area, type='any', ref='', radius=2, sort='match', rating='prefer', budget='', pool=[], batch=[], seen=[], seq=0, status='', controller=null, dmap=null, game='', tb={buf:[],page:0,end:false,ja:''};
   if(food)status=z('Enter a location and press Search.','請輸入地點並按「搜尋」。');
  const sheet=$('#sheet'), body=$('#sheet-body');
- const local=()=>[...discImports().filter(p=>p.mode===mode&&!p.bookmark),...tr.spots.filter(p=>food?p.cat==='food':['fashion','pokemon','shopping'].includes(p.cat)).map(p=>({...p,source:z('Trip','行程'),type:p.cat==='pokemon'?'tcg':p.cat==='fashion'?'clothes':p.type})),...(!food?allCatalog().map(p=>({...p,source:p.source||z('Fashion catalog','服飾目錄'),type:'clothes'})):[])];
+ /* Keep each saved spot's own category (a Pokémon backup stays Pokémon). Spots already scheduled on any day are left out so results are new ideas. */
+ const catType=p=>p.cat==='pokemon'?'tcg':p.cat==='fashion'?'clothes':p.cat==='food'?'food':p.cat==='shopping'?'budget':(p.type&&p.type!=='any'?p.type:'');
+ const planned=()=>new Set(tr.days.flatMap(x=>x.items.map(it=>it.spotId).filter(Boolean)));
+ const local=()=>{const used=planned();return [...discImports().filter(p=>p.mode===mode&&!p.bookmark),...tr.spots.filter(p=>!used.has(p.id)&&(food?p.cat==='food':['fashion','pokemon','shopping','food'].includes(p.cat))).map(p=>({...p,source:z('Trip','行程'),type:catType(p)})),...(!food?allCatalog().filter(p=>!used.has(p.id)).map(p=>({...p,source:p.source||z('Fashion catalog','服飾目錄'),type:p.cat?catType(p):(p.type||'clothes')})):[])];};
  function ranked(){
   const source=[...pool],fix=discFixAll(),unique=[];
   for(const q0 of source){const f=fix[discId(q0)]||{};if(f.hide)continue;const p={...q0,...(f.score?{score:f.score}:{}),...(f.budget?{budget:f.budget}:{})};if(!discMatch(p,type||'any',ref))continue;const km=point&&hasCoords(p)?kmBetween(point,p):null;
    if(km!==null&&km>radius)continue;
-   if(km===null&&(anchor===z('Near me','我的位置')||!area||!p.city||!discArea(area).includes(discArea(p.city))))continue;
+   if(km===null&&!discUnpinned(p,area))continue;
    if(food&&rating!=='prefer'&&rating!==''&&!(Number(p.score)>=Number(rating)))continue;
    if(food&&budget&&p.budget!==budget)continue;
    const row={...p,km,...discDayHours(p.hours,d.date)}; if(!unique.some(q=>discSame(row,q)))unique.push(row);
@@ -119,31 +133,32 @@ function discover(tr, dayId, mode){
   const bonus=p=>(food&&rating==='prefer'&&p.score>=3.5?2:0)+(p.type===type?1:0)+(p.link||p.hours?.5:0)-(p.openDay===false?3:0)+(game&&new RegExp(discGameRe[game],'i').test([p.name,p.jp,p.tags,p.note].join(' '))?2:0);
   return unique.sort((a,b)=>(sort==='match'?bonus(b)-bonus(a):0)||(a.km??Infinity)-(b.km??Infinity));
  }
- function next(reset=false){if(reset)seen=[];batch=ranked().filter(p=>!seen.some(q=>discSame(p,q))).slice(0,5);seen.push(...batch);}
+ function next(reset=false){if(reset)seen=[];batch=ranked().filter(p=>!seen.some(q=>discSame(p,q))).slice(0,12);seen.push(...batch);}
  const web=(q)=>'https://www.google.com/search?q='+encodeURIComponent(q);
  function render(){
   const query=`${area||anchor} ${discJP[type]||''}`.trim(),saved=discImports().filter(p=>p.mode===mode&&p.bookmark);
   body.innerHTML=`<div class="discover"><label>${z('Search area or query','地區或搜尋詞')}<input id="disc-area" value="${esc(area)}" placeholder="Himeji / 姫路駅"></label>
    <div class="disc-row">${discBtn('gps',z('Near me','我的位置'))}${discBtn('find',z('Search','搜尋'))}</div>
-   ${anchorSpots.length>1?`<label>${z('Itinerary stop','行程地點')}<select id="disc-stop">${anchorSpots.some(s=>s.id===point?.id)?'':'<option value="">—</option>'}${discOptions(anchorSpots.map(s=>[s.id,s.name]),point?.id)}</select></label>`:''}
+   ${anchorSpots.length>1?`<label>${z('Near a stop','靠近行程地點')}<select id="disc-stop">${anchorSpots.some(s=>s.id===point?.id)?'':'<option value="">—</option>'}${discOptions(anchorSpots.map(s=>[s.id,s.name]),point?.id)}</select></label>`:''}
    <small>${esc(anchor)} · ${radius} km</small>
    <div class="disc-chips">${discoveryTypes[mode].map(([id,en,zh])=>`<button type="button" data-disc="type:${id}" aria-pressed="${id===type}">${esc(z(en,zh))}</button>`).join('')}</div>
    ${type==='tcg'?`<div class="disc-chips">${discGames.map(([id,en,zh])=>`<button type="button" data-disc="game:${esc(id)}" aria-pressed="${id===game}">${esc(z(en,zh))}</button>`).join('')}</div>`:''}
    <p role="status">${esc(status)}</p><div id="disc-map" class="disc-map" hidden></div>
-   ${batch.map((p,i)=>`<article id="disc-c${i}"><strong>${i+1}. ${esc(p.name)}</strong>${p.jp&&p.jp!==p.name?`<small>${esc(p.jp)}</small>`:''}${p.dayHours||p.hours?`<small>${p.openDay===false?'⛔':'🕒'} ${esc(p.dayHours||p.hours)}</small>`:''}${p.bldg||p.floor?`<small>🏢 ${esc([p.bldg,p.floor?(/^-?\d+$/.test(p.floor)?p.floor+'F':p.floor):''].filter(Boolean).join(' · '))}</small>`:''}<small>${esc([p.label,p.source].filter(Boolean).join(' · '))}${p.km!=null?' · '+p.km.toFixed(1)+' km':''}${p.score?' · Tabelog '+Number(p.score).toFixed(1)+(p.live?(p.reviews?' ('+p.reviews+')':''):' ('+z('user-entered','用戶輸入')+')'):''}</small>${p.live?`${p.genre?`<small>🍽 ${esc(p.genre)}${p.station?' · '+esc(p.station):''}</small>`:''}<small>📍 ${p.address?esc(p.address):z('Loading address…','載入地址…')}</small>`:''}${p.budgetText?`<small>💴 ${esc(p.budgetText)}</small>`:''}<div class="disc-row">${discBtn('pick:'+i,z('Add to day','加入行程'))} ${discLink(p.address?'https://www.google.com/maps/dir/?api=1&travelmode=transit&destination='+encodeURIComponent(p.address+' '+p.name):gmapsDirectionsUrl(p),z('Maps','地圖'))} ${p.link?discLink(p.link,p.live?'Tabelog':z('Official page','官方頁面')):discLink(food?web('site:tabelog.com '+(p.jp||p.name)+' '+area):web((p.jp||p.name)+' '+area+' 公式'),food?'Tabelog':z('Search','搜尋'))} ${type==='tcg'?discLink(web((p.jp||p.name)+' '+area+' '+(game||'ポケカ')+' 在庫'),z('Stock check','在庫確認')):''} <button type="button" data-disc="hide:${i}" aria-label="${z('Hide','隱藏')}">✕</button></div>${food?`<details><summary>${z('More','更多')}</summary><div class="disc-row">${discLink(web('site:xiaohongshu.com '+(p.jp||p.name)+' '+area),'小紅書')} ${discBtn('score:'+i,z('Set score','輸入評分'))}</div></details>`:''}</article>`).join('')}
+   ${batch.map((p,i)=>`<article id="disc-c${i}"><strong>${i+1}. ${esc(p.name)}</strong>${p.jp&&p.jp!==p.name?`<small>${esc(p.jp)}</small>`:''}${p.dayHours||p.hours?`<small>${p.openDay===false?'⛔':'🕒'} ${esc(p.dayHours||p.hours)}</small>`:''}${p.bldg||p.floor?`<small>🏢 ${esc([p.bldg,p.floor?(/^-?\d+$/.test(p.floor)?p.floor+'F':p.floor):''].filter(Boolean).join(' · '))}</small>`:''}<small>${esc([p.label,p.source].filter(Boolean).join(' · '))}${p.km!=null?' · '+p.km.toFixed(1)+' km':''}${p.score?' · Tabelog '+Number(p.score).toFixed(1)+(p.live?(p.reviews?' ('+p.reviews+')':''):' ('+z('user-entered','用戶輸入')+')'):''}</small>${!hasCoords(p)?`<small>📍 ${z('Not pinned yet · use Maps','尚未標記位置，請用地圖')}</small>`:''}${p.live?`${p.genre?`<small>🍽 ${esc(p.genre)}${p.station?' · '+esc(p.station):''}</small>`:''}<small>📍 ${p.address?esc(p.address):z('Loading address…','載入地址…')}</small>`:''}${p.budgetText?`<small>💴 ${esc(p.budgetText)}</small>`:''}<div class="disc-row">${discBtn('pick:'+i,z('Add to day','加入行程'))} ${discLink(p.address?'https://www.google.com/maps/dir/?api=1&travelmode=transit&destination='+encodeURIComponent(p.address+' '+p.name):gmapsDirectionsUrl(p),z('Maps','地圖'))} ${p.link?discLink(p.link,p.live?'Tabelog':z('Official page','官方頁面')):discLink(food?web('site:tabelog.com '+(p.jp||p.name)+' '+area):web((p.jp||p.name)+' '+area+' 公式'),food?'Tabelog':z('Search','搜尋'))} ${type==='tcg'?discLink(web((p.jp||p.name)+' '+area+' '+(game||'ポケカ')+' 在庫'),z('Stock check','在庫確認')):''} <button type="button" data-disc="hide:${i}" aria-label="${z('Hide','隱藏')}">✕</button></div>${food?`<details><summary>${z('More','更多')}</summary><div class="disc-row">${discLink(web('site:xiaohongshu.com '+(p.jp||p.name)+' '+area),'小紅書')} ${discBtn('score:'+i,z('Set score','輸入評分'))}</div></details>`:''}</article>`).join('')}
    ${(!food||batch.length)?discBtn('more',z('Not interested · Another batch','不感興趣・下一批')):''}
    <details><summary>${z('More','更多')}</summary><div class="disc-row">${food?discLink(tbUrl(tb.ja||area,tbKeyword()),z('Open on Tabelog','在食べログ開啟')):discLink(web(query),z('Search web','網頁搜尋'))} ${discBtn('xhs',z('Search 小紅書','搜尋小紅書'))} ${discBtn('copy',z('Copy search','複製搜尋詞'))} ${discBtn('import',z('Import a place','匯入地點'))}</div>${saved.length?`<details><summary>${z('Saved source links','已儲存來源連結')}</summary>${saved.map(p=>discLink(p.link,p.link)).join('')}</details>`:''}</details></div>`;
   drawMap();
  }
  function drawMap(){
   dmap?.remove();dmap=null;const el=body.querySelector('#disc-map'),lf=leaflet();
-  if(!el||!lf||!batch.some(hasCoords))return;
+  const hasPoint=!!(point&&hasCoords(point));
+  if(!el||!lf||(!batch.some(hasCoords)&&!hasPoint))return;
   el.hidden=false;dmap=lf.map(el,{zoomControl:false});dmap.attributionControl.setPrefix(false);
   lf.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,className:'base-muted',attribution:'© OpenStreetMap contributors'}).addTo(dmap);
-  const ll=[];if(point&&hasCoords(point)){lf.circleMarker([point.lat,point.lon],{radius:5,color:'#fff',weight:2,fillColor:'#2563eb',fillOpacity:1}).addTo(dmap);ll.push([point.lat,point.lon]);}
+  const ll=[];if(hasPoint){lf.circleMarker([point.lat,point.lon],{radius:5,color:'#fff',weight:2,fillColor:'#2563eb',fillOpacity:1}).addTo(dmap);ll.push([point.lat,point.lon]);}
   batch.forEach((p,i)=>{if(!hasCoords(p))return;const m=lf.circleMarker([p.lat,p.lon],{radius:11,color:'#fff',weight:2,fillColor:p.openDay===false?'#8a8a8a':'#e0528f',fillOpacity:1}).addTo(dmap).bindTooltip(String(i+1),{permanent:true,direction:'center',className:'disc-pin'});
    m.on('click',()=>{const c=body.querySelector('#disc-c'+i);c?.scrollIntoView({block:'nearest',behavior:'smooth'});body.querySelectorAll('article').forEach(a=>a.classList.toggle('disc-on',a===c));});ll.push([p.lat,p.lon]);});
-  dmap.fitBounds(ll,{padding:[24,24],maxZoom:16});setTimeout(()=>dmap&&dmap.invalidateSize(),150);
+  if(ll.length)dmap.fitBounds(ll,{padding:[24,24],maxZoom:16});setTimeout(()=>dmap&&dmap.invalidateSize(),150);
  }
   const tbKeyword=()=>discJP[type]||'';
   const tbReset=()=>{tb={buf:[],page:0,end:false,ja:''};batch=[];seen=[];};
@@ -206,15 +221,15 @@ function discover(tr, dayId, mode){
   if(area&&!ja)lookup();
  }
  const handlers={title,body:'',submit:null,onOpen:()=>{if(food){tbBuilder();return;}render();if(!food)setTimeout(()=>search(),0);body.onchange=e=>{
-   const v=e.target.value;switch(e.target.id){case 'disc-stop':{const s=anchorSpots.find(p=>p.id===v);if(!s)return;point=s;anchor=s.name;area=s.city||d.place||'';if(food){tbReset();status=z('Press Search.','請按「搜尋」。');render();}else search();return;}case 'disc-type':type=v;ref='';if(!pool.length||status===z('Looking for nearby places…','搜尋附近地點…')){search();return;}break;case 'disc-ref':ref=v;break;case 'disc-sort':sort=v;break;case 'disc-rating':rating=v;break;case 'disc-budget':budget=v;break;default:return;}
+   const v=e.target.value;switch(e.target.id){case 'disc-stop':{const s=anchorSpots.find(p=>p.id===v);if(!s)return;point=s;anchor=s.name;area=s.city||d.place||'';radius=2;if(food){tbReset();status=z('Press Search.','請按「搜尋」。');render();}else search();return;}case 'disc-type':type=v;ref='';radius=2;if(!pool.length||status===z('Looking for nearby places…','搜尋附近地點…')){search();return;}break;case 'disc-ref':ref=v;break;case 'disc-sort':sort=v;break;case 'disc-rating':rating=v;break;case 'disc-budget':budget=v;break;default:return;}
    next(true);status=batch.length?'':z('No matches for these filters.','沒有符合篩選條件的地點。');render();
   };body.onclick=e=>{const b=e.target.closest('[data-disc]');if(!b)return;const action=b.dataset.disc;
-   if(action==='find'){const q=body.querySelector('#disc-area').value.trim();const found=discoveryTypes[mode].slice(1).find(([id])=>new RegExp(discTerms[id],'i').test(q));const clean=found?q.replace(new RegExp(discTerms[found[0]],'ig'),'').trim():q.replace(/\b(food|shopping)\b/ig,'').trim();if(found)type=found[0];const changed=clean!==area;if(changed){area=clean;point=null;anchor=area;}if(food)tabelogSearch(true);else search(changed);}
-   if(action.startsWith('type:')){type=action.slice(5);ref='';if(food){tbReset();status=z('Press Search.','請按「搜尋」。');render();}else search();}
+   if(action==='find'){const q=body.querySelector('#disc-area').value.trim();const found=discoveryTypes[mode].slice(1).find(([id])=>new RegExp(discTerms[id],'i').test(q));const clean=found?q.replace(new RegExp(discTerms[found[0]],'ig'),'').trim():q.replace(/\b(food|shopping)\b/ig,'').trim();if(found)type=found[0];const changed=clean!==area;if(changed){area=clean;point=null;anchor=area;}radius=2;search(changed);}
+   if(action.startsWith('type:')){type=action.slice(5);ref='';radius=2;if(food){tbReset();status=z('Press Search.','請按「搜尋」。');render();}else search();}
    if(action.startsWith('game:')){game=action.slice(5);next(true);render();}
    if(action==='widen'&&!food){radius=Math.min(12,radius+2);search();}
    if(action==='more'){next();status=batch.length?'':z('No unseen matches. Widen the area or import a place.','沒有新結果，可擴大範圍或匯入地點。');render();}
-   if(action==='gps'){if(!navigator.geolocation){status=z('Location unavailable. Enter a station instead.','無法定位，請輸入車站。');render();return;}const n=++seq;controller?.abort();status=z('Getting your location…','正在定位…');render();navigator.geolocation.getCurrentPosition(p=>{if(n!==seq||!sheet.open||sheetHandlers!==handlers)return;point={lat:p.coords.latitude,lon:p.coords.longitude};anchor=z('Near me','我的位置');if(food){const here=point;discJaReverse(here.lat,here.lon,controller?.signal).then(a=>{if(n!==seq||!sheet.open||sheetHandlers!==handlers)return;area=a||cityOfPoint(here.lat,here.lon)||'';tbReset();status=area?z('Location set. Press Search.','已定位，請按「搜尋」。'):z('Could not name this place. Type a station.','無法辨識地點，請輸入車站。');render();});return;}area=cityOfPoint(point.lat,point.lon)||'';search();},err=>{if(n!==seq||!sheet.open||sheetHandlers!==handlers)return;status=({1:z('Location denied. Choose a station or stop.','定位權限遭拒，請選擇車站或行程地點。'),3:z('Location timed out. Try again or choose a station.','定位逾時，請重試或選擇車站。')})[err.code]||z('Location unavailable. Choose a station.','無法定位，請選擇車站。');render();},{timeout:10000,maximumAge:0});}
+   if(action==='gps'){if(!navigator.geolocation){status=z('Location unavailable. Enter a station instead.','無法定位，請輸入車站。');render();return;}const n=++seq;radius=2;controller?.abort();status=z('Getting your location…','正在定位…');render();navigator.geolocation.getCurrentPosition(p=>{if(n!==seq||!sheet.open||sheetHandlers!==handlers)return;point={lat:p.coords.latitude,lon:p.coords.longitude};anchor=z('Near me','我的位置');if(food){const here=point;discJaReverse(here.lat,here.lon,controller?.signal).then(a=>{if(n!==seq||!sheet.open||sheetHandlers!==handlers)return;area=a||cityOfPoint(here.lat,here.lon)||'';tbReset();status=area?z('Location set. Press Search.','已定位，請按「搜尋」。'):z('Could not name this place. Type a station.','無法辨識地點，請輸入車站。');render();});return;}area=cityOfPoint(point.lat,point.lon)||'';search();},err=>{if(n!==seq||!sheet.open||sheetHandlers!==handlers)return;status=({1:z('Location denied. Choose a station or stop.','定位權限遭拒，請選擇車站或行程地點。'),3:z('Location timed out. Try again or choose a station.','定位逾時，請重試或選擇車站。')})[err.code]||z('Location unavailable. Choose a station.','無法定位，請選擇車站。');render();},{timeout:10000,maximumAge:0});}
    if(action==='xhs'||action==='xhsapp'){const kw=`${area||anchor} ${discJP[type]||''} ${ref}`.trim();
     if(action==='xhsapp'){try{navigator.clipboard?.writeText(kw);}catch{}location.href='xhsdiscover://search/result?keyword='+encodeURIComponent(kw);return;}
     const row=b.closest('.disc-row'),old=row.nextElementSibling;if(old?.dataset.xhsRow){old.remove();return;}
@@ -232,7 +247,7 @@ function discPick(tr,dayId,mode,p){
   const d=tr.days.find(x=>x.id===f.get('day'));if(!d)return false;
   let existing=tr.spots.find(q=>discSame(p,q));if(existing&&d.items.some(it=>it.spotId===existing.id))return sheetError(z('Already on this day.','已在當天行程中。'));
   const snap=snapshot(tr);let s=existing;
-  if(!s){s={id:uid('p'),osmId:p.osmId||'',name:p.name,jp:p.jp||'',city:p.city||'',cat:mode==='food'?'food':(p.type==='tcg'||discMatch(p,'tcg'))?'pokemon':(p.type==='clothes'||discMatch(p,'clothes'))?'fashion':'shopping',lat:hasCoords(p)?p.lat:null,lon:hasCoords(p)?p.lon:null,note:p.note||'',hours:p.hours||'',link:p.link||'',gmaps:'',days:[],score:p.score||null,budget:p.budget||'',type:p.type||'',source:p.source||''};tr.spots.push(s);}
+  if(!s){s={id:uid('p'),osmId:p.osmId||'',name:p.name,jp:p.jp||'',city:p.city||'',cat:(mode==='food'||p.type==='food')?'food':(p.type==='tcg'||discMatch(p,'tcg'))?'pokemon':(p.type==='clothes'||discMatch(p,'clothes'))?'fashion':'shopping',lat:hasCoords(p)?p.lat:null,lon:hasCoords(p)?p.lon:null,note:p.note||'',hours:p.hours||'',link:p.link||'',gmaps:'',days:[],score:p.score||null,budget:p.budget||'',type:p.type||'',source:p.source||''};tr.spots.push(s);}
   if(!s.days.includes(d.id))s.days.push(d.id);
   d.items.push({id:uid('i'),title:p.name,spotId:s.id,time:'',note:''});
   openSet().add(d.id);saveDb();closeSheet();renderDaysTab();undoToast(z('Place added','已加入地點'),snap);
