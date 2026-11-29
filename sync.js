@@ -117,7 +117,8 @@ async function signIn() {
 }
 async function signOutNow() { try { await SYNC.fb.auth.signOut(); toast(t('Signed out. Trips stay on this phone.')); } catch {} }
 
-/* Small account strip on the home screen. */\nfunction accountHtml() {
+/* Small account strip on the home screen. */
+function accountHtml() {
   if (!syncEnabled()) return '';
   return SYNC.user
     ? `<div class="account"><span>${esc(SYNC.user.email || SYNC.user.displayName || '')}</span><small data-sync-status>${esc(syncLabel())}</small><button class="text-btn" id="acct-sync">${t('Sync now')}</button><button class="text-btn" id="acct-out">${t('Sign out')}</button></div>`
