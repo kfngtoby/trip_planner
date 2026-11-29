@@ -3,13 +3,16 @@
 body.hdr-collapsed .hdr-pull-tab{position:fixed!important;top:var(--safe-t,env(safe-area-inset-top,0px))!important;bottom:auto!important;left:0!important;right:0!important;margin:0 auto!important;transform:none!important;z-index:560!important}
 .hdr-pull-tab:active{transform:none!important;background:rgba(235,238,240,.98)!important}
 .hdr-pull-tab::after{content:'';position:absolute;left:-14px;right:-14px;top:0;bottom:-14px}
-/* Compact 2-row trip header: full-width title on Row 1, aqua Share + compact lang pill on Row 2 */
+/* Compact 2-row trip header: full-width title on Row 1 (no pencil icon), aqua Share + compact lang pill on Row 2 */
 .bar.trip-bar{display:flex!important;flex-wrap:wrap!important;align-items:center!important;gap:6px 8px!important;padding:8px 10px!important;overflow:visible!important}
-.bar.trip-bar>#title-wrap{flex:1 1 0!important;min-width:0!important;overflow:hidden}
-.bar.trip-bar>#title-wrap h1,.bar.trip-bar>#title-wrap .trip-title,.bar.trip-bar>#title-wrap button{white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;font-size:16px!important;line-height:1.25!important;max-width:100%!important;display:block!important}
-.bar.trip-bar .edit-pen,.bar.trip-bar .title-pen,.bar.trip-bar #title-wrap svg{display:none!important}
+.bar.trip-bar>.title-wrap{flex:1 1 0!important;min-width:0!important;overflow:hidden}
+.bar.trip-bar>.title-wrap h1,.bar.trip-bar>.title-wrap .trip-title,.bar.trip-bar>.title-wrap button{white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;font-size:16px!important;line-height:1.25!important;max-width:100%!important;display:block!important}
+.bar.trip-bar .trip-title::after,.bar.trip-bar .edit-pen,.bar.trip-bar .title-pen,.bar.trip-bar .title-wrap svg{display:none!important;content:none!important}
 .trip-bar-sub{flex:0 0 100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:2px}
 .trip-bar-sub .lang-toggle,.trip-bar-sub .lang-pill,.trip-bar-sub [data-lang-toggle],.trip-bar-sub .language{transform:scale(.88);transform-origin:right center;margin:0!important}
+/* Match .view-days scroll height to the 2-row header so bottom never overhangs the tab bar */
+.view-days{height:calc(100dvh - 98px - var(--safe-t,0px) - 66px - var(--safe-b,0px))!important}
+body.hdr-collapsed .view-days{height:calc(100dvh - var(--safe-t,0px) - 66px - var(--safe-b,0px))!important}
 /* New trip / sheet .pair inputs: prevent iOS date input from clashing with adjacent number input */
 .pair{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;gap:10px!important}
 .pair>*,.pair label,.pair input,.pair select{min-width:0!important;max-width:100%!important;width:100%!important;box-sizing:border-box!important}
@@ -24,8 +27,23 @@ body.hdr-collapsed .hdr-pull-tab{position:fixed!important;top:var(--safe-t,env(s
 .map-ctrls::-webkit-scrollbar{display:none}
 body.hdr-collapsed .map-bar,body.hdr-collapsed .map-tools,body.hdr-collapsed .map-ctrls,body.hdr-collapsed .gl-map-bar,body.hdr-collapsed #map-bar,body.hdr-collapsed .map-top-bar{top:calc(var(--safe-t,env(safe-area-inset-top,0px)) + 26px)!important}
 .map-ctrls .map-btn{flex:0 0 auto!important;padding:0 8px!important;font-size:12px!important;white-space:nowrap!important}
+/* Overview .map-status banner: sit cleanly below .map-ctrls so route/pin hints never overlap Find Nearby */
+.map-status{top:72px!important;left:8px!important;right:8px!important;margin-right:0!important}
+body.hdr-collapsed .map-status{top:calc(var(--safe-t,env(safe-area-inset-top,0px)) + 72px)!important}
 .map-wrap,#map-wrap,.map-stage{overflow:hidden!important}
 nav.tabs,.tab-bar,.bottom-nav{z-index:40!important}
+/* Minimalistic pin-anchored Overview spot callout (sticks to clicked icon, no address or long note) */
+.spot-card.pin-mini-card{position:absolute!important;left:0!important;top:0!important;right:auto!important;bottom:auto!important;width:max-content!important;min-width:172px!important;max-width:min(238px,calc(100vw - 24px))!important;max-height:none!important;overflow:visible!important;padding:8px 10px!important;gap:6px!important;border-radius:12px!important;box-shadow:0 4px 16px rgba(0,0,0,.22)!important;z-index:600!important;will-change:transform}
+.spot-card.pin-mini-card::after{display:block!important;content:''!important;position:absolute!important;left:var(--ax,50%)!important;bottom:-6px!important;top:auto!important;width:10px!important;height:10px!important;margin-left:-5px!important;background:var(--card,#fff)!important;border-right:1px solid var(--line,#dfe3e6)!important;border-bottom:1px solid var(--line,#dfe3e6)!important;transform:rotate(45deg)!important}
+.spot-card.pin-mini-card.below::after{bottom:auto!important;top:-6px!important;transform:rotate(225deg)!important}
+.spot-card.pin-mini-card .spot-head{gap:6px!important;padding-right:22px!important;align-items:center!important}
+.spot-card.pin-mini-card .spot-head .cat-badge{width:24px!important;height:24px!important;flex:0 0 24px!important}
+.spot-card.pin-mini-card .spot-head strong{font-size:13.5px!important;line-height:1.25!important;display:-webkit-box!important;-webkit-line-clamp:2!important;-webkit-box-orient:vertical!important;overflow:hidden!important}
+.spot-card.pin-mini-card .spot-head small{font-size:11px!important;line-height:1.2!important;margin-top:1px}
+.spot-card.pin-mini-card .spot-note{display:none!important}
+.spot-card.pin-mini-card .spot-x{min-width:28px!important;min-height:28px!important;width:28px!important;height:28px!important;font-size:13px!important;top:2px!important;right:2px!important}
+.spot-card.pin-mini-card .spot-actions{display:flex!important;flex-wrap:wrap!important;gap:5px!important;margin-top:0!important}
+.spot-card.pin-mini-card .spot-actions .btn,.spot-card.pin-mini-card .spot-actions button{min-height:30px!important;padding:0 9px!important;font-size:12px!important;border-radius:999px!important;flex:1 1 auto!important}
 /* Days toolbar & day action buttons: horizontal scroll / wrap cleanly on narrow phones */
 .days-tb-actions{overflow-x:auto!important;-webkit-overflow-scrolling:touch;scrollbar-width:none;gap:6px!important}
 .days-tb-actions::-webkit-scrollbar{display:none}

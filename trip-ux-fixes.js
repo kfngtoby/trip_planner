@@ -1,6 +1,7 @@
 'use strict';
 /* New/Import trip UX fixes, currency dropdown, prominent Add member button,
-   aqua Share button in a clean 2-row trip header, docked pull-tab, and clean trip-switch state resets. */
+   aqua Share button in a clean 2-row trip header, docked pull-tab,
+   minimalistic pin-anchored Overview callout, and clean trip-switch state resets. */
 (function () {
   const FALLBACK_CURRENCIES = ['HKD', 'JPY', 'USD', 'EUR', 'GBP', 'TWD', 'KRW', 'CNY', 'SGD', 'AUD', 'CAD', 'THB', 'CHF', 'NZD', 'MYR'];
 
@@ -36,6 +37,94 @@
     } else if (tab.parentNode !== bar) {
       bar.appendChild(tab);
     }
+  }
+
+  /* Pin-anchored minimalistic Overview callout (sticks to clicked icon, no address shown) */
+  let pinMoveHandler = null;
+  let pinAnchoredSpot = null;
+
+  function clearPinAnchor() {
+    if (pinMoveHandler && typeof glMap !== 'undefined' && glMap?.off) {
+      try { glMap.off('move', pinMoveHandler); } catch {}
+    }
+    pinMoveHandler = null;
+    pinAnchoredSpot = null;
+  }
+
+  function positionPinCard() {
+    const s = pinAnchoredSpot;
+    const card = document.querySelector('.map-shell .spot-card.pin-mini-card');
+    const shell = document.querySelector('.map-shell');
+    if (!s || !card || !shell || typeof glMap === 'undefined' || !glMap?.project) return;
+    if (typeof s.lon !== 'number' || typeof s.lat !== 'number') return;
+    const pt = glMap.project([s.lon, s.lat]);
+    const sw = shell.clientWidth || 360;
+    const sh = shell.clientHeight || 300;
+    const cw = card.offsetWidth || 210;
+    const ch = card.offsetHeight || 86;
+    const pad = 8;
+    const left = Math.max(pad, Math.min(sw - cw - pad, Math.round(pt.x - cw / 2)));
+    let top = Math.round(pt.y - ch - 20);
+    const below = top < 44 && (pt.y + 20 + ch < sh - 6);
+    if (below) top = Math.round(pt.y + 20);
+    else top = Math.max(8, top);
+    card.classList.toggle('below', below);
+    const ax = Math.max(14, Math.min(cw - 14, Math.round(pt.x - left)));
+    card.style.setProperty('--ax', ax + 'px');
+    card.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+  }
+
+  function attachPinMiniCard(spot) {
+    clearPinAnchor();
+    const card = document.querySelector('.map-shell .spot-card');
+    if (!card || !spot) return;
+    card.classList.remove('gl-dock-card');
+    card.classList.add('pin-mini-card');
+    /* Minimalistic: strip address/city from subtitle; show only Day label if assigned */
+    const sub = card.querySelector('.spot-head small');
+    if (sub) {
+      const tr = typeof trip === 'function' ? trip() : null;
+      const dayNums = [];
+      if (tr && Array.isArray(tr.days)) {
+        tr.days.forEach((d, idx) => {
+          const inDay = (spot.days || []).includes(d.id) || (d.items || []).some(it => it.spotId === spot.id);
+          if (inDay) dayNums.push(idx + 1);
+        });
+      }
+      const zh = typeof language !== 'undefined' && language === 'zh';
+      if (dayNums.length) {
+        sub.textContent = zh ? `第 ${dayNums.join('・')} 天` : `Day ${dayNums.join(' · ')}`;
+        sub.style.display = '';
+      } else {
+        sub.textContent = '';
+        sub.style.display = 'none';
+      }
+    }
+    pinAnchoredSpot = spot;
+    requestAnimationFrame(() => {
+      positionPinCard();
+      setTimeout(positionPinCard, 30);
+    });
+    if (typeof glMap !== 'undefined' && glMap?.on) {
+      pinMoveHandler = () => positionPinCard();
+      glMap.on('move', pinMoveHandler);
+    }
+  }
+
+  if (typeof window.showSpotCard === 'function') {
+    const origShowSpotCard = window.showSpotCard;
+    window.showSpotCard = function (s) {
+      const res = origShowSpotCard.apply(this, arguments);
+      setTimeout(() => attachPinMiniCard(s), 0);
+      return res;
+    };
+  }
+  if (typeof window.hideSpotCard === 'function') {
+    const origHideSpotCard = window.hideSpotCard;
+    window.hideSpotCard = function () {
+      clearPinAnchor();
+      return origHideSpotCard.apply(this, arguments);
+    };
   }
 
   function decorateTripHeaderAndCards() {
@@ -104,6 +193,7 @@
         lastTripId = id;
       } else if (view !== 'trip') {
         lastTripId = null;
+        clearPinAnchor();
       }
       const res = origRoute.apply(this, arguments);
       setTimeout(decorateTripHeaderAndCards, 0);
