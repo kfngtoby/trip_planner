@@ -1,6 +1,6 @@
 'use strict';
-/* Unified Slowpoke launch splash with REAL map style + vector-tile preloading into tiles-gl-v1
-   + Poketan-inspired Add to Home Screen onboarding. */
+/* Unified Slowpoke launch splash with REAL map style, sprites, overview z=7..10 + spot z=11..14 vector-tile preloading
+   into tiles-gl-v1 + Poketan-inspired Add to Home Screen onboarding. */
 (function () {
   const isStandalone = () =>
     window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
@@ -52,56 +52,93 @@
       ? 'https://tiles.openfreemap.org/styles/liberty'
       : 'https://tiles.openfreemap.org/styles/positron';
 
-    onProgress(18);
+    onProgress(16);
     const [styleRes, planetRes] = await Promise.all([
       fetchAndCache(styleUrl),
       fetchAndCache('https://tiles.openfreemap.org/planet')
     ]);
-    onProgress(36);
+    onProgress(30);
+
+    /* Preload MapLibre style sprite JSON + Retina @2x PNG so first paint needs zero sprite round-trips */
+    const spriteUrls = [];
+    if (styleRes) {
+      try {
+        const st = await styleRes.clone().json();
+        const rawSprites = typeof st?.sprite === 'string'
+          ? [st.sprite]
+          : Array.isArray(st?.sprite) ? st.sprite.map(x => x?.url).filter(Boolean) : [];
+        rawSprites.forEach(base => {
+          spriteUrls.push(`${base}@2x.json`, `${base}@2x.png`, `${base}.json`, `${base}.png`);
+        });
+      } catch {}
+    }
 
     const tr = pickPreloadTrip();
     const spots = (tr?.spots || []).filter(s => !s.backup && typeof s.lat === 'number' && typeof s.lon === 'number');
-    if (!spots.length || !planetRes) {
-      onProgress(92);
-      return;
-    }
 
     let tmpl = null;
-    try {
-      const tj = await planetRes.clone().json();
-      tmpl = tj?.tiles?.[0] || null;
-    } catch {}
-    if (!tmpl) {
-      onProgress(92);
-      return;
+    if (planetRes) {
+      try {
+        const tj = await planetRes.clone().json();
+        tmpl = tj?.tiles?.[0] || null;
+      } catch {}
     }
 
     const keys = new Set();
-    for (const s of spots) {
-      for (const z of [11, 12, 13, 14]) {
-        const [x, y] = lonLatToTile(s.lon, s.lat, z);
-        keys.add(`${z}/${x}/${y}`);
+    if (spots.length && tmpl) {
+      /* 1. Low-zoom overview tiles (z=7..10) around trip bounding-box center so fitMap() paints immediately */
+      let minLon = Infinity, maxLon = -Infinity, minLat = Infinity, maxLat = -Infinity;
+      for (const s of spots) {
+        if (s.lon < minLon) minLon = s.lon;
+        if (s.lon > maxLon) maxLon = s.lon;
+        if (s.lat < minLat) minLat = s.lat;
+        if (s.lat > maxLat) maxLat = s.lat;
+      }
+      const midLon = (minLon + maxLon) / 2;
+      const midLat = (minLat + maxLat) / 2;
+      for (const z of [7, 8, 9, 10]) {
+        const [cx, cy] = lonLatToTile(midLon, midLat, z);
+        keys.add(`${z}/${cx}/${cy}`);
+        if (z >= 8) {
+          for (const dx of [-1, 0, 1]) {
+            for (const dy of [-1, 0, 1]) {
+              const nx = cx + dx, ny = cy + dy, maxT = (1 << z) - 1;
+              if (nx >= 0 && ny >= 0 && nx <= maxT && ny <= maxT) keys.add(`${z}/${nx}/${ny}`);
+            }
+          }
+        }
+      }
+      /* 2. Spot-level tiles (z=11..14) */
+      for (const s of spots) {
+        for (const z of [11, 12, 13, 14]) {
+          const [x, y] = lonLatToTile(s.lon, s.lat, z);
+          keys.add(`${z}/${x}/${y}`);
+        }
       }
     }
-    const urls = [...keys].slice(0, 48).map(k => {
-      const [z, x, y] = k.split('/');
-      return tmpl.replace('{z}', z).replace('{x}', x).replace('{y}', y);
-    });
 
-    if (!urls.length) {
+    const tileUrls = tmpl
+      ? [...keys].slice(0, 64).map(k => {
+          const [z, x, y] = k.split('/');
+          return tmpl.replace('{z}', z).replace('{x}', x).replace('{y}', y);
+        })
+      : [];
+
+    const allUrls = [...spriteUrls, ...tileUrls];
+    if (!allUrls.length) {
       onProgress(92);
       return;
     }
 
     let done = 0;
     let idx = 0;
-    const total = urls.length;
+    const total = allUrls.length;
     const worker = async () => {
       while (idx < total) {
-        const u = urls[idx++];
+        const u = allUrls[idx++];
         await fetchAndCache(u);
         done++;
-        onProgress(36 + Math.round((done / total) * 58));
+        onProgress(30 + Math.round((done / total) * 64));
       }
     };
     await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
@@ -121,7 +158,7 @@
     onProgress(96);
   }
 
-  /* 1. Unified launch splash -> app cross-fade with real map tile preloading */
+  /* 1. Unified launch splash -> app cross-fade with real map tile + sprite preloading */
   if (!sessionStorage.getItem('trips_splash_done')) {
     sessionStorage.setItem('trips_splash_done', '1');
     const startedAt = Date.now();
