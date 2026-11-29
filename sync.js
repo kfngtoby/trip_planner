@@ -1,6 +1,6 @@
-/* Stage 3 + Shared Trips: Google sign-in + per-trip & shared-trip sync (Firebase Auth + Firestore).
+/* Stage 3 + Shared Trips (Read-only / Read & Write): Google sign-in + per-trip & shared-trip sync (Firebase Auth + Firestore).
    - Private trips: users/{uid}/trips/{tripId} = { json, updatedAt, deleted }.
-   - Shared trips: sharedTrips/{shareId} = { json, updatedAt, ownerUid, memberUids }.
+   - Shared trips: sharedTrips/{shareId} = { json, updatedAt, ownerUid, memberUids, shareMode: 'edit' | 'view' }.
    - Switching Google accounts on the same device resets local state first so Account A's trips never leak into Account B. */
 const FB_VER = '10.12.2';
 const SYNC = { user: null, ready: false, status: '', fb: null, unsub: null, sharedUnsubs: new Map(), timer: null, hashes: {}, applying: false };
@@ -28,6 +28,8 @@ function genShareCode() {
   for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)];
   return out;
 }
+
+const isReadOnlyViewer = tr => !!(tr && tr.shareId && tr.shareMode === 'view' && tr.shareOwnerUid && SYNC.user && tr.shareOwnerUid !== SYNC.user.uid);
 
 /* Called by saveDb() after every local save. Stamps changed trips and schedules a push. */
 function syncHook() {
@@ -59,16 +61,23 @@ function listenSharedTrip(code) {
     try {
       const remote = JSON.parse(r.json);
       remote.shareId = code;
+      remote.shareMode = r.shareMode || 'edit';
+      remote.shareOwnerUid = r.ownerUid || '';
       remote.updatedAt = r.updatedAt || Date.now();
       const local = db.trips.find(x => x.shareId === code || x.id === remote.id);
       const lt = local?.updatedAt || 0;
-      if (remote.updatedAt > lt) {
+      const modeChanged = local && (local.shareMode !== remote.shareMode || local.shareOwnerUid !== remote.shareOwnerUid);
+      if (remote.updatedAt > lt || modeChanged) {
         SYNC.applying = true;
-        if (local) Object.assign(local, remote);
-        else db.trips.push(remote);
-        SYNC.hashes[remote.id] = tripHash(remote);
+        if (local) {
+          if (remote.updatedAt > lt) Object.assign(local, remote);
+          else { local.shareMode = remote.shareMode; local.shareOwnerUid = remote.shareOwnerUid; }
+        } else {
+          db.trips.push(remote);
+        }
+        SYNC.hashes[remote.id] = tripHash(local || remote);
         SYNC.pushed = SYNC.pushed || {};
-        SYNC.pushed['shared:' + code] = remote.updatedAt;
+        SYNC.pushed['shared:' + code] = Math.max(remote.updatedAt, local?.updatedAt || 0);
         try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); } catch {}
         SYNC.applying = false;
         if (!document.getElementById('sheet')?.open) route();
@@ -94,7 +103,7 @@ async function syncPush() {
         batch.set(tripRef(tr.id), { json: JSON.stringify(tr), updatedAt: tr.updatedAt, deleted: false });
         ops++;
       }
-      if (tr.shareId && tr.updatedAt && tr.updatedAt > (SYNC.pushed?.['shared:' + tr.shareId] || 0)) {
+      if (tr.shareId && !isReadOnlyViewer(tr) && tr.updatedAt && tr.updatedAt > (SYNC.pushed?.['shared:' + tr.shareId] || 0)) {
         batch.update(sharedRef(tr.shareId), { json: JSON.stringify(tr), updatedAt: tr.updatedAt });
         ops++;
       }
@@ -174,22 +183,46 @@ async function enableShareForTrip(tripId) {
   if (!SYNC.user) throw Error('Please sign in with Google first.');
   await fbLoad();
   if (!tr.shareId) {
-    tr.shareId = genShareCode();
-    tr.updatedAt = Date.now();
-    await sharedRef(tr.shareId).set({
-      json: JSON.stringify(tr),
-      updatedAt: tr.updatedAt,
+    const code = genShareCode();
+    const now = Date.now();
+    const mode = tr.shareMode || 'edit';
+    const payload = { ...tr, shareId: code, shareMode: mode, shareOwnerUid: SYNC.user.uid, updatedAt: now };
+    await sharedRef(code).set({
+      json: JSON.stringify(payload),
+      updatedAt: now,
       ownerUid: SYNC.user.uid,
-      memberUids: [SYNC.user.uid]
+      memberUids: [SYNC.user.uid],
+      shareMode: mode
     });
+    tr.shareId = code;
+    tr.shareMode = mode;
+    tr.shareOwnerUid = SYNC.user.uid;
+    tr.updatedAt = now;
     SYNC.pushed = SYNC.pushed || {};
-    SYNC.pushed['shared:' + tr.shareId] = tr.updatedAt;
+    SYNC.pushed['shared:' + code] = now;
     saveDb();
-    listenSharedTrip(tr.shareId);
+    listenSharedTrip(code);
   }
   const doc = await sharedRef(tr.shareId).get();
-  const members = doc.exists ? (doc.data().memberUids || []).length : 1;
-  return { code: tr.shareId, members };
+  const d = doc.exists ? doc.data() : {};
+  const members = Array.isArray(d.memberUids) ? d.memberUids.length : 1;
+  const shareMode = d.shareMode || tr.shareMode || 'edit';
+  const ownerUid = d.ownerUid || tr.shareOwnerUid || SYNC.user.uid;
+  tr.shareMode = shareMode;
+  tr.shareOwnerUid = ownerUid;
+  return { code: tr.shareId, members, shareMode, isOwner: ownerUid === SYNC.user.uid };
+}
+
+async function setShareMode(tripId, mode) {
+  const tr = getTrip(tripId);
+  if (!tr || !tr.shareId) throw Error('Trip is not shared yet.');
+  if (!SYNC.user) throw Error('Please sign in with Google first.');
+  const next = mode === 'view' ? 'view' : 'edit';
+  await fbLoad();
+  await sharedRef(tr.shareId).update({ shareMode: next });
+  tr.shareMode = next;
+  saveDb();
+  return next;
 }
 
 async function joinSharedTrip(rawCode) {
@@ -204,14 +237,13 @@ async function joinSharedTrip(rawCode) {
   const memberUids = Array.isArray(data.memberUids) ? data.memberUids : [];
   if (!memberUids.includes(SYNC.user.uid)) {
     await ref.update({
-      json: data.json,
-      updatedAt: data.updatedAt,
-      ownerUid: data.ownerUid,
       memberUids: firebase.firestore.FieldValue.arrayUnion(SYNC.user.uid)
     });
   }
   const tr = JSON.parse(data.json);
   tr.shareId = code;
+  tr.shareMode = data.shareMode || 'edit';
+  tr.shareOwnerUid = data.ownerUid || '';
   tr.updatedAt = data.updatedAt || Date.now();
   const existing = db.trips.find(x => x.shareId === code || x.id === tr.id);
   SYNC.applying = true;
@@ -235,16 +267,42 @@ function shareTripSheet(tripId) {
     onOpen: async root => {
       const box = root.querySelector('#share-box');
       try {
-        const { code, members } = await enableShareForTrip(tripId);
+        const { code, members, shareMode, isOwner } = await enableShareForTrip(tripId);
         const link = `${location.origin}${location.pathname}#/join/${code}`;
+        const modeDesc = m => m === 'view'
+          ? 'Others can view this trip and receive live updates, but cannot edit it.'
+          : 'Anyone with the code can view and co-edit this trip in real time.';
         box.innerHTML = `
-          <p>Anyone signed in with Google can join and co-edit this trip in real time.</p>
+          <p id="share-desc">${modeDesc(shareMode)}</p>
+          ${isOwner ? `<label>Access level
+            <select id="share-mode">
+              <option value="edit" ${shareMode !== 'view' ? 'selected' : ''}>Read &amp; Write (can edit)</option>
+              <option value="view" ${shareMode === 'view' ? 'selected' : ''}>Read only (view only)</option>
+            </select>
+          </label>` : `<p class="hint"><strong>Access:</strong> ${shareMode === 'view' ? 'Read only (view only)' : 'Read &amp; Write (can edit)'}</p>`}
           <div class="coord-row"><span><strong>${esc(code)}</strong><small>${members} member${members === 1 ? '' : 's'} connected</small></span>
             <button type="button" id="copy-code">Copy code</button></div>
           <button type="button" class="primary wide" id="copy-link">Copy invite link</button>
           <p class="hint">Share the code or link with your travel partner. They tap “Join shared trip” on My trips.</p>`;
         box.querySelector('#copy-code').onclick = () => navigator.clipboard?.writeText(code).then(() => toast('Code copied'));
         box.querySelector('#copy-link').onclick = () => navigator.clipboard?.writeText(link).then(() => toast('Invite link copied'));
+        const sel = box.querySelector('#share-mode');
+        if (sel) {
+          sel.onchange = async () => {
+            const prev = shareMode;
+            sel.disabled = true;
+            try {
+              const next = await setShareMode(tripId, sel.value);
+              box.querySelector('#share-desc').textContent = modeDesc(next);
+              toast(next === 'view' ? 'Access: Read only' : 'Access: Read & Write');
+            } catch (err) {
+              sel.value = prev;
+              toast(err.message || 'Could not update access');
+            } finally {
+              sel.disabled = false;
+            }
+          };
+        }
       } catch (e) {
         box.innerHTML = `<p class="negative">${esc(e.message || 'Could not share trip. Check Firestore rules.')}</p>`;
       }
@@ -257,13 +315,13 @@ function joinSharedTripSheet(prefill = '') {
   openSheet({
     title: 'Join shared trip', submit: 'Join',
     body: `<label>Share code<input name="code" required maxlength="12" autocomplete="off" autocapitalize="characters" value="${esc(prefill)}" placeholder="e.g. K7M9P2"></label>
-      <p class="hint">Ask the trip owner to tap ⋯ → Share trip to get the 6-character code.</p>`,
+      <p class="hint">Ask the trip owner to tap Share to get the 6-character code.</p>`,
     onOpen: root => root.querySelector('[name=code]').focus(),
     onSubmit: async f => {
       try {
         const tr = await joinSharedTrip(f.get('code'));
         closeSheet();
-        toast('Joined shared trip');
+        toast(tr.shareMode === 'view' ? 'Joined shared trip (Read only)' : 'Joined shared trip');
         go(`#/trip/${tr.id}/map`);
       } catch (e) {
         sheetError(e.message || 'Could not join trip.');
@@ -321,7 +379,7 @@ function renderAccount() {
   el.querySelector('#acct-join')?.addEventListener('click', () => joinSharedTripSheet());
 }
 
-/* Inject "Share trip" into the trip options (⋯) menu without modifying app.js. */
+/* Inject "Share trip" into the trip options menu without modifying app.js. */
 window.addEventListener('DOMContentLoaded', () => {
   if (typeof window.tripMenu === 'function') {
     const origTripMenu = window.tripMenu;

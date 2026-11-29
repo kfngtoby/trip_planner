@@ -1,6 +1,6 @@
 // Caches the app so it opens without signal (e.g. on a train in Japan).
-// Deploy: bump V here AND the ?v= ids in index.html (same value), e.g. with: sed -i 's/80-hang-fix/NEW/g' sw.js index.html
-const V = '80-hang-fix';
+// Deploy: bump V here AND the ?v= ids in index.html (same value), e.g. with: sed -i 's/81-share-perms/NEW/g' sw.js index.html
+const V = '81-share-perms';
 const VERSION = 'trips-v' + V;
 const q = f => f + '?v=' + V;
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', q('style.css'), q('ios.css'), q('nearby-fixes.css'),
