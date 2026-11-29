@@ -1,11 +1,11 @@
 // Caches the app so it opens without signal (e.g. on a train in Japan).
-// Deploy: bump V here AND the ?v= ids in index.html (same value), e.g. with: sed -i 's/83-mobile-polish/NEW/g' sw.js index.html
-const V = '83-mobile-polish';
+// Deploy: bump V here AND the ?v= ids in index.html (same value), e.g. with: sed -i 's/84-pwa-splash/NEW/g' sw.js index.html
+const V = '84-pwa-splash';
 const VERSION = 'trips-v' + V;
 const q = f => f + '?v=' + V;
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', q('style.css'), q('ios.css'), q('nearby-fixes.css'),
   ...['locale', 'seed', 'seed-research', 'store', 'fashion-catalog', 'places', 'reco', 'fx', 'receipt', 'locate', 'splitter',
-    'firebase-config', 'sync', 'ai', 'discovery', 'csv', 'xlsx', 'map-enhancements', 'backup-coords', 'app', 'slowpoke', 'nearby-fixes', 'visited', 'trip-ux-fixes'].map(n => q(n + '.js'))];
+    'firebase-config', 'sync', 'ai', 'discovery', 'csv', 'xlsx', 'map-enhancements', 'backup-coords', 'app', 'slowpoke', 'nearby-fixes', 'visited', 'trip-ux-fixes', 'pwa-onboarding'].map(n => q(n + '.js'))];
 const OPTIONAL = ['slowpoke.png', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
   'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js',
   'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css'];

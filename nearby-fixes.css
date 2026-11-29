@@ -22,6 +22,28 @@ nav.tabs,.tab-bar,.bottom-nav{z-index:40!important}
 /* My trips account bar: wrap cleanly on mobile */
 .account{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
 .account>span{flex:1 1 100%;font-weight:600;word-break:break-all}
+/* Smooth app launch splash transition */
+#app-launch-splash{position:fixed;inset:0;z-index:9999;background:var(--paper,#f6f7f5);display:flex;align-items:center;justify-content:center;transition:opacity .28s ease,transform .28s ease;will-change:opacity,transform}
+#app-launch-splash.leaving{opacity:0;transform:scale(1.03);pointer-events:none}
+.launch-card{display:flex;flex-direction:column;align-items:center;gap:10px}
+.launch-card img{display:block;object-fit:contain}
+.launch-card strong{font-size:18px;letter-spacing:-.01em;color:var(--ink,#18212b)}
+.launch-track{display:block;width:132px;height:6px;border-radius:999px;background:rgba(0,0,0,.1);overflow:hidden}
+.launch-fill{display:block;height:100%;width:18%;border-radius:999px;background:#0891b2;transition:width .24s ease,background-color .2s ease}
+.launch-fill.done{background:#0a7a5c}
+/* Add to Home Screen onboarding banner & visual 2-step guide */
+.a2hs-banner{display:flex;align-items:center;gap:10px;margin:10px 0;padding:10px 12px;border-radius:14px;background:linear-gradient(135deg,#ecfeff,#f0fdfa);border:1px solid #a5f3fc;box-shadow:0 2px 8px rgba(8,145,178,.08)}
+.a2hs-banner img{border-radius:9px;flex:0 0 38px;box-shadow:0 1px 4px rgba(0,0,0,.12)}
+.a2hs-copy{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:2px}
+.a2hs-copy strong{font-size:13px;color:#0e7490;line-height:1.2}
+.a2hs-copy small{font-size:11.5px;color:#334155;line-height:1.25}
+.a2hs-cta{flex:0 0 auto;min-height:32px!important;padding:0 12px!important;border:0!important;border-radius:999px!important;background:#0891b2!important;color:#fff!important;font-size:12px!important;font-weight:700!important}
+.a2hs-close{flex:0 0 auto;width:28px!important;height:28px!important;min-height:28px!important;padding:0!important;border:0!important;background:transparent!important;color:#64748b!important;font-size:14px!important}
+.a2hs-steps{display:flex;flex-direction:column;gap:12px}
+.a2hs-step{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-radius:12px;background:var(--soft,#f1f5f9)}
+.a2hs-num{flex:0 0 26px;width:26px;height:26px;border-radius:999px;background:#0891b2;color:#fff;font-weight:800;font-size:13px;display:inline-flex;align-items:center;justify-content:center}
+.a2hs-step strong{display:block;font-size:14px;color:var(--ink,#18212b);margin-bottom:2px}
+.a2hs-step small{display:block;font-size:12px;color:var(--muted,#5d6874);line-height:1.35}
 /* Find Nearby: bigger map with expand toggle */
 .disc-map{position:relative;height:36dvh!important;min-height:260px;max-height:380px;border-radius:12px;overflow:hidden}
 .disc-map.disc-map-big{height:56dvh!important;max-height:none}
