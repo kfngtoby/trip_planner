@@ -1,7 +1,8 @@
 'use strict';
 /* Low-CPU WebGL MapLibre GL JS + OpenFreeMap vector Overview engine,
    GPU Retina category-icon sprites, centered automatic Slowpoke preloader overlay,
-   zero-lag Day slider, dirty-flagged persistent tab panels, lazy Leaflet loader,
+   zero-lag Day slider, iPhone space-maximizing Days tab (#1–#7),
+   dirty-flagged persistent tab panels, lazy Leaflet loader,
    one-handed GPU zoom, and touch speedups. */
 
 const GL_STYLES = {
@@ -106,7 +107,11 @@ if (typeof discover === 'function') {
   };
 }
 
-/* 4. Instant day accordion toggle + instant tab-bar highlight on touchstart. */
+/* 4. Instant single-open day accordion toggle + instant tab-bar highlight on touchstart. */
+const openStops = new Set();
+let daysFilter = 'all';
+let daysReorder = false;
+
 (function installTouchSpeedups() {
   document.addEventListener('touchstart', e => {
     const tab = e.target.closest?.('.tabbar a');
@@ -126,15 +131,23 @@ if (typeof discover === 'function') {
     e.stopImmediatePropagation();
     const open = openSet();
     const willOpen = !open.has(id);
+    /* Single-open accordion in All mode: opening a day collapses other open days cleanly */
+    if (willOpen && daysFilter === 'all') {
+      open.forEach(oid => {
+        if (oid === id) return;
+        const oSec = document.getElementById('day-' + oid);
+        const oBody = document.getElementById('body-' + oid);
+        const oBtn = oSec?.querySelector('[data-toggle-day]');
+        if (oSec) oSec.classList.remove('open');
+        if (oBody) oBody.hidden = true;
+        if (oBtn) oBtn.setAttribute('aria-expanded', 'false');
+      });
+      open.clear();
+    }
     if (willOpen) open.add(id); else open.delete(id);
     sec.classList.toggle('open', willOpen);
     btn.setAttribute('aria-expanded', String(willOpen));
     body.hidden = !willOpen;
-    const tr = trip();
-    const exp = document.getElementById('expand-all');
-    const col = document.getElementById('collapse-all');
-    if (exp) exp.disabled = tr.days.length > 0 && tr.days.every(d => open.has(d.id));
-    if (col) col.disabled = open.size === 0;
   }, true);
 })();
 
@@ -642,7 +655,6 @@ window.renderMapTab = function() {
     if (b.dataset.week) { if (mapDay === b.dataset.week) return; mapDay = b.dataset.week; reco.showAll = false; renderWeekBar(); refreshPlaces(true); return; }
     mapDay = sliderDayAt(tr, +b.dataset.pos); reco.showAll = false; updateSliderMarks(); refreshPlaces(true);
   };
-  /* Zero-lag Day slider: only update label + GPU pins during drag; rebuild list + fit map on release. */
   $('#week-bar').oninput = e => {
     if (e.target.id !== 'day-range') return;
     const pos = snapPos(tr, +e.target.value); mapDay = sliderDayAt(tr, pos);
@@ -706,7 +718,6 @@ window.renderMapTab = function() {
   const initSpots = filteredSpots(tr).filter(hasCoords);
   const initCenter = initSpots.length ? [initSpots[0].lon, initSpots[0].lat] : [134.2, 34.9];
 
-  /* Low-CPU / Low-GPU mobile WebGL config: cap pixelRatio at 2, no MSAA, no fade loop, lean tile cache. */
   glMap = new maplibregl.Map({
     container: 'map',
     style: GL_STYLES[glStyleKey],
@@ -770,7 +781,93 @@ window.renderMapTab = function() {
   if (pendingFocus) { const id = pendingFocus; pendingFocus = null; setTimeout(() => openSpot(id), 200); }
 };
 
-/* 8. Dirty-flagged persistent tab panels: zero DOM rebuilds when switching unchanged tabs. */
+/* 8. iPhone Space-Maximizing Days Tab (#1–#7). */
+function compactDayCard(tr, d, i, isOpen) {
+  const color = DAY_COLORS[i % DAY_COLORS.length], spots = daySpots(tr, d), route = gmapsRouteUrl(spots);
+  const isToday = d.date === todayIso();
+  const stopItems = d.items.length ? `<ol class="stops compact-stops">${d.items.map((it, ix) => {
+    const s = it.spotId && tr.spots.find(x => x.id === it.spotId), k = stopCat(tr, it);
+    const key = `${d.id}|${it.id}`;
+    const expanded = !daysReorder && openStops.has(key);
+    const prevSpot = ix ? itemSpot(tr, d.items[ix - 1]) : null;
+    const curSpot = itemSpot(tr, it);
+    const legDist = prevSpot && curSpot ? `↓ ${fmtKm(kmBetween(prevSpot, curSpot))}` : '';
+    const hasDetails = !!(it.note || s);
+    return `<li class="stop compact-stop ${expanded ? 'stop-open' : ''}" data-stop-li="${esc(key)}">
+      <span class="stop-del" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>${t('Remove')}</span>
+      <div class="stop-in ${daysReorder ? 'has-reorder' : ''}" data-stop="${esc(key)}">
+        <button type="button" class="stop-row-btn" data-toggle-stop="${esc(key)}" aria-expanded="${expanded}">
+          <span class="stop-time user-text">${esc(it.time || '—')}</span>
+          <span class="cat-badge sm" style="--c:${CATS[k].color}" title="${esc(CATS[k].label)}">${catIcon(k, 12)}</span>
+          <span class="stop-name user-text">${esc(L(it, 'title') || '—')}</span>
+          ${legDist ? `<span class="leg-pill" aria-hidden="true">${esc(legDist)}</span>` : ''}
+          ${!daysReorder ? `<span class="stop-chev ${hasDetails ? '' : 'subtle'}" aria-hidden="true">▾</span>` : ''}
+        </button>
+        ${daysReorder ? `<span class="reorder"><span class="drag-handle" role="button" tabindex="0" data-drag="${esc(key)}" aria-label="${t('Drag to reorder')}" title="${t('Drag to reorder')}">⠿</span></span>` : ''}
+      </div>
+      <div class="stop-details" id="sd-${esc(it.id)}" ${expanded ? '' : 'hidden'}>
+        ${it.note ? `<p class="stop-note-txt user-text">${esc(L(it, 'note')).replace(/\n/g, '<br>')}</p>` : ''}
+        <div class="chips-row stop-detail-acts">
+          ${s ? `<a class="chip" href="#/trip/${esc(tr.id)}/map" data-focus-spot="${esc(s.id)}"><em class="cat-mini" style="--c:${CATS[s.cat]?.color || color}">${catIcon(s.cat, 14)}</em><span class="user-text">${esc(L(s, 'name'))}</span></a>
+            <a class="chip chip-dir" target="_blank" rel="noopener" href="${esc(gmapsDirectionsUrl(s))}">${t('Directions')}</a>` : ''}
+          <button type="button" class="chip chip-act" data-edit-item="${esc(key)}">${PEN}<span>${t('Edit')}</span></button>
+          <button type="button" class="chip chip-act danger" data-del-item="${esc(key)}">${TRASH}<span>${t('Remove')}</span></button>
+        </div>
+      </div>
+    </li>`;
+  }).join('')}</ol>` : `<p class="muted">${t('No stops yet')}</p>`;
+
+  return `<section class="day compact-day ${isOpen ? 'open' : ''}" id="day-${esc(d.id)}" style="--c:${color}">
+    <div class="day-bar sticky-day-bar"><button class="day-head" data-toggle-day="${esc(d.id)}" aria-expanded="${isOpen}" aria-controls="body-${esc(d.id)}">
+      <span class="day-num"><span>Day ${i + 1}</span><small>${esc(fmtDate(d.date))}</small></span>
+      <span class="day-sum"><strong class="user-text">${esc(L(d, 'title') || L(d, 'place') || '—')}</strong>
+        <small>${d.place && d.title ? `<span class="user-text">${esc(L(d, 'place'))}</span> · ` : ''}${d.items.length} <span>${t('stops')}</span>${dayStats(tr, d)}${isToday ? ' · <b class="today">●</b>' : ''}</small></span>
+      <span class="chev" aria-hidden="true"></span>
+    </button>
+    <span class="day-icons"><button type="button" class="icon-btn" data-edit-day="${esc(d.id)}" aria-label="${t('Edit day')}" title="${t('Edit day')}">${PEN}</button></span></div>
+    <div class="day-body" id="body-${esc(d.id)}" ${isOpen ? '' : 'hidden'}>
+      ${stopItems}
+      <div class="day-actions compact-day-actions">
+        <button data-add-item="${esc(d.id)}" class="primary">+ ${t('Stop')}</button>
+        ${route ? `<a class="btn" target="_blank" rel="noopener" href="${esc(route)}">${t('Route')}</a>` : ''}
+        ${d.items.length > 1 ? `<button data-sort="${esc(d.id)}">${t('Sort')}</button>` : ''}
+      </div>
+    </div></section>`;
+}
+
+function openDaysToolsMenu(tr) {
+  const open = openSet();
+  const isSingle = daysFilter !== 'all';
+  openSheet({
+    title: typeof discoveryLabel === 'function' ? discoveryLabel('Days options', '行程選項') : 'Days options',
+    submit: null,
+    body: `<div class="menu">
+      ${isSingle
+        ? `<button data-dtool="exp-stops">Expand all stops</button><button data-dtool="col-stops">Collapse all stops</button>`
+        : `<button data-dtool="exp-all">${t('Expand all')}</button><button data-dtool="col-all">${t('Collapse all')}</button>`}
+      <button data-dtool="import">${t('Import / template')}</button>
+      <button data-dtool="export" ${tr.days.length ? '' : 'disabled'}>${t('Export Excel')}</button>
+    </div>`,
+    onOpen: root => root.onclick = e => {
+      const act = e.target.closest('[data-dtool]')?.dataset.dtool; if (!act) return;
+      closeSheet();
+      if (act === 'exp-all') { tr.days.forEach(d => open.add(d.id)); renderDaysTab(); }
+      else if (act === 'col-all') { open.clear(); renderDaysTab(); }
+      else if (act === 'exp-stops') {
+        const d = tr.days.find(x => x.id === daysFilter);
+        d?.items.forEach(it => openStops.add(`${d.id}|${it.id}`));
+        renderDaysTab();
+      } else if (act === 'col-stops') {
+        const d = tr.days.find(x => x.id === daysFilter);
+        d?.items.forEach(it => openStops.delete(`${d.id}|${it.id}`));
+        renderDaysTab();
+      } else if (act === 'import') csvImportSheet(tr);
+      else if (act === 'export') xlsxExport(tr);
+    }
+  });
+}
+
+/* 9. Dirty-flagged persistent tab panels + compact Days tab wiring. */
 let mountedTripId = null, mountedTabs = { map: false, days: false, expenses: false };
 window.destroyMap = function(force = false) {
   if (!force && mountedTripId && $('#trip-panels')) {
@@ -785,6 +882,75 @@ window.destroyMap = function(force = false) {
 };
 
 window.addEventListener('DOMContentLoaded', () => {
+  /* Direct DOM stop expand/collapse (< 1ms, zero re-render) */
+  document.addEventListener('click', e => {
+    const btn = e.target.closest?.('[data-toggle-stop]');
+    if (!btn || daysReorder) return;
+    e.stopImmediatePropagation();
+    const key = btn.dataset.toggleStop;
+    const li = btn.closest('.compact-stop');
+    const det = li?.querySelector('.stop-details');
+    if (!li || !det) return;
+    const willOpen = det.hidden;
+    det.hidden = !willOpen;
+    li.classList.toggle('stop-open', willOpen);
+    btn.setAttribute('aria-expanded', String(willOpen));
+    if (willOpen) openStops.add(key); else openStops.delete(key);
+  }, true);
+
+  if (typeof renderDaysTab === 'function') {
+    window.renderDaysTab = function() {
+      const tr = trip(), open = openSet();
+      if (daysFilter !== 'all' && !tr.days.some(d => d.id === daysFilter)) daysFilter = 'all';
+      const td = todayDay(tr);
+      const visibleDays = daysFilter === 'all'
+        ? tr.days.map((d, i) => [d, i])
+        : tr.days.map((d, i) => [d, i]).filter(([d]) => d.id === daysFilter);
+
+      $('#view').innerHTML = `
+        <div class="days-head-stack">
+          <div class="toolbar compact-toolbar">
+            <span class="toolbar-group">
+              ${td ? `<button id="jump-today" class="text-btn">${t('Today')}</button>` : ''}
+              <button id="toggle-reorder" class="text-btn ${daysReorder ? 'is-on' : ''}" aria-pressed="${daysReorder}">⠿ ${daysReorder ? t('Done') : (typeof discoveryLabel === 'function' ? discoveryLabel('Reorder', '排序') : 'Reorder')}</button>
+            </span>
+            <span class="toolbar-group">
+              <button id="days-tools" class="text-btn" aria-label="Days options">⋯ ${typeof discoveryLabel === 'function' ? discoveryLabel('Tools', '工具') : 'Tools'}</button>
+            </span>
+          </div>
+          ${tr.days.length ? `<div class="day-pills" id="day-pills" role="tablist" aria-label="${t('Filter by day')}">
+            <button type="button" class="day-pill ${daysFilter === 'all' ? 'on' : ''}" data-day-pill="all">${t('All')}</button>
+            ${tr.days.map((d, i) => `<button type="button" class="day-pill ${daysFilter === d.id ? 'on' : ''}" style="--c:${DAY_COLORS[i % DAY_COLORS.length]}" data-day-pill="${esc(d.id)}">D${i + 1}</button>`).join('')}
+          </div>` : ''}
+        </div>
+        ${visibleDays.length ? visibleDays.map(([d, i]) => compactDayCard(tr, d, i, daysFilter !== 'all' || open.has(d.id))).join('') : `<p class="empty">${t('No stops yet')}</p>`}
+        <div class="add-day-row"><button id="add-day" class="text-btn">+ ${t('Add day')}</button></div>`;
+
+      $('#toggle-reorder').onclick = () => {
+        daysReorder = !daysReorder;
+        if (daysReorder) openStops.clear();
+        renderDaysTab();
+      };
+      $('#days-tools').onclick = () => openDaysToolsMenu(tr);
+      $('#jump-today')?.addEventListener('click', () => {
+        daysFilter = td.id; open.add(td.id); renderDaysTab();
+      });
+      $('#day-pills')?.addEventListener('click', e => {
+        const b = e.target.closest('[data-day-pill]'); if (!b) return;
+        const val = b.dataset.dayPill;
+        if (daysFilter === val) return;
+        daysFilter = val;
+        if (val !== 'all') open.add(val);
+        renderDaysTab();
+      });
+      $('#add-day').onclick = () => {
+        const last = tr.days[tr.days.length - 1];
+        const d = { id: uid('d'), date: last ? addDays(last.date, 1) : todayIso(), title: '', place: '', items: [] };
+        tr.days.push(d); open.add(d.id); daysFilter = d.id; saveDb(); renderDaysTab();
+      };
+    };
+  }
+
   if (typeof renderTrip !== 'function') return;
 
   const activatePanel = tab => {
@@ -814,6 +980,8 @@ window.addEventListener('DOMContentLoaded', () => {
       mountedTripId = tr.id;
       mountedTabs = { map: false, days: false, expenses: false };
       tabDirty.map = tabDirty.days = tabDirty.expenses = true;
+      daysFilter = 'all';
+      daysReorder = false;
       $('#app').innerHTML = `
         <header class="bar trip-bar">
           <a class="icon-btn back" href="#/" aria-label="All trips">‹</a>
@@ -863,7 +1031,7 @@ window.addEventListener('DOMContentLoaded', () => {
   };
 });
 
-/* 9. Clean unused places sheet & legend button. */
+/* 10. Clean unused places sheet & legend button. */
 function cleanUnusedSheet() {
   const tr = trip();
   const unused = getUnusedPlannedSpots(tr);
