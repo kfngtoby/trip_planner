@@ -27,6 +27,10 @@ body.hdr-collapsed .view-days{height:calc(100dvh - var(--safe-t,0px) - 66px - va
 .map-ctrls::-webkit-scrollbar{display:none}
 body.hdr-collapsed .map-bar,body.hdr-collapsed .map-tools,body.hdr-collapsed .map-ctrls,body.hdr-collapsed .gl-map-bar,body.hdr-collapsed #map-bar,body.hdr-collapsed .map-top-bar{top:calc(var(--safe-t,env(safe-area-inset-top,0px)) + 26px)!important}
 .map-ctrls .map-btn{flex:0 0 auto!important;padding:0 8px!important;font-size:12px!important;white-space:nowrap!important}
+/* 1-2-3 Numbered Route mode pills (By car / By public transport / By walk) */
+.rp-foot{flex-wrap:wrap!important;gap:6px!important}
+.rp-modes{display:flex!important;flex-wrap:wrap!important;gap:4px!important}
+.rp-modes .rp-mode-pill{min-height:32px!important;padding:0 9px!important;font-size:12px!important;font-weight:600!important;border-radius:999px!important;white-space:nowrap!important}
 /* Overview .map-status banner: sit cleanly below .map-ctrls so route/pin hints never overlap Find Nearby */
 .map-status{top:72px!important;left:8px!important;right:8px!important;margin-right:0!important}
 body.hdr-collapsed .map-status{top:calc(var(--safe-t,env(safe-area-inset-top,0px)) + 72px)!important}

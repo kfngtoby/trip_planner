@@ -1,7 +1,8 @@
 'use strict';
 /* New/Import trip UX fixes, currency dropdown, prominent Add member button,
    aqua Share button in a clean 2-row trip header, docked pull-tab,
-   minimalistic pin-anchored Overview callout, and clean trip-switch state resets. */
+   minimalistic pin-anchored Overview callout, 1-2-3 route travel modes (By car / By public transport / By walk),
+   and clean trip-switch state resets. */
 (function () {
   const FALLBACK_CURRENCIES = ['HKD', 'JPY', 'USD', 'EUR', 'GBP', 'TWD', 'KRW', 'CNY', 'SGD', 'AUD', 'CAD', 'THB', 'CHF', 'NZD', 'MYR'];
 
@@ -37,6 +38,32 @@
     } else if (tab.parentNode !== bar) {
       bar.appendChild(tab);
     }
+  }
+
+  /* 1-2-3 Numbered Route travel modes: By car / By public transport / By walk */
+  function updateRouteModesUI() {
+    const box = document.querySelector('#route-panel .rp-modes');
+    if (!box) return;
+    if (typeof routeTravel !== 'undefined' && routeTravel === 'bicycling') routeTravel = 'driving';
+    const zh = typeof language !== 'undefined' && language === 'zh';
+    const modes = [
+      ['driving', '🚗', zh ? '駕車' : 'By car'],
+      ['transit', '🚆', zh ? '公共交通' : 'By public transport'],
+      ['walking', '🚶', zh ? '步行' : 'By walk']
+    ];
+    box.innerHTML = modes.map(([k, ico, label]) =>
+      `<button type="button" class="rp-mode-pill user-text" data-rp-mode="${k}" aria-pressed="${typeof routeTravel !== 'undefined' && routeTravel === k}" aria-label="${label}">${ico} ${label}</button>`
+    ).join('');
+  }
+
+  if (typeof window.renderRoutePanel === 'function') {
+    const origRenderRoutePanel = window.renderRoutePanel;
+    window.renderRoutePanel = function () {
+      if (typeof routeTravel !== 'undefined' && routeTravel === 'bicycling') routeTravel = 'driving';
+      const res = origRenderRoutePanel.apply(this, arguments);
+      updateRouteModesUI();
+      return res;
+    };
   }
 
   /* Pin-anchored minimalistic Overview callout (sticks to clicked icon, no address shown) */
@@ -207,6 +234,7 @@
     }
     dockPullTab();
     watchSpotCard();
+    updateRouteModesUI();
   }
 
   document.addEventListener('click', e => {
