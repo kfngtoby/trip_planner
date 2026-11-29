@@ -1,8 +1,9 @@
 'use strict';
 /* Low-CPU WebGL MapLibre GL JS + OpenFreeMap vector Overview engine,
    GPU Retina category-icon sprites, centered automatic Slowpoke preloader overlay,
-   uniform << / >> collapse controls (top header, Overview map tools, Days toolbar),
-   zero-lag Day slider, neat non-overlapping Days tab with Day scroll bar,
+   uniform directional << / >> collapse controls (top header, Overview map tools, Days toolbar),
+   single-row 4-action Days toolbar, fixed-width wrapping stop time box, full-text display,
+   long-press-to-drag + tap-to-expand stop cards, Day scroll bar,
    dirty-flagged persistent tab panels, lazy Leaflet loader,
    one-handed GPU zoom, and touch speedups. */
 
@@ -108,13 +109,13 @@ if (typeof discover === 'function') {
   };
 }
 
-/* 4. Uniform collapse states + instant single-open day accordion toggle + touch speedups. */
+/* 4. Uniform collapse states + long-press drag reorder + instant single-open day accordion + touch speedups. */
 const openStops = new Set();
 let daysFilter = 'all';
-let daysReorder = false;
 let headerCollapsed = false;
 let mapToolsCollapsed = false;
 let daysToolsCollapsed = false;
+let suppressStopClickUntil = 0;
 
 function setHeaderCollapsed(on) {
   headerCollapsed = !!on;
@@ -160,6 +161,121 @@ function setHeaderCollapsed(on) {
     btn.setAttribute('aria-expanded', String(willOpen));
     body.hidden = !willOpen;
   }, true);
+
+  /* Hold stop box (~320ms) -> drag reorder mode; tap once -> expand/collapse details. */
+  let holdTimer = 0, dragLi = null, dragOl = null, dragDayId = null, dragging = false;
+  let startX = 0, startY = 0, movedOrder = false;
+
+  const cancelHold = () => {
+    if (holdTimer) { clearTimeout(holdTimer); holdTimer = 0; }
+  };
+
+  const finishDrag = () => {
+    cancelHold();
+    if (!dragging || !dragLi || !dragOl) {
+      dragLi = dragOl = dragDayId = null; dragging = false; movedOrder = false;
+      return;
+    }
+    dragLi.classList.remove('stop-dragging');
+    suppressStopClickUntil = Date.now() + 450;
+    const tr = typeof trip === 'function' ? trip() : null;
+    const d = tr?.days?.find(x => x.id === dragDayId);
+    if (d && movedOrder) {
+      const orderIds = [...dragOl.querySelectorAll('.compact-stop')].map(el => (el.dataset.stopLi || '').split('|')[1]).filter(Boolean);
+      const byId = new Map(d.items.map(it => [it.id, it]));
+      const next = orderIds.map(id => byId.get(id)).filter(Boolean);
+      if (next.length === d.items.length) {
+        d.items = next;
+        saveDb();
+        if (typeof renderDaysTab === 'function') renderDaysTab();
+      }
+    }
+    dragLi = dragOl = dragDayId = null;
+    dragging = false;
+    movedOrder = false;
+  };
+
+  const moveDrag = clientY => {
+    if (!dragging || !dragLi || !dragOl) return;
+    const siblings = [...dragOl.querySelectorAll('.compact-stop')];
+    for (const sib of siblings) {
+      if (sib === dragLi) continue;
+      const r = sib.getBoundingClientRect();
+      const mid = r.top + r.height / 2;
+      if (clientY < mid && sib.compareDocumentPosition(dragLi) & Node.DOCUMENT_POSITION_FOLLOWING) {
+        dragOl.insertBefore(dragLi, sib);
+        movedOrder = true;
+        break;
+      } else if (clientY > mid && dragLi.compareDocumentPosition(sib) & Node.DOCUMENT_POSITION_FOLLOWING) {
+        dragOl.insertBefore(dragLi, sib.nextSibling);
+        movedOrder = true;
+        break;
+      }
+    }
+  };
+
+  const beginHold = (li, x, y) => {
+    const ol = li?.closest?.('.compact-stops');
+    const key = li?.dataset?.stopLi || '';
+    const dayId = key.split('|')[0];
+    if (!ol || !dayId || ol.children.length < 2) return;
+    cancelHold();
+    dragLi = li; dragOl = ol; dragDayId = dayId;
+    startX = x; startY = y; dragging = false; movedOrder = false;
+    holdTimer = setTimeout(() => {
+      holdTimer = 0;
+      if (!dragLi) return;
+      dragging = true;
+      suppressStopClickUntil = Date.now() + 600;
+      dragLi.classList.add('stop-dragging');
+      try { navigator.vibrate?.(15); } catch {}
+    }, 320);
+  };
+
+  document.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1) { cancelHold(); return; }
+    const row = e.target.closest?.('.stop-row-btn');
+    if (!row) return;
+    const li = row.closest('.compact-stop');
+    beginHold(li, e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive: true });
+
+  document.addEventListener('touchmove', e => {
+    if (!dragLi) return;
+    const t = e.touches[0];
+    if (!t) return;
+    if (!dragging) {
+      if (Math.hypot(t.clientX - startX, t.clientY - startY) > 10) {
+        cancelHold(); dragLi = dragOl = dragDayId = null;
+      }
+      return;
+    }
+    e.preventDefault();
+    moveDrag(t.clientY);
+  }, { passive: false });
+
+  document.addEventListener('touchend', () => finishDrag(), { passive: true });
+  document.addEventListener('touchcancel', () => finishDrag(), { passive: true });
+
+  /* Desktop mouse long-press support too */
+  document.addEventListener('mousedown', e => {
+    if (e.button !== 0) return;
+    const row = e.target.closest?.('.stop-row-btn');
+    if (!row) return;
+    beginHold(row.closest('.compact-stop'), e.clientX, e.clientY);
+  });
+  document.addEventListener('mousemove', e => {
+    if (!dragLi) return;
+    if (!dragging) {
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 10) {
+        cancelHold(); dragLi = dragOl = dragDayId = null;
+      }
+      return;
+    }
+    e.preventDefault();
+    moveDrag(e.clientY);
+  });
+  document.addEventListener('mouseup', () => finishDrag());
 })();
 
 /* 5. Track data mutations so tab switches skip redundant DOM rebuilds (0% CPU spike). */
@@ -639,7 +755,7 @@ window.renderMapTab = function() {
         <button id="route-toggle" class="map-btn route-toggle" type="button" role="switch" aria-checked="false" aria-pressed="false" aria-label="${t('Numbered route')}"><span class="rt-ico" aria-hidden="true">1·2·3</span></button>
         <button id="map-style" class="map-btn" type="button"></button>
         <button id="locate" class="map-btn" aria-label="${t('Show my location')}">⌖</button>
-        <button id="map-tools-toggle" class="map-btn collapse-ico" type="button" aria-label="${mapToolsCollapsed ? 'Expand map tools' : 'Collapse map tools'}" title="${mapToolsCollapsed ? 'Expand map tools' : 'Collapse map tools'}">${mapToolsCollapsed ? '&gt;&gt;' : '&lt;&lt;'}</button>
+        <button id="map-tools-toggle" class="map-btn collapse-ico" type="button" aria-label="${mapToolsCollapsed ? 'Expand map tools' : 'Collapse map tools'}" title="${mapToolsCollapsed ? 'Expand map tools' : 'Collapse map tools'}">${mapToolsCollapsed ? '&lt;&lt;' : '&gt;&gt;'}</button>
       </div>
       <div id="preload-overlay" class="preload-overlay" role="status" aria-live="polite" ${showInitOverlay ? '' : 'hidden'}>
         <img src="${PRELOAD_SLOWPOKE_URI}" alt="Preloading map" width="108" height="94">
@@ -660,7 +776,7 @@ window.renderMapTab = function() {
     const ctrls = $('#map-ctrls'), btn = $('#map-tools-toggle');
     ctrls?.classList.toggle('tools-collapsed', mapToolsCollapsed);
     if (btn) {
-      btn.textContent = mapToolsCollapsed ? '>>' : '<<';
+      btn.textContent = mapToolsCollapsed ? '<<' : '>>';
       btn.setAttribute('aria-label', mapToolsCollapsed ? 'Expand map tools' : 'Collapse map tools');
     }
   };
@@ -803,29 +919,28 @@ window.renderMapTab = function() {
   if (pendingFocus) { const id = pendingFocus; pendingFocus = null; setTimeout(() => openSpot(id), 200); }
 };
 
-/* 8. Neat non-overlapping iPhone Days Tab with Day Scroll Bar. */
+/* 8. Neat non-overlapping iPhone Days Tab with fixed-width wrapping time box, hold-to-drag, 4-button single-row toolbar, and Day Scroll Bar. */
 function compactDayCard(tr, d, i, isOpen) {
   const color = DAY_COLORS[i % DAY_COLORS.length], spots = daySpots(tr, d), route = gmapsRouteUrl(spots);
   const isToday = d.date === todayIso();
   const stopItems = d.items.length ? `<ol class="stops compact-stops">${d.items.map((it, ix) => {
     const s = it.spotId && tr.spots.find(x => x.id === it.spotId), k = stopCat(tr, it);
     const key = `${d.id}|${it.id}`;
-    const expanded = !daysReorder && openStops.has(key);
+    const expanded = openStops.has(key);
     const prevSpot = ix ? itemSpot(tr, d.items[ix - 1]) : null;
     const curSpot = itemSpot(tr, it);
     const legDist = prevSpot && curSpot ? `↓ ${fmtKm(kmBetween(prevSpot, curSpot))}` : '';
     const hasDetails = !!(it.note || s);
     return `<li class="stop compact-stop ${expanded ? 'stop-open' : ''}" data-stop-li="${esc(key)}">
       <span class="stop-del" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>${t('Remove')}</span>
-      <div class="stop-in ${daysReorder ? 'has-reorder' : ''}" data-stop="${esc(key)}">
+      <div class="stop-in" data-stop="${esc(key)}">
         <button type="button" class="stop-row-btn" data-toggle-stop="${esc(key)}" aria-expanded="${expanded}">
           <span class="stop-time user-text">${esc(it.time || '—')}</span>
           <span class="cat-badge sm" style="--c:${CATS[k].color}" title="${esc(CATS[k].label)}">${catIcon(k, 12)}</span>
           <span class="stop-name user-text">${esc(L(it, 'title') || '—')}</span>
           ${legDist ? `<span class="leg-pill" aria-hidden="true">${esc(legDist)}</span>` : ''}
-          ${!daysReorder ? `<span class="stop-chev ${hasDetails ? '' : 'subtle'}" aria-hidden="true">▾</span>` : ''}
+          <span class="stop-chev ${hasDetails ? '' : 'subtle'}" aria-hidden="true">▾</span>
         </button>
-        ${daysReorder ? `<span class="reorder"><span class="drag-handle" role="button" tabindex="0" data-drag="${esc(key)}" aria-label="${t('Drag to reorder')}" title="${t('Drag to reorder')}">⠿</span></span>` : ''}
       </div>
       <div class="stop-details" id="sd-${esc(it.id)}" ${expanded ? '' : 'hidden'}>
         ${it.note ? `<p class="stop-note-txt user-text">${esc(L(it, 'note')).replace(/\n/g, '<br>')}</p>` : ''}
@@ -857,39 +972,7 @@ function compactDayCard(tr, d, i, isOpen) {
     </div></section>`;
 }
 
-function openDaysToolsMenu(tr) {
-  const open = openSet();
-  const isSingle = daysFilter !== 'all';
-  openSheet({
-    title: typeof discoveryLabel === 'function' ? discoveryLabel('Days options', '行程選項') : 'Days options',
-    submit: null,
-    body: `<div class="menu">
-      ${isSingle
-        ? `<button data-dtool="exp-stops">Expand all stops</button><button data-dtool="col-stops">Collapse all stops</button>`
-        : `<button data-dtool="exp-all">${t('Expand all')}</button><button data-dtool="col-all">${t('Collapse all')}</button>`}
-      <button data-dtool="import">${t('Import / template')}</button>
-      <button data-dtool="export" ${tr.days.length ? '' : 'disabled'}>${t('Export Excel')}</button>
-    </div>`,
-    onOpen: root => root.onclick = e => {
-      const act = e.target.closest('[data-dtool]')?.dataset.dtool; if (!act) return;
-      closeSheet();
-      if (act === 'exp-all') { tr.days.forEach(d => open.add(d.id)); renderDaysTab(); }
-      else if (act === 'col-all') { open.clear(); renderDaysTab(); }
-      else if (act === 'exp-stops') {
-        const d = tr.days.find(x => x.id === daysFilter);
-        d?.items.forEach(it => openStops.add(`${d.id}|${it.id}`));
-        renderDaysTab();
-      } else if (act === 'col-stops') {
-        const d = tr.days.find(x => x.id === daysFilter);
-        d?.items.forEach(it => openStops.delete(`${d.id}|${it.id}`));
-        renderDaysTab();
-      } else if (act === 'import') csvImportSheet(tr);
-      else if (act === 'export') xlsxExport(tr);
-    }
-  });
-}
-
-/* 9. Dirty-flagged persistent tab panels + uniform << collapse controls + compact Days tab wiring. */
+/* 9. Dirty-flagged persistent tab panels + uniform collapse controls + compact Days tab wiring. */
 let mountedTripId = null, mountedTabs = { map: false, days: false, expenses: false };
 window.destroyMap = function(force = false) {
   if (!force && mountedTripId && $('#trip-panels')) {
@@ -905,11 +988,12 @@ window.destroyMap = function(force = false) {
 };
 
 window.addEventListener('DOMContentLoaded', () => {
-  /* Direct DOM stop expand/collapse (< 1ms, zero re-render) */
+  /* Direct DOM stop expand/collapse (< 1ms, zero re-render; ignored right after a long-press drag) */
   document.addEventListener('click', e => {
     const btn = e.target.closest?.('[data-toggle-stop]');
-    if (!btn || daysReorder) return;
+    if (!btn) return;
     e.stopImmediatePropagation();
+    if (Date.now() < suppressStopClickUntil) return;
     const key = btn.dataset.toggleStop;
     const li = btn.closest('.compact-stop');
     const det = li?.querySelector('.stop-details');
@@ -925,7 +1009,6 @@ window.addEventListener('DOMContentLoaded', () => {
     window.renderDaysTab = function() {
       const tr = trip(), open = openSet();
       if (daysFilter !== 'all' && !tr.days.some(d => d.id === daysFilter)) daysFilter = 'all';
-      const td = todayDay(tr);
       const selIdx = daysFilter === 'all' ? 0 : (tr.days.findIndex(d => d.id === daysFilter) + 1);
       const selDay = selIdx > 0 ? tr.days[selIdx - 1] : null;
       const selColor = selIdx > 0 ? DAY_COLORS[(selIdx - 1) % DAY_COLORS.length] : '#0a7a5c';
@@ -947,14 +1030,13 @@ window.addEventListener('DOMContentLoaded', () => {
       $('#view').innerHTML = `
         <div class="days-head-stack">
           <div class="toolbar compact-toolbar ${daysToolsCollapsed ? 'tools-collapsed' : ''}" id="days-toolbar">
-            <span class="toolbar-group">
-              ${td ? `<button id="jump-today" class="text-btn">${t('Today')}</button>` : ''}
-              <button id="toggle-reorder" class="text-btn ${daysReorder ? 'is-on' : ''}" aria-pressed="${daysReorder}">⠿ ${daysReorder ? t('Done') : (typeof discoveryLabel === 'function' ? discoveryLabel('Reorder', '排序') : 'Reorder')}</button>
+            <span class="days-tb-actions">
+              <button id="exp-all" class="text-btn">${t('Expand all')}</button>
+              <button id="col-all" class="text-btn">${t('Collapse all')}</button>
+              <button id="csv-in" class="text-btn">${t('Import')}</button>
+              <button id="xlsx-out" class="text-btn" ${tr.days.length ? '' : 'disabled'}>${t('Export')}</button>
             </span>
-            <span class="toolbar-group toolbar-collapse-wrap">
-              <button id="days-tools" class="text-btn" ${daysToolsCollapsed ? 'hidden' : ''} aria-label="Days options">⋯ ${typeof discoveryLabel === 'function' ? discoveryLabel('Tools', '工具') : 'Tools'}</button>
-              <button type="button" id="days-tools-toggle" class="collapse-ico hdr-toggle-btn" aria-label="${daysToolsCollapsed ? 'Expand days tools' : 'Collapse days tools'}" title="${daysToolsCollapsed ? 'Expand days tools' : 'Collapse days tools'}">${daysToolsCollapsed ? '&gt;&gt;' : '&lt;&lt;'}</button>
-            </span>
+            <button type="button" id="days-tools-toggle" class="collapse-ico hdr-toggle-btn" aria-label="${daysToolsCollapsed ? 'Expand days tools' : 'Collapse days tools'}" title="${daysToolsCollapsed ? 'Expand days tools' : 'Collapse days tools'}">${daysToolsCollapsed ? '&lt;&lt;' : '&gt;&gt;'}</button>
           </div>
           ${tr.days.length ? `<div class="days-slider-wrap" style="--c:${selColor}">
             <div class="days-slider-top">
@@ -975,14 +1057,26 @@ window.addEventListener('DOMContentLoaded', () => {
 
       $('#days-tools-toggle').onclick = () => {
         daysToolsCollapsed = !daysToolsCollapsed;
-        const bar = $('#days-toolbar'), toolsBtn = $('#days-tools'), tgl = $('#days-tools-toggle');
+        const bar = $('#days-toolbar'), tgl = $('#days-tools-toggle');
         bar?.classList.toggle('tools-collapsed', daysToolsCollapsed);
-        if (toolsBtn) toolsBtn.hidden = daysToolsCollapsed;
         if (tgl) {
-          tgl.textContent = daysToolsCollapsed ? '>>' : '<<';
+          tgl.textContent = daysToolsCollapsed ? '<<' : '>>';
           tgl.setAttribute('aria-label', daysToolsCollapsed ? 'Expand days tools' : 'Collapse days tools');
         }
       };
+
+      $('#exp-all').onclick = () => {
+        if (daysFilter === 'all') { tr.days.forEach(d => open.add(d.id)); }
+        else { const d = tr.days.find(x => x.id === daysFilter); d?.items.forEach(it => openStops.add(`${d.id}|${it.id}`)); }
+        renderDayBodyList();
+      };
+      $('#col-all').onclick = () => {
+        if (daysFilter === 'all') { open.clear(); }
+        else { const d = tr.days.find(x => x.id === daysFilter); d?.items.forEach(it => openStops.delete(`${d.id}|${it.id}`)); }
+        renderDayBodyList();
+      };
+      $('#csv-in').onclick = () => csvImportSheet(tr);
+      $('#xlsx-out').onclick = () => xlsxExport(tr);
 
       const applyIdx = idx => {
         const clamped = Math.max(0, Math.min(tr.days.length, idx));
@@ -1004,16 +1098,6 @@ window.addEventListener('DOMContentLoaded', () => {
       $('#days-ticks')?.addEventListener('click', e => {
         const b = e.target.closest('[data-day-idx]'); if (!b) return;
         applyIdx(+b.dataset.dayIdx);
-      });
-      $('#toggle-reorder').onclick = () => {
-        daysReorder = !daysReorder;
-        if (daysReorder) openStops.clear();
-        renderDaysTab();
-      };
-      $('#days-tools').onclick = () => openDaysToolsMenu(tr);
-      $('#jump-today')?.addEventListener('click', () => {
-        const idx = tr.days.findIndex(d => d.id === td.id);
-        if (idx >= 0) applyIdx(idx + 1);
       });
       $('#add-day').onclick = () => {
         const last = tr.days[tr.days.length - 1];
@@ -1053,7 +1137,6 @@ window.addEventListener('DOMContentLoaded', () => {
       mountedTabs = { map: false, days: false, expenses: false };
       tabDirty.map = tabDirty.days = tabDirty.expenses = true;
       daysFilter = 'all';
-      daysReorder = false;
       $('#app').innerHTML = `
         <header class="bar trip-bar">
           <a class="icon-btn back" href="#/" aria-label="All trips">‹</a>
