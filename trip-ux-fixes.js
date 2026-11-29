@@ -1,6 +1,7 @@
 'use strict';
-/* New/Import trip UX fixes, searchable currency combobox (Trip & Expense), prominent Add member button,
-   aqua Share button in a clean 2-row trip header, docked pull-tab,
+/* New/Import trip UX fixes, searchable currency combobox (Trip & Expense with Tab/Arrow support),
+   live Hong Kong Traditional Chinese translation for user-entered .user-text events,
+   prominent Add member button, aqua Share button in a clean 2-row trip header, docked pull-tab,
    minimalistic pin-anchored Overview callout, 1-2-3 route travel modes (By car / By public transport / By walk),
    and clean trip-switch state resets. */
 (function () {
@@ -11,6 +12,113 @@
     if (typeof fxOptions === 'function') return fxOptions(cur, cur);
     const list = FALLBACK_CURRENCIES.includes(cur) ? FALLBACK_CURRENCIES : [cur, ...FALLBACK_CURRENCIES];
     return list.map(c => `<option value="${esc(c)}" ${c === cur ? 'selected' : ''}>${esc(c)}</option>`).join('');
+  }
+
+  /* Live Hong Kong Traditional Chinese translation for manually-entered .user-text elements */
+  const HK_CACHE_KEY = 'trips_zh_hk_cache_v1';
+  const HK_GLOSSARY = [
+    [/飯店/g, '酒店'], [/計程車/g, '的士'], [/公車/g, '巴士'], [/捷運/g, '地鐵'],
+    [/冰淇淋/g, '雪糕'], [/起司/g, '芝士'], [/購物中心/g, '商場'], [/便利商店/g, '便利店'],
+    [/伴手禮/g, '手信'], [/逛街/g, '行街'], [/宵夜/g, '消夜'], [/早午餐/g, 'Brunch'],
+    [/拉麵店/g, '拉麵店'], [/美術館/g, '美術館'], [/車站/g, '車站']
+  ];
+  let hkCache = (() => {
+    try { return JSON.parse(localStorage.getItem(HK_CACHE_KEY) || '{}'); } catch { return {}; }
+  })();
+  const hkInFlight = new Map();
+
+  function saveHkCache() {
+    try {
+      const keys = Object.keys(hkCache);
+      if (keys.length > 400) keys.slice(0, keys.length - 350).forEach(k => delete hkCache[k]);
+      localStorage.setItem(HK_CACHE_KEY, JSON.stringify(hkCache));
+    } catch {}
+  }
+
+  function polishHk(text) {
+    let out = String(text || '').trim();
+    for (const [re, rep] of HK_GLOSSARY) out = out.replace(re, rep);
+    return out;
+  }
+
+  function needsZhTranslation(text) {
+    const s = (text || '').trim();
+    if (!s || s.length < 2 || s.length > 300) return false;
+    if (!/[A-Za-z]{2,}/.test(s)) return false;
+    if (/^(HKD|JPY|USD|EUR|GBP|TWD|KRW|CNY|SGD|AUD|CAD|THB|CHF|NZD|MYR|Day\s*\d+|W\d+)$/i.test(s)) return false;
+    return true;
+  }
+
+  async function translateToHk(text) {
+    if (hkCache[text]) return hkCache[text];
+    if (hkInFlight.has(text)) return hkInFlight.get(text);
+    const p = (async () => {
+      let translated = '';
+      try {
+        const res = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=zh-TW&dt=t&q=${encodeURIComponent(text)}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data?.[0])) {
+            translated = data[0].map(seg => seg?.[0] || '').join('');
+          }
+        }
+      } catch {}
+      if (!translated) {
+        try {
+          const res = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=en|zh-HK`);
+          if (res.ok) {
+            const data = await res.json();
+            translated = data?.responseData?.translatedText || '';
+          }
+        } catch {}
+      }
+      translated = polishHk(translated);
+      if (translated && translated.toLowerCase() !== text.toLowerCase()) {
+        hkCache[text] = translated;
+        saveHkCache();
+        return translated;
+      }
+      return text;
+    })();
+    hkInFlight.set(text, p);
+    try { return await p; } finally { hkInFlight.delete(text); }
+  }
+
+  function applyLiveUserTextTranslation() {
+    const isZh = typeof language !== 'undefined' && language === 'zh';
+    const nodes = document.querySelectorAll('.user-text');
+    const pending = [];
+    nodes.forEach(el => {
+      if (el.closest('input, textarea, select, [contenteditable="true"], .share-aqua-btn, .members-cta, .rp-mode-pill')) return;
+      if (el.children.length > 0) return;
+      if (!isZh) {
+        if (el.dataset.origText !== undefined) {
+          el.textContent = el.dataset.origText;
+          delete el.dataset.origText;
+        }
+        return;
+      }
+      const orig = el.dataset.origText !== undefined ? el.dataset.origText : el.textContent.trim();
+      if (!needsZhTranslation(orig)) return;
+      el.dataset.origText = orig;
+      if (hkCache[orig]) {
+        el.textContent = hkCache[orig];
+      } else {
+        pending.push({ el, orig });
+      }
+    });
+    if (!isZh || !pending.length) return;
+    const unique = [...new Set(pending.map(x => x.orig))].slice(0, 35);
+    unique.forEach(text => {
+      translateToHk(text).then(zhText => {
+        if (typeof language === 'undefined' || language !== 'zh') return;
+        pending.forEach(item => {
+          if (item.orig === text && item.el.isConnected && item.el.dataset.origText === text) {
+            item.el.textContent = zhText;
+          }
+        });
+      });
+    });
   }
 
   /* Searchable currency combobox: upgrades any <select name="currency"> or <select name="billCur">
@@ -36,6 +144,15 @@
 
       const labelFor = val => opts.find(o => o.value === val)?.label || val;
       input.value = labelFor(sel.value);
+      let activeIdx = -1;
+
+      function highlight(idx) {
+        const btns = [...list.querySelectorAll('.cur-opt')];
+        if (!btns.length) { activeIdx = -1; return; }
+        activeIdx = Math.max(0, Math.min(btns.length - 1, idx));
+        btns.forEach((b, i) => b.classList.toggle('hi', i === activeIdx));
+        btns[activeIdx]?.scrollIntoView({ block: 'nearest' });
+      }
 
       function renderList(filterText) {
         const q = (filterText || '').trim().toLowerCase();
@@ -44,10 +161,13 @@
           : opts;
         if (!matches.length) {
           list.innerHTML = `<li class="cur-empty">${zh ? '找不到相符貨幣' : 'No matching currency'}</li>`;
+          activeIdx = -1;
         } else {
           list.innerHTML = matches.map(o =>
             `<li><button type="button" class="cur-opt${o.value === sel.value ? ' on' : ''}" data-cur-val="${esc(o.value)}">${esc(o.label)}</button></li>`
           ).join('');
+          activeIdx = q ? 0 : Math.max(0, matches.findIndex(o => o.value === sel.value));
+          highlight(activeIdx);
         }
         list.hidden = false;
       }
@@ -68,11 +188,27 @@
         if (e.key === 'Escape') {
           input.value = labelFor(sel.value);
           list.hidden = true;
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          if (list.hidden) renderList(input.value === labelFor(sel.value) ? '' : input.value);
+          else highlight(activeIdx + 1);
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          if (!list.hidden) highlight(activeIdx - 1);
         } else if (e.key === 'Enter') {
-          const first = list.querySelector('.cur-opt');
-          if (first && !list.hidden) {
+          const btns = [...list.querySelectorAll('.cur-opt')];
+          const chosen = btns[activeIdx] || btns[0];
+          if (chosen && !list.hidden) {
             e.preventDefault();
-            pick(first.dataset.curVal);
+            pick(chosen.dataset.curVal);
+          }
+        } else if (e.key === 'Tab' && !list.hidden) {
+          const btns = [...list.querySelectorAll('.cur-opt')];
+          const chosen = btns[activeIdx] || btns[0];
+          if (chosen && input.value.trim() !== labelFor(sel.value)) {
+            pick(chosen.dataset.curVal);
+          } else {
+            list.hidden = true;
           }
         }
       });
@@ -252,6 +388,7 @@
       pinMoveHandler = () => positionPinCard();
       glMap.on('move', pinMoveHandler);
     }
+    applyLiveUserTextTranslation();
   }
 
   function watchSpotCard() {
@@ -333,6 +470,7 @@
     watchSpotCard();
     watchSheetForCurrency();
     updateRouteModesUI();
+    applyLiveUserTextTranslation();
   }
 
   document.addEventListener('click', e => {
@@ -478,6 +616,7 @@
           ? `+ 新增 / 管理成員 (${tr.members.length})`
           : `+ Add / Manage members (${tr.members.length})`;
       }
+      setTimeout(applyLiveUserTextTranslation, 0);
       return res;
     };
   }

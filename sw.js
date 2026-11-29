@@ -1,6 +1,6 @@
 // Caches the app so it opens without signal (e.g. on a train in Japan).
-// Deploy: bump V here AND the ?v= ids in index.html (same value), e.g. with: sed -i 's/93-preload-overview-zoom/NEW/g' sw.js index.html
-const V = '93-preload-overview-zoom';
+// Deploy: bump V here AND the ?v= ids in index.html (same value), e.g. with: sed -i 's/94-pc-ux-and-live-hk-translate/NEW/g' sw.js index.html
+const V = '94-pc-ux-and-live-hk-translate';
 const VERSION = 'trips-v' + V;
 const q = f => f + '?v=' + V;
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', q('style.css'), q('ios.css'), q('nearby-fixes.css'),

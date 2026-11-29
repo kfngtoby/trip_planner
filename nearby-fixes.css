@@ -24,13 +24,15 @@ input[type="date"]::-webkit-date-and-time-value{text-align:left!important;margin
 .cur-dropdown[hidden]{display:none!important}
 .cur-dropdown li{margin:0;padding:0}
 .cur-opt{width:100%;min-height:38px!important;padding:6px 10px!important;border:0!important;border-radius:7px!important;background:transparent!important;justify-content:flex-start!important;text-align:left!important;font-size:14px!important;font-weight:500!important;color:var(--ink,#18212b)!important}
-.cur-opt.on{background:color-mix(in srgb,var(--accent,#23406e) 12%,transparent)!important;color:var(--accent,#23406e)!important;font-weight:700!important}
+.cur-opt.hi{background:color-mix(in srgb,var(--accent,#23406e) 8%,transparent)!important}
+.cur-opt.on{background:color-mix(in srgb,var(--accent,#23406e) 14%,transparent)!important;color:var(--accent,#23406e)!important;font-weight:700!important}
 .cur-empty{padding:10px;font-size:13px;color:var(--muted,#5d6874);text-align:center}
 /* New trip / sheet .pair inputs: prevent iOS date input from clashing with adjacent number input */
 .pair{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;gap:10px!important}
 .pair>*,.pair label,.pair input,.pair select{min-width:0!important;max-width:100%!important;width:100%!important;box-sizing:border-box!important}
 @media (max-width:480px){.pair{grid-template-columns:1fr!important}}
-/* Days & Overview day slider: match day tick row width 1:1 with the range drag bar */
+/* Days & Overview day slider: match day tick row width 1:1 with the range drag bar, and anchor offsetLeft inside #slider-track (fixes PC jump-to-end bug) */
+#slider-track{position:relative!important}
 .days-range,#week-bar input[type="range"]{display:block!important;width:100%!important;box-sizing:border-box!important;margin:2px 0!important;padding:0!important}
 .days-ticks{display:flex!important;width:100%!important;box-sizing:border-box!important;justify-content:space-between!important;gap:2px!important;overflow:hidden!important}
 .days-tick{flex:1 1 0!important;min-width:0!important;padding:3px 1px!important;font-size:11px!important;text-align:center!important;white-space:nowrap!important;overflow:hidden!important}
