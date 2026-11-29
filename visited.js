@@ -48,6 +48,7 @@
     it.visited = next;
     if (it.spotId) setVisitedForSpot(tr, it.spotId, next);
     if (typeof saveDb === 'function') saveDb();
+    if (typeof updatePins === 'function') updatePins();
     decorate();
   }
 
@@ -58,7 +59,7 @@
     if (!s) return;
     setVisitedForSpot(tr, spotId, !s.visited);
     if (typeof saveDb === 'function') saveDb();
-    if (typeof refreshPlaces === 'function' && current?.tab === 'map') refreshPlaces(false);
+    if (typeof refreshPlaces === 'function') refreshPlaces(false);
     else if (typeof updatePins === 'function') updatePins();
     decorate();
   }
@@ -88,7 +89,7 @@
     }, true);
   });
 
-  // 3. Decorate Days stops, Overview place rows, and Overview spot card
+  // 3. Decorate Days stops (works in both #view and #trip-panels), Overview place rows, and Overview spot card
   let decorating = false;
   function decorate() {
     if (decorating) return;
@@ -96,8 +97,7 @@
     if (!tr) return;
     decorating = true;
     try {
-      // Days tab: compact-stop (map-enhancements.js) and standard stop (app.js)
-      document.querySelectorAll('#view .compact-stop, #view .stop').forEach(li => {
+      document.querySelectorAll('#app .compact-stop, #app .stop').forEach(li => {
         const stopHolder = li.querySelector('[data-stop]') || li.querySelector('[data-edit-item]');
         const pair = (li.dataset.dayId && li.dataset.itemId)
           ? `${li.dataset.dayId}|${li.dataset.itemId}`
@@ -124,7 +124,6 @@
         btn.textContent = visited ? '✓' : '';
       });
 
-      // Overview place list: compact rows & detailed cards
       document.querySelectorAll('#place-list [data-open-place]').forEach(el => {
         const id = el.dataset.openPlace;
         const s = tr.spots?.find(x => x.id === id);
@@ -163,7 +162,6 @@
         }
       });
 
-      // Overview map popup spot card
       const card = document.getElementById('spot-card');
       if (card && !card.hidden && typeof activeSpotId !== 'undefined' && activeSpotId) {
         const s = tr.spots?.find(x => x.id === activeSpotId);
