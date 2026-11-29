@@ -13,6 +13,19 @@ body.hdr-collapsed .hdr-pull-tab{position:fixed!important;top:var(--safe-t,env(s
 /* Match .view-days scroll height to the 2-row header so bottom never overhangs the tab bar */
 .view-days{height:calc(100dvh - 98px - var(--safe-t,0px) - 66px - var(--safe-b,0px))!important}
 body.hdr-collapsed .view-days{height:calc(100dvh - var(--safe-t,0px) - 66px - var(--safe-b,0px))!important}
+/* Date inputs: align flush-left on iOS Safari (prevents centered date pill in New trip) */
+input[type="date"]{text-align:left!important;-webkit-appearance:none;appearance:none;display:block!important}
+input[type="date"]::-webkit-date-and-time-value{text-align:left!important;margin:0!important}
+/* Searchable currency combobox (New/Edit Trip & Add/Edit Expense) */
+.cur-combo{position:relative;width:100%}
+.cur-native-hidden{position:absolute!important;opacity:0!important;pointer-events:none!important;width:1px!important;height:1px!important;min-height:0!important;padding:0!important;border:0!important;overflow:hidden!important}
+.cur-search{width:100%!important;padding-right:30px!important;background-image:linear-gradient(45deg,transparent 50%,var(--muted,#5d6874) 50%),linear-gradient(135deg,var(--muted,#5d6874) 50%,transparent 50%)!important;background-position:calc(100% - 16px) 50%,calc(100% - 11px) 50%!important;background-size:5px 5px,5px 5px!important;background-repeat:no-repeat!important}
+.cur-dropdown{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:900;margin:0;padding:4px;list-style:none;max-height:220px;overflow-y:auto;-webkit-overflow-scrolling:touch;background:var(--card,#fff);border:1px solid var(--line,#dfe3e6);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.cur-dropdown[hidden]{display:none!important}
+.cur-dropdown li{margin:0;padding:0}
+.cur-opt{width:100%;min-height:38px!important;padding:6px 10px!important;border:0!important;border-radius:7px!important;background:transparent!important;justify-content:flex-start!important;text-align:left!important;font-size:14px!important;font-weight:500!important;color:var(--ink,#18212b)!important}
+.cur-opt.on{background:color-mix(in srgb,var(--accent,#23406e) 12%,transparent)!important;color:var(--accent,#23406e)!important;font-weight:700!important}
+.cur-empty{padding:10px;font-size:13px;color:var(--muted,#5d6874);text-align:center}
 /* New trip / sheet .pair inputs: prevent iOS date input from clashing with adjacent number input */
 .pair{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;gap:10px!important}
 .pair>*,.pair label,.pair input,.pair select{min-width:0!important;max-width:100%!important;width:100%!important;box-sizing:border-box!important}
@@ -22,15 +35,20 @@ body.hdr-collapsed .view-days{height:calc(100dvh - var(--safe-t,0px) - 66px - va
 .days-ticks{display:flex!important;width:100%!important;box-sizing:border-box!important;justify-content:space-between!important;gap:2px!important;overflow:hidden!important}
 .days-tick{flex:1 1 0!important;min-width:0!important;padding:3px 1px!important;font-size:11px!important;text-align:center!important;white-space:nowrap!important;overflow:hidden!important}
 #week-bar .ticks{width:100%!important;box-sizing:border-box!important}
-/* Overview map floating toolbar (Find Nearby row): stay 100% inside screen width & clear pull-tab/safe-area when collapsed */
-.map-bar,.map-tools,.map-ctrls,.gl-map-bar,#map-bar,.map-top-bar{left:6px!important;right:6px!important;width:auto!important;max-width:calc(100vw - 12px)!important;top:26px!important;padding:0!important;gap:4px!important;box-sizing:border-box!important;display:flex!important;flex-wrap:nowrap!important;align-items:center!important;justify-content:flex-end!important;overflow-x:auto!important;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+#week-bar .slider-inner{padding:0 2px;box-sizing:border-box}
+/* Overview map floating toolbar: right-align when it fits, scroll cleanly from left without clipping when narrow */
+.map-bar,.map-tools,.map-ctrls,.gl-map-bar,#map-bar,.map-top-bar{left:6px!important;right:6px!important;width:auto!important;max-width:calc(100vw - 12px)!important;top:26px!important;padding:0!important;gap:4px!important;box-sizing:border-box!important;display:flex!important;flex-wrap:nowrap!important;align-items:center!important;justify-content:flex-start!important;overflow-x:auto!important;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.map-ctrls>*:first-child{margin-left:auto!important}
 .map-ctrls::-webkit-scrollbar{display:none}
 body.hdr-collapsed .map-bar,body.hdr-collapsed .map-tools,body.hdr-collapsed .map-ctrls,body.hdr-collapsed .gl-map-bar,body.hdr-collapsed #map-bar,body.hdr-collapsed .map-top-bar{top:calc(var(--safe-t,env(safe-area-inset-top,0px)) + 26px)!important}
 .map-ctrls .map-btn{flex:0 0 auto!important;padding:0 8px!important;font-size:12px!important;white-space:nowrap!important}
-/* 1-2-3 Numbered Route mode pills (By car / By public transport / By walk) */
+/* 1-2-3 Numbered Route panel & mode pills: clear bottom-right zoom buttons and wrap cleanly */
+.route-panel{right:52px!important;max-height:46%!important;overflow-y:auto!important;-webkit-overflow-scrolling:touch}
 .rp-foot{flex-wrap:wrap!important;gap:6px!important}
 .rp-modes{display:flex!important;flex-wrap:wrap!important;gap:4px!important}
 .rp-modes .rp-mode-pill{min-height:32px!important;padding:0 9px!important;font-size:12px!important;font-weight:600!important;border-radius:999px!important;white-space:nowrap!important}
+/* Overview category grid: full-width Find Nearby & Clear buttons so 2-col category chips stay balanced */
+.cat-toggle .find-nearby,.cat-toggle [data-cat-none]{grid-column:1 / -1!important;width:100%!important;min-height:42px!important;justify-content:center!important}
 /* Overview .map-status banner: sit cleanly below .map-ctrls so route/pin hints never overlap Find Nearby */
 .map-status{top:72px!important;left:8px!important;right:8px!important;margin-right:0!important}
 body.hdr-collapsed .map-status{top:calc(var(--safe-t,env(safe-area-inset-top,0px)) + 72px)!important}

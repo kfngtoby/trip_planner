@@ -1,5 +1,5 @@
 'use strict';
-/* New/Import trip UX fixes, currency dropdown, prominent Add member button,
+/* New/Import trip UX fixes, searchable currency combobox (Trip & Expense), prominent Add member button,
    aqua Share button in a clean 2-row trip header, docked pull-tab,
    minimalistic pin-anchored Overview callout, 1-2-3 route travel modes (By car / By public transport / By walk),
    and clean trip-switch state resets. */
@@ -11,6 +11,103 @@
     if (typeof fxOptions === 'function') return fxOptions(cur, cur);
     const list = FALLBACK_CURRENCIES.includes(cur) ? FALLBACK_CURRENCIES : [cur, ...FALLBACK_CURRENCIES];
     return list.map(c => `<option value="${esc(c)}" ${c === cur ? 'selected' : ''}>${esc(c)}</option>`).join('');
+  }
+
+  /* Searchable currency combobox: upgrades any <select name="currency"> or <select name="billCur">
+     while keeping the underlying <select> synced so form submit & live FX onchange listeners work natively. */
+  function upgradeCurrencySelects(root) {
+    if (!root) return;
+    root.querySelectorAll('select[name="currency"], select[name="billCur"]').forEach(sel => {
+      if (sel.dataset.curEnhanced) return;
+      sel.dataset.curEnhanced = '1';
+      const opts = [...sel.options].map(o => ({ value: o.value, label: o.textContent.trim() }));
+      const wrap = document.createElement('div');
+      wrap.className = 'cur-combo';
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'cur-search';
+      input.autocomplete = 'off';
+      input.spellcheck = false;
+      const zh = typeof language !== 'undefined' && language === 'zh';
+      input.placeholder = zh ? '搜尋貨幣 (如 JPY, HKD, 日圓)...' : 'Search currency (e.g. JPY, HKD, Yen)...';
+      const list = document.createElement('ul');
+      list.className = 'cur-dropdown';
+      list.hidden = true;
+
+      const labelFor = val => opts.find(o => o.value === val)?.label || val;
+      input.value = labelFor(sel.value);
+
+      function renderList(filterText) {
+        const q = (filterText || '').trim().toLowerCase();
+        const matches = q
+          ? opts.filter(o => o.value.toLowerCase().includes(q) || o.label.toLowerCase().includes(q))
+          : opts;
+        if (!matches.length) {
+          list.innerHTML = `<li class="cur-empty">${zh ? '找不到相符貨幣' : 'No matching currency'}</li>`;
+        } else {
+          list.innerHTML = matches.map(o =>
+            `<li><button type="button" class="cur-opt${o.value === sel.value ? ' on' : ''}" data-cur-val="${esc(o.value)}">${esc(o.label)}</button></li>`
+          ).join('');
+        }
+        list.hidden = false;
+      }
+
+      function pick(val) {
+        sel.value = val;
+        input.value = labelFor(val);
+        list.hidden = true;
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+
+      input.addEventListener('focus', () => {
+        input.select();
+        renderList('');
+      });
+      input.addEventListener('input', () => renderList(input.value));
+      input.addEventListener('keydown', e => {
+        if (e.key === 'Escape') {
+          input.value = labelFor(sel.value);
+          list.hidden = true;
+        } else if (e.key === 'Enter') {
+          const first = list.querySelector('.cur-opt');
+          if (first && !list.hidden) {
+            e.preventDefault();
+            pick(first.dataset.curVal);
+          }
+        }
+      });
+      list.addEventListener('pointerdown', e => {
+        const btn = e.target.closest('.cur-opt');
+        if (!btn) return;
+        e.preventDefault();
+        pick(btn.dataset.curVal);
+      });
+      input.addEventListener('blur', () => {
+        setTimeout(() => {
+          list.hidden = true;
+          input.value = labelFor(sel.value);
+        }, 120);
+      });
+      sel.addEventListener('change', () => {
+        input.value = labelFor(sel.value);
+      });
+
+      sel.classList.add('cur-native-hidden');
+      sel.parentNode.insertBefore(wrap, sel);
+      wrap.appendChild(sel);
+      wrap.appendChild(input);
+      wrap.appendChild(list);
+    });
+  }
+
+  /* Observe #sheet-body so both New/Edit Trip and Add/Edit Expense currency selects are upgraded automatically */
+  function watchSheetForCurrency() {
+    const body = document.getElementById('sheet-body');
+    if (!body || body.dataset.curWatched) return;
+    body.dataset.curWatched = '1';
+    const mo = new MutationObserver(() => upgradeCurrencySelects(body));
+    mo.observe(body, { childList: true, subtree: true });
+    upgradeCurrencySelects(body);
   }
 
   function resetTripViewState() {
@@ -107,9 +204,9 @@
     const pad = 8;
     const left = Math.max(pad, Math.min(sw - cw - pad, Math.round(pt.x - cw / 2)));
     let top = Math.round(pt.y - ch - 20);
-    const below = top < 44 && (pt.y + 20 + ch < sh - 6);
+    const below = top < 74 && (pt.y + 20 + ch < sh - 6);
     if (below) top = Math.round(pt.y + 20);
-    else top = Math.max(8, top);
+    else top = Math.max(70, top);
     card.classList.toggle('below', below);
     const ax = Math.max(14, Math.min(cw - 14, Math.round(pt.x - left)));
     card.style.setProperty('--ax', ax + 'px');
@@ -234,6 +331,7 @@
     }
     dockPullTab();
     watchSpotCard();
+    watchSheetForCurrency();
     updateRouteModesUI();
   }
 
@@ -291,6 +389,7 @@
           <div class="import-divider"><span>${zh ? '或者' : 'or'}</span></div>
           <button type="button" id="sheet-import-trip" class="wide import-in-sheet">${zh ? '匯入行程備份 (.json)' : 'Import trip backup (.json)'}</button>`}`,
         onOpen: root => {
+          upgradeCurrencySelects(root);
           root.querySelector('[name=name]')?.focus();
           root.querySelector('#sheet-import-trip')?.addEventListener('click', () => {
             const inp = document.getElementById('import-file');
