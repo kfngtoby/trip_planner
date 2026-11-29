@@ -1,7 +1,8 @@
 /* Stage 3: Google sign-in + per-trip sync (Firebase Auth + Firestore).
    - Off unless firebase-config.js has a config. Local storage stays the source the UI reads; sync copies it.
    - Each trip is one Firestore doc: users/{uid}/trips/{tripId} = { json, updatedAt, deleted }. Newest updatedAt wins per trip.
-   - Deleted trips leave a tombstone (db.deleted) so a delete on one phone is not undone by another. */
+   - Deleted trips leave a tombstone (db.deleted) so a delete on one phone is not undone by another.
+   - Switching Google accounts on the same device resets local state first so Account A's trips never leak into Account B. */
 const FB_VER = '10.12.2';
 const SYNC = { user: null, ready: false, status: '', fb: null, unsub: null, timer: null, hashes: {}, applying: false };
 const syncEnabled = () => !!window.FIREBASE_CONFIG;
@@ -72,7 +73,14 @@ function syncApply(docs, first) {
 }
 async function syncStart(user) {
   SYNC.user = user; SYNC.ready = false; syncSet('syncing');
-  SYNC.hadMeta = !!db.syncMeta;
+  // If a different Google user previously synced on this browser, reset local db before pulling so trips never mix across accounts.
+  if (db.syncMeta?.uid && db.syncMeta.uid !== user.uid) {
+    db = { version: 3, trips: [structuredClone(SEED_TRIP)] };
+    if (typeof applySeedPatches === 'function') db.trips.forEach(applySeedPatches);
+    SYNC.hashes = {};
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); } catch {}
+  }
+  SYNC.hadMeta = !!(db.syncMeta && db.syncMeta.uid === user.uid);
   db.trips.forEach(tr => { SYNC.hashes[tr.id] = tripHash(tr); if (!tr.updatedAt) tr.updatedAt = 1; });
   try {
     const snap = await SYNC.fb.fs.collection('users').doc(user.uid).collection('trips').get();
@@ -109,8 +117,7 @@ async function signIn() {
 }
 async function signOutNow() { try { await SYNC.fb.auth.signOut(); toast(t('Signed out. Trips stay on this phone.')); } catch {} }
 
-/* Small account strip on the home screen. */
-function accountHtml() {
+/* Small account strip on the home screen. */\nfunction accountHtml() {
   if (!syncEnabled()) return '';
   return SYNC.user
     ? `<div class="account"><span>${esc(SYNC.user.email || SYNC.user.displayName || '')}</span><small data-sync-status>${esc(syncLabel())}</small><button class="text-btn" id="acct-sync">${t('Sync now')}</button><button class="text-btn" id="acct-out">${t('Sign out')}</button></div>`
