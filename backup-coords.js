@@ -1,7 +1,7 @@
 'use strict';
-/* Confirmed coordinates (Google Maps Places, checked with the user Nov 2026).
+/* Confirmed coordinates (Google Maps Places, checked Nov 2026).
    FIX: fills missing lat/lon on existing spots (never overwrites a pin the user set); safe to run on every load.
-   BATCHES: adds extra card shops as backup spots, once per trip per batch flag.
+   BATCHES: adds extra card & fashion shops as backup spots, once per trip per batch flag.
    Hours and stock are NOT confirmed for the trip dates: check before going. */
 (function () {
   const FIX = [
@@ -60,9 +60,39 @@
     ['dragonstar_nipponbashi', 'Dragon Star Nipponbashi Main Store', 'ドラゴンスター日本橋本店', 34.6612825, 135.5048091, 'Namba-naka 2-5-12. Per a visitor post: old and new cards, mostly raw, accepts buy-backs from foreign visitors. Google hours 12:00–20:00 (weekends from 10:30). Other branches exist (2, 3, Otaroad Chuo)'],
     ['kanteiya_kirin', 'Kanteiya Kirin', '鑑定屋きりん', 34.6611969, 135.5049832, 'Nipponbashi 4-15-20. Per a visitor post: small but complete, new/old, raw/graded, sealed boxes, lucky bags, moderate prices. Google hours 12:00–20:00 (weekends from 10:00). Name match is a Google result, check the sign']
   ];
+  const TOKYO_FASHION = [
+    ['ua_harajuku', 'United Arrows Harajuku (TABAYA)', 'TABAYA United Arrows', 35.6720407, 139.7095079, 'Jingumae 3-28-1, Shibuya. Japanese select shop; mid-range smart casual. Google hours 12:00–20:00'],
+    ['ships_shibuya', 'SHIPS Shibuya', 'SHIPS 渋谷店', 35.6627808, 139.7002388, 'Jinnan 1-18-1, 1F–4F. Japanese elegance, shirts & clean casual. Google hours 11:00–20:00'],
+    ['js_omotesando', 'JOURNAL STANDARD Omotesando', 'JOURNAL STANDARD 表参道', 35.6654366, 139.7044904, 'Jingumae 5-25-4, BARCA Bldg 1F/2F. Mature casual & workwear. Google hours 11:00–20:00'],
+    ['freaks_shibuya', "FREAK'S STORE Shibuya", "FREAK'S STORE 渋谷店", 35.6629562, 139.7004055, 'Jinnan 1-13-1, M Bldg. American vintage & military workwear. Google hours 12:00–20:00 (weekends to 20:30)'],
+    ['workman_solamachi', 'Workman Colors Tokyo Solamachi', 'Workman Colors 東京ソラマチ店', 35.7102953, 139.8091441, 'Tokyo Solamachi 1F, Oshiage (near Sumida Airbnb). Budget functional wear & Workman Girl line. Google hours 10:00–21:00'],
+    ['rageblue_shibuya', 'RAGEBLUE Shibuya', 'RAGEBLUE 渋谷', 35.6628682, 139.7005707, 'Jinnan 1-12-14, 3F/4F. Easy-to-style affordable casual wear. Google hours 12:00–21:00'],
+    ['nikoand_tokyo', 'niko and... TOKYO', 'niko and... TOKYO', 35.6665838, 139.7044202, 'Jingumae 6-12-20, 1F/2F. Flagship apparel & lifestyle goods. Google hours 11:00–21:00'],
+    ['beams_harajuku', 'BEAMS Harajuku', 'ビームス 原宿', 35.6711722, 139.7076413, 'Jingumae 3-24-7 (BEAMS WOMEN & BEAMS BOY right next door at 3-25-15). Google hours 12:00–20:00 (weekends from 11:00)'],
+    ['wego_harajuku', 'WEGO 1.3.5... Harajuku', 'WEGO 1.3.5... 原宿店', 35.6703504, 139.7060769, 'SoLaDo Harajuku B1F, Takeshita St (WEGO Main Store across the street). Budget street tees & trendy basics. Google hours 10:30–20:00'],
+    ['gu_shibuya', 'GU Shibuya', 'ジーユー 渋谷店', 35.6609861, 139.697567, 'Udagawacho 32-13, B1F–3F. Ultra-budget trendy basics. Google hours 11:00–22:00'],
+    ['uniqlo_ginza', 'UNIQLO Ginza Flagship (UNIQLO U)', 'ユニクロ 銀座店', 35.6702448, 139.7634686, 'Ginza 6-9-5, 1F–12F. Largest selection including UNIQLO U designer line. Google hours 11:00–21:00'],
+    ['urbanresearch_shinjuku', 'URBAN RESEARCH Lumine Shinjuku', 'URBAN RESEARCH ルミネ新宿店', 35.6896249, 139.7008365, 'Lumine 2 3F, Shinjuku 3-38-2. Clean silhouettes & versatile colors. Google hours 11:00–21:00']
+  ];
+  const OSAKA_FASHION = [
+    ['ua_shinsaibashi', 'United Arrows Shinsaibashi PARCO', 'ユナイテッドアローズ 心斎橋店', 34.673886, 135.500889, 'Shinsaibashi PARCO 3F. Japanese select shop; mid-range smart casual. Google hours 10:00–20:00'],
+    ['ships_namba', 'SHIPS Namba Parks', 'SHIPS なんばパークス店', 34.6624621, 135.501915, 'Namba Parks 2F. Japanese elegance, shirts & clean casual. Google hours 11:00–21:00'],
+    ['js_namba', 'JOURNAL STANDARD Namba', 'JOURNAL STANDARD 難波店', 34.6641007, 135.5011456, 'Namba CITY B1F. Mature casual & workwear. Google hours 11:00–21:00'],
+    ['freaks_namba', "FREAK'S STORE Namba Parks", "FREAK'S STORE なんばパークス店", 34.6618583, 135.5020049, 'Namba Parks 4F. American vintage & military workwear. Google hours 11:00–21:00'],
+    ['workman_namba', 'Workman Colors Namba CITY', 'Workman Colors なんばCITY店', 34.6619533, 135.5027583, 'Namba CITY South Bldg 2F. Budget functional wear & Workman Girl line. Google hours 11:00–21:00'],
+    ['rageblue_hepfive', 'RAGEBLUE HEP FIVE Umeda', 'RAGEBLUE ヘップファイブ', 34.7040556, 135.500674, 'HEP FIVE 5F, Umeda. Easy-to-style affordable casual wear. Google hours 11:00–21:00'],
+    ['nikoand_hepfive', 'niko and... Umeda HEP FIVE', 'ニコアンド 梅田ヘップファイブ', 34.7043338, 135.5006188, 'HEP FIVE 1F, Umeda (Namba Parks branch permanently closed). Apparel, lifestyle goods & coffee. Google hours 11:00–21:00'],
+    ['beams_umeda', 'BEAMS STREET UMEDA', 'ビームス ストリート 梅田', 34.7040913, 135.5004194, 'HEP FIVE 1F, Umeda (BEAMS UMEDA also nearby in LUCUA 3F). Duty-free available. Google hours 11:00–21:00'],
+    ['wego_shinsaibashi', 'WEGO Shinsaibashi', 'WEGO 心斎橋店', 34.6696023, 135.5011469, 'Shinsaibashi GATE 4F–5F. Budget street tees & trendy basics. Google hours 11:00–21:00'],
+    ['gu_shinsaibashi', 'GU Shinsaibashi', 'ジーユー 心斎橋店', 34.6712548, 135.501611, 'Shinsaibashisuji 2-1-17 (3F–4F above UNIQLO). Ultra-budget trendy basics. Google hours 11:00–21:00'],
+    ['uniqlo_shinsaibashi', 'UNIQLO Shinsaibashisuji', 'ユニクロ 心斎橋筋店', 34.6712541, 135.5015885, 'Shinsaibashisuji 2-1-17 (1F–2F below GU; larger flagship also at 1-2-17). Google hours 11:00–21:00'],
+    ['urbanresearch_namba', 'URBAN RESEARCH Namba CITY', 'URBAN RESEARCH なんばCITY店', 34.6637216, 135.5013906, 'Namba CITY Main Bldg B1F. Clean silhouettes & versatile colors. Google hours 11:00–21:00']
+  ];
   const BATCHES = [
-    { flag: 'coordsV1', city: 'Tokyo', list: AKIBA },
-    { flag: 'coordsV2', city: 'Osaka', list: OSAKA }
+    { flag: 'coordsV1', city: 'Tokyo', cat: 'pokemon', list: AKIBA },
+    { flag: 'coordsV2', city: 'Osaka', cat: 'pokemon', list: OSAKA },
+    { flag: 'coordsV3', city: 'Tokyo', cat: 'fashion', list: TOKYO_FASHION },
+    { flag: 'coordsV4', city: 'Osaka', cat: 'fashion', list: OSAKA_FASHION }
   ];
   const prev = window.applySeedPatches;
   window.applySeedPatches = function (tr) {
@@ -76,7 +106,7 @@
       if (tr[b.flag]) return;
       b.list.forEach(([id, name, jp, lat, lon, note]) => {
         if (tr.spots.some(x => x.id === id)) return;
-        tr.spots.push({ id, name, jp, city: b.city, cat: 'pokemon', lat, lon, days: [], backup: true,
+        tr.spots.push({ id, name, jp, city: b.city, cat: b.cat || 'pokemon', lat, lon, days: [], backup: true,
           note: note + '. Location from Google Maps; hours and stock not confirmed for the trip dates.' });
       });
       tr[b.flag] = true;
