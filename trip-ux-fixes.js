@@ -1,6 +1,6 @@
 'use strict';
 /* New/Import trip UX fixes, currency dropdown, prominent Add member button,
-   aqua Share button next to trip name, >> menu icon, and clean trip-switch state resets. */
+   aqua Share button in a clean 2-row trip header, and clean trip-switch state resets. */
 (function () {
   const FALLBACK_CURRENCIES = ['HKD', 'JPY', 'USD', 'EUR', 'GBP', 'TWD', 'KRW', 'CNY', 'SGD', 'AUD', 'CAD', 'THB', 'CHF', 'NZD', 'MYR'];
 
@@ -26,12 +26,6 @@
 
   function decorateTripHeaderAndCards() {
     const zh = typeof language !== 'undefined' && language === 'zh';
-    document.querySelectorAll('[data-trip-menu]').forEach(btn => {
-      if (btn.textContent.trim() === '⋯') {
-        btn.textContent = '>>';
-        btn.classList.add('trip-menu-chev');
-      }
-    });
     if (typeof syncEnabled === 'function' && syncEnabled()) {
       document.querySelectorAll('.trip-row').forEach(row => {
         const menuBtn = row.querySelector('[data-trip-menu]');
@@ -50,22 +44,25 @@
         row.insertBefore(sb, menuBtn);
       });
       const bar = document.querySelector('.bar.trip-bar');
-      const titleWrap = bar?.querySelector('#title-wrap');
       const menuBtn = bar?.querySelector('[data-trip-menu]');
       const tid = menuBtn?.dataset.tripMenu;
-      if (bar && titleWrap && menuBtn && tid && !bar.querySelector('.share-aqua-btn')) {
+      if (bar && menuBtn && tid && !bar.querySelector('.trip-bar-sub')) {
         const tr = typeof getTrip === 'function' ? getTrip(tid) : null;
+        const sub = document.createElement('div');
+        sub.className = 'trip-bar-sub';
         const sb = document.createElement('button');
         sb.type = 'button';
         sb.className = 'share-aqua-btn share-aqua-bar';
-        sb.textContent = zh ? '分享' : 'Share';
-        sb.title = tr?.shareId ? `Share code: ${tr.shareId}` : 'Share trip';
+        sb.textContent = tr?.shareId ? (zh ? `分享 · ${tr.shareId}` : `Share · ${tr.shareId}`) : (zh ? '分享行程' : 'Share trip');
         sb.addEventListener('click', e => {
           e.preventDefault();
           e.stopPropagation();
           if (typeof shareTripSheet === 'function') shareTripSheet(tid);
         });
-        bar.insertBefore(sb, menuBtn);
+        sub.appendChild(sb);
+        const lang = bar.querySelector('.lang-toggle, .lang-pill, [data-lang-toggle], #lang-toggle');
+        if (lang) sub.appendChild(lang);
+        bar.appendChild(sub);
       }
     }
   }
