@@ -1,6 +1,6 @@
 // Caches the app so it opens without signal (e.g. on a train in Japan).
-// Deploy: bump V here AND the ?v= ids in index.html (same value), e.g. with: sed -i 's/91-map-align-and-currency-search/NEW/g' sw.js index.html
-const V = '91-map-align-and-currency-search';
+// Deploy: bump V here AND the ?v= ids in index.html (same value), e.g. with: sed -i 's/92-real-map-preload/NEW/g' sw.js index.html
+const V = '92-real-map-preload';
 const VERSION = 'trips-v' + V;
 const q = f => f + '?v=' + V;
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', q('style.css'), q('ios.css'), q('nearby-fixes.css'),

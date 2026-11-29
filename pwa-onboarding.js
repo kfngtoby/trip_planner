@@ -1,17 +1,132 @@
 'use strict';
-/* Unified Slowpoke launch splash transition (~1.5s smooth preload -> App) + Poketan-inspired Add to Home Screen onboarding. */
+/* Unified Slowpoke launch splash with REAL map style + vector-tile preloading into tiles-gl-v1
+   + Poketan-inspired Add to Home Screen onboarding. */
 (function () {
   const isStandalone = () =>
     window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
   const isIOS = () => /iPhone|iPad|iPod/i.test(navigator.userAgent);
   const zh = () => typeof language !== 'undefined' && language === 'zh';
 
-  /* 1. Unified launch splash -> app cross-fade (replaces duplicate Overview preloader) */
+  function lonLatToTile(lon, lat, z) {
+    const n = 1 << z;
+    const x = Math.floor(((lon + 180) / 360) * n);
+    const rad = (lat * Math.PI) / 180;
+    const y = Math.floor(((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n);
+    return [x, y];
+  }
+
+  function pickPreloadTrip() {
+    try {
+      if (typeof trip === 'function') {
+        const cur = trip();
+        if (cur && Array.isArray(cur.spots) && cur.spots.length) return cur;
+      }
+      if (typeof db !== 'undefined' && Array.isArray(db?.trips) && db.trips.length) {
+        return db.trips.find(t => (t.spots || []).some(s => !s.backup && typeof s.lat === 'number' && typeof s.lon === 'number')) || db.trips[0];
+      }
+    } catch {}
+    return null;
+  }
+
+  async function realPreloadMapAssets(onProgress) {
+    const cache = 'caches' in window ? await caches.open('tiles-gl-v1').catch(() => null) : null;
+    const fetchAndCache = async url => {
+      try {
+        if (cache) {
+          const hit = await cache.match(url);
+          if (hit) return hit;
+        }
+        const res = await fetch(url);
+        if (res.ok && cache) await cache.put(url, res.clone());
+        return res;
+      } catch {
+        return null;
+      }
+    };
+
+    const styleKey = (() => {
+      try { const k = localStorage.getItem('trips.map'); return (k === 'streets' || k === 'normal') ? 'normal' : 'light'; }
+      catch { return 'light'; }
+    })();
+    const styleUrl = styleKey === 'normal'
+      ? 'https://tiles.openfreemap.org/styles/liberty'
+      : 'https://tiles.openfreemap.org/styles/positron';
+
+    onProgress(18);
+    const [styleRes, planetRes] = await Promise.all([
+      fetchAndCache(styleUrl),
+      fetchAndCache('https://tiles.openfreemap.org/planet')
+    ]);
+    onProgress(36);
+
+    const tr = pickPreloadTrip();
+    const spots = (tr?.spots || []).filter(s => !s.backup && typeof s.lat === 'number' && typeof s.lon === 'number');
+    if (!spots.length || !planetRes) {
+      onProgress(92);
+      return;
+    }
+
+    let tmpl = null;
+    try {
+      const tj = await planetRes.clone().json();
+      tmpl = tj?.tiles?.[0] || null;
+    } catch {}
+    if (!tmpl) {
+      onProgress(92);
+      return;
+    }
+
+    const keys = new Set();
+    for (const s of spots) {
+      for (const z of [11, 12, 13, 14]) {
+        const [x, y] = lonLatToTile(s.lon, s.lat, z);
+        keys.add(`${z}/${x}/${y}`);
+      }
+    }
+    const urls = [...keys].slice(0, 48).map(k => {
+      const [z, x, y] = k.split('/');
+      return tmpl.replace('{z}', z).replace('{x}', x).replace('{y}', y);
+    });
+
+    if (!urls.length) {
+      onProgress(92);
+      return;
+    }
+
+    let done = 0;
+    let idx = 0;
+    const total = urls.length;
+    const worker = async () => {
+      while (idx < total) {
+        const u = urls[idx++];
+        await fetchAndCache(u);
+        done++;
+        onProgress(36 + Math.round((done / total) * 58));
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
+
+    /* If we launched directly onto the Overview map tab, also give MapLibre a beat to paint */
+    if (typeof glMap !== 'undefined' && glMap && typeof glMap.loaded === 'function' && !glMap.loaded()) {
+      await new Promise(resolve => {
+        const timer = setTimeout(resolve, 900);
+        try {
+          glMap.once('load', () => { clearTimeout(timer); resolve(); });
+        } catch {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+    }
+    onProgress(96);
+  }
+
+  /* 1. Unified launch splash -> app cross-fade with real map tile preloading */
   if (!sessionStorage.getItem('trips_splash_done')) {
     sessionStorage.setItem('trips_splash_done', '1');
     const startedAt = Date.now();
-    const MIN_MS = 1350;
-    const MAX_MS = 2200;
+    const MIN_MS = 1100;
+    const MAX_MS = 4500;
     const splash = document.createElement('div');
     splash.id = 'app-launch-splash';
     splash.setAttribute('aria-hidden', 'true');
@@ -23,8 +138,11 @@
       </div>`;
     document.body.appendChild(splash);
     const fill = splash.querySelector('.launch-fill');
-    requestAnimationFrame(() => { if (fill) fill.style.width = '48%'; });
-    setTimeout(() => { if (fill && !fill.classList.contains('done')) fill.style.width = '84%'; }, 550);
+    const setPct = pct => {
+      if (fill && !fill.classList.contains('done')) {
+        fill.style.width = Math.max(12, Math.min(98, pct)) + '%';
+      }
+    };
 
     let finished = false;
     const finishSplash = () => {
@@ -39,12 +157,16 @@
         setTimeout(() => {
           splash.classList.add('leaving');
           setTimeout(() => splash.remove(), 340);
-        }, 240);
+        }, 220);
       }, wait);
     };
 
-    if (document.readyState === 'complete') finishSplash();
-    else window.addEventListener('load', finishSplash, { once: true });
+    const startPreload = () => {
+      realPreloadMapAssets(setPct).then(finishSplash).catch(finishSplash);
+    };
+
+    if (document.readyState === 'complete') startPreload();
+    else window.addEventListener('load', startPreload, { once: true });
     setTimeout(finishSplash, MAX_MS);
   }
 
