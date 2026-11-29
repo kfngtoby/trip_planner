@@ -24,7 +24,8 @@
     ['bookoff_ikebukuro', 35.7296795, 139.7157691],
     ['bookoff_kawasaki', 35.5336338, 139.717824],
     ['kitajima', 34.346702, 134.046869],
-    ['tosa_okyaku', 34.3428625, 134.0523665]
+    ['tosa_okyaku', 34.3428625, 134.0523665],
+    ['tokyo_airbnb', 35.7326864, 139.8186012]
   ];
   const NEW = [
     ['cardrush_akiba_1', 'Card Rush Akihabara 1 / 1.5', 'カードラッシュ 秋葉原 1号店・1.5号店', 35.6979495, 139.7721594, 'Hoshino Bldg 2F/3F, Sotokanda 1-15-8'],
