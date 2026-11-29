@@ -1,41 +1,51 @@
 'use strict';
-/* Smooth launch splash transition (Slowpoke -> App) + Poketan-inspired Add to Home Screen onboarding. */
+/* Unified Slowpoke launch splash transition (~1.5s smooth preload -> App) + Poketan-inspired Add to Home Screen onboarding. */
 (function () {
   const isStandalone = () =>
     window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
   const isIOS = () => /iPhone|iPad|iPod/i.test(navigator.userAgent);
   const zh = () => typeof language !== 'undefined' && language === 'zh';
 
-  /* 1. Smooth launch splash -> app cross-fade (once per browser session) */
+  /* 1. Unified launch splash -> app cross-fade (replaces duplicate Overview preloader) */
   if (!sessionStorage.getItem('trips_splash_done')) {
     sessionStorage.setItem('trips_splash_done', '1');
+    const startedAt = Date.now();
+    const MIN_MS = 1350;
+    const MAX_MS = 2200;
     const splash = document.createElement('div');
     splash.id = 'app-launch-splash';
     splash.setAttribute('aria-hidden', 'true');
     splash.innerHTML = `
       <div class="launch-card">
-        <img src="slowpoke.png" alt="" width="96" height="84">
+        <img src="slowpoke.png" alt="" width="108" height="94">
         <strong>Trips</strong>
         <span class="launch-track"><span class="launch-fill"></span></span>
       </div>`;
     document.body.appendChild(splash);
     const fill = splash.querySelector('.launch-fill');
-    requestAnimationFrame(() => { if (fill) fill.style.width = '72%'; });
+    requestAnimationFrame(() => { if (fill) fill.style.width = '48%'; });
+    setTimeout(() => { if (fill && !fill.classList.contains('done')) fill.style.width = '84%'; }, 550);
 
+    let finished = false;
     const finishSplash = () => {
-      if (fill) {
-        fill.style.width = '100%';
-        fill.classList.add('done');
-      }
+      if (finished) return;
+      finished = true;
+      const wait = Math.max(0, MIN_MS - (Date.now() - startedAt));
       setTimeout(() => {
-        splash.classList.add('leaving');
-        setTimeout(() => splash.remove(), 300);
-      }, 180);
+        if (fill) {
+          fill.style.width = '100%';
+          fill.classList.add('done');
+        }
+        setTimeout(() => {
+          splash.classList.add('leaving');
+          setTimeout(() => splash.remove(), 340);
+        }, 240);
+      }, wait);
     };
 
-    if (document.readyState === 'complete') setTimeout(finishSplash, 240);
-    else window.addEventListener('load', () => setTimeout(finishSplash, 220), { once: true });
-    setTimeout(() => { if (document.getElementById('app-launch-splash')) finishSplash(); }, 1800);
+    if (document.readyState === 'complete') finishSplash();
+    else window.addEventListener('load', finishSplash, { once: true });
+    setTimeout(finishSplash, MAX_MS);
   }
 
   /* 2. Add to Home Screen banner (only on My trips, only when not already installed) */
