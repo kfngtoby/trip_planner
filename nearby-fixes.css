@@ -27,3 +27,11 @@ li.has-visit-chk>.place-row{flex:1 1 0;width:auto!important;min-width:0;border-b
 .spot-actions{flex-wrap:wrap;gap:6px}
 .spot-actions .visit-pill,.pi-actions .visit-pill{flex:1 1 auto;min-height:40px;padding:0 10px;border:1px solid #cbd5e1;background:#f8fafc;color:#334155;border-radius:var(--r-sm,8px);font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
 .spot-actions .visit-pill[aria-pressed="true"],.pi-actions .visit-pill[aria-pressed="true"]{background:#6b7280;border-color:#6b7280;color:#fff}
+/* New / Import trip sheet + prominent Add member CTA + aqua Share button + >> menu icon */
+.import-divider{display:flex;align-items:center;gap:10px;color:var(--muted,#5d6874);font-size:12px;margin:4px 0}
+.import-divider::before,.import-divider::after{content:'';flex:1;height:1px;background:var(--line,#dfe3e6)}
+.import-in-sheet{background:var(--soft,#eceff1);border:1px solid var(--line,#dfe3e6);color:var(--accent,#23406e);font-weight:600}
+.members-cta{margin-top:12px;width:100%;min-height:42px;border-radius:999px;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.14);color:#fff;font-size:14px;font-weight:600}
+.trip-menu-chev{font-size:12px!important;font-weight:800!important;letter-spacing:-1px;min-width:34px!important;min-height:34px!important;padding:0 8px!important;border-radius:999px!important;border:1px solid var(--line,#dfe3e6)!important;background:var(--card,#fff)!important;color:var(--ink,#18212b)!important;align-self:center}
+.share-aqua-btn{flex:0 0 auto;align-self:center;min-height:32px!important;padding:0 10px!important;margin-right:4px;border:0!important;border-radius:999px!important;background:#0891b2!important;color:#fff!important;font-size:12px!important;font-weight:700!important;white-space:nowrap}
+.trip-row .share-aqua-btn{margin-top:8px;align-self:flex-start}

@@ -1,12 +1,12 @@
 'use strict';
 /* Already-visited toggle for Days checklist, Overview place list, and Overview map pins.
-   Marks stops/spots as visited -> crosses them out in lists and greys out their pin on the Overview map. */
+   Marks stops/spots as visited -> crosses them out in lists and greys out their pin on the Overview map.
+   Disconnects MutationObserver during DOM updates and uses rAF batching to prevent infinite mutation loops. */
 (function () {
   const GREY = '#9aa3ad';
   const zh = () => typeof language !== 'undefined' && language === 'zh';
   const lbl = (en, tw) => zh() ? tw : en;
 
-  // 1. Grey out visited spots on both MapLibre GL and Leaflet Overview maps + badges
   if (typeof window.spotColor === 'function') {
     const origSpotColor = window.spotColor;
     window.spotColor = function (tr, s) {
@@ -26,7 +26,6 @@
     const holder = li.querySelector('[data-stop],[data-edit-item],[data-del-item]');
     const raw = holder?.dataset.stop || holder?.dataset.editItem || holder?.dataset.delItem || '';
     if (raw.includes('|')) return raw.split('|');
-    // Fallback for compact-stop rows in map-enhancements.js (which always carry li.dataset.dayId)
     const dayId = li.dataset.dayId || li.closest('[id^="day-"]')?.id?.replace(/^day-/, '') || '';
     if (dayId) {
       const d = tr?.days?.find(x => x.id === dayId);
@@ -65,7 +64,7 @@
     if (it.spotId) setVisitedForSpot(tr, it.spotId, next);
     if (typeof saveDb === 'function') saveDb();
     if (typeof updatePins === 'function') updatePins();
-    decorate();
+    scheduleDecorate();
   }
 
   function toggleSpot(spotId) {
@@ -77,10 +76,9 @@
     if (typeof saveDb === 'function') saveDb();
     if (typeof refreshPlaces === 'function') refreshPlaces(false);
     else if (typeof updatePins === 'function') updatePins();
-    decorate();
+    scheduleDecorate();
   }
 
-  // 2. Delegated click handler (capture phase so it doesn't open edit sheet or trigger drag)
   document.addEventListener('click', e => {
     const itemBtn = e.target.closest?.('[data-visit-item]');
     if (itemBtn) {
@@ -98,22 +96,38 @@
     }
   }, true);
 
-  // Stop touchstart/mousedown propagation on the checkbox so hold-to-drag never grabs it
   ['touchstart', 'mousedown'].forEach(ev => {
     document.addEventListener(ev, e => {
       if (e.target.closest?.('[data-visit-item],[data-visit-spot]')) e.stopPropagation();
     }, true);
   });
 
-  // 3. Decorate Days stops (works in both #view and #trip-panels), Overview place rows, and Overview spot card
-  let decorating = false;
+  function syncBtn(btn, visited, text, aria) {
+    const p = String(visited);
+    if (btn.getAttribute('aria-pressed') !== p) btn.setAttribute('aria-pressed', p);
+    if (aria && btn.getAttribute('aria-label') !== aria) {
+      btn.setAttribute('aria-label', aria);
+      btn.title = aria;
+    }
+    if (btn.textContent !== text) btn.textContent = text;
+  }
+
+  let obs = null, rafId = 0;
+  function scheduleDecorate() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(() => {
+      rafId = 0;
+      decorate();
+    });
+  }
+
   function decorate() {
-    if (decorating) return;
+    const app = document.getElementById('app');
     const tr = typeof trip === 'function' ? trip() : null;
-    if (!tr) return;
-    decorating = true;
+    if (!app || !tr) return;
+    if (obs) obs.disconnect();
     try {
-      document.querySelectorAll('#app .compact-stop, #app .stop').forEach(li => {
+      app.querySelectorAll('.compact-stop, .stop').forEach(li => {
         const resolved = resolveStopPair(tr, li);
         if (!resolved) return;
         const [dayId, itemId] = resolved;
@@ -121,7 +135,7 @@
         const { it } = findItem(tr, dayId, itemId);
         if (!it) return;
         const visited = isItemVisited(tr, it);
-        li.classList.toggle('is-visited', visited);
+        if (li.classList.contains('is-visited') !== visited) li.classList.toggle('is-visited', visited);
         const host = li.querySelector('.stop-event-card') || li.querySelector('.stop-in');
         if (!host) return;
         let btn = host.querySelector('.visit-chk');
@@ -131,21 +145,18 @@
           btn.className = 'visit-chk';
           host.insertBefore(btn, host.firstChild);
         }
-        btn.dataset.visitItem = pair;
-        btn.setAttribute('aria-pressed', String(visited));
-        btn.setAttribute('aria-label', visited ? lbl('Already visited (undo)', '已去過（取消）') : lbl('Mark as visited', '標記為已去過'));
-        btn.title = btn.getAttribute('aria-label');
-        btn.textContent = visited ? '✓' : '';
+        if (btn.dataset.visitItem !== pair) btn.dataset.visitItem = pair;
+        syncBtn(btn, visited, visited ? '✓' : '', visited ? lbl('Already visited (undo)', '已去過（取消）') : lbl('Mark as visited', '標記為已去過'));
       });
 
-      document.querySelectorAll('#place-list [data-open-place]').forEach(el => {
+      app.querySelectorAll('#place-list [data-open-place]').forEach(el => {
         const id = el.dataset.openPlace;
         const s = tr.spots?.find(x => x.id === id);
         if (!s) return;
         const li = el.closest('li');
         if (!li) return;
         const visited = !!s.visited;
-        li.classList.toggle('is-visited', visited);
+        if (li.classList.contains('is-visited') !== visited) li.classList.toggle('is-visited', visited);
         if (el.classList.contains('place-row')) {
           let btn = li.querySelector('.visit-chk-row');
           if (!btn) {
@@ -156,9 +167,7 @@
             li.classList.add('has-visit-chk');
             li.insertBefore(btn, li.firstChild);
           }
-          btn.setAttribute('aria-pressed', String(visited));
-          btn.setAttribute('aria-label', visited ? lbl('Already visited (undo)', '已去過（取消）') : lbl('Mark as visited', '標記為已去過'));
-          btn.textContent = visited ? '✓' : '';
+          syncBtn(btn, visited, visited ? '✓' : '', visited ? lbl('Already visited (undo)', '已去過（取消）') : lbl('Mark as visited', '標記為已去過'));
         } else {
           const actions = li.querySelector('.pi-actions');
           if (actions) {
@@ -170,8 +179,7 @@
               btn.dataset.visitSpot = id;
               actions.appendChild(btn);
             }
-            btn.setAttribute('aria-pressed', String(visited));
-            btn.textContent = visited ? lbl('✓ Visited', '✓ 已去過') : lbl('Mark visited', '標記已去過');
+            syncBtn(btn, visited, visited ? lbl('✓ Visited', '✓ 已去過') : lbl('Mark visited', '標記已去過'));
           }
         }
       });
@@ -182,7 +190,7 @@
         const actions = card.querySelector('.spot-actions');
         if (s && actions) {
           const visited = !!s.visited;
-          card.classList.toggle('is-visited', visited);
+          if (card.classList.contains('is-visited') !== visited) card.classList.toggle('is-visited', visited);
           let btn = actions.querySelector('.visit-pill');
           if (!btn) {
             btn = document.createElement('button');
@@ -190,19 +198,21 @@
             btn.className = 'visit-pill';
             actions.appendChild(btn);
           }
-          btn.dataset.visitSpot = s.id;
-          btn.setAttribute('aria-pressed', String(visited));
-          btn.textContent = visited ? lbl('✓ Visited', '✓ 已去過') : lbl('Mark visited', '標記已去過');
+          if (btn.dataset.visitSpot !== s.id) btn.dataset.visitSpot = s.id;
+          syncBtn(btn, visited, visited ? lbl('✓ Visited', '✓ 已去過') : lbl('Mark visited', '標記已去過'));
         }
       }
     } finally {
-      decorating = false;
+      if (obs) obs.observe(app, { childList: true, subtree: true });
     }
   }
 
   window.addEventListener('DOMContentLoaded', () => {
     const app = document.getElementById('app');
-    if (app) new MutationObserver(decorate).observe(app, { childList: true, subtree: true });
-    setTimeout(decorate, 50);
+    if (app) {
+      obs = new MutationObserver(scheduleDecorate);
+      obs.observe(app, { childList: true, subtree: true });
+    }
+    scheduleDecorate();
   });
 })();
