@@ -1,4 +1,4 @@
-/* Low-CPU iOS standalone PWA, MapLibre WebGL docked spot card, centered Slowpoke preloader, clean Days scrollbar tab, and Find Nearby cleanup */
+/* Low-CPU iOS standalone PWA, MapLibre WebGL docked spot card, centered Slowpoke preloader, uniform << collapse controls, clean Days scrollbar tab, and Find Nearby cleanup */
 html,body{overscroll-behavior-y:none}
 a,button,.btn,label,summary,[role="tab"],[role="button"],.day-head,.chip,.trip-link,.back,.pill{touch-action:manipulation}
 #map{touch-action:none}
@@ -10,6 +10,20 @@ button,.btn,.tabbar a,.day-head,.stop,.day-chips button,.cat-chip,.days-tick,.st
 .bar{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(12px,env(safe-area-inset-right,0px))}
 .tabbar{padding-left:max(8px,env(safe-area-inset-left,0px));padding-right:max(8px,env(safe-area-inset-right,0px))}
 #place-list,.day{contain:layout style}
+
+/* Uniform << / >> collapse controls: Top header, Overview map tools, and Days toolbar */
+.collapse-ico{font-size:12px!important;font-weight:800!important;letter-spacing:-1px;line-height:1;min-width:34px!important;min-height:34px!important;padding:0 8px!important;border-radius:999px!important}
+.hdr-toggle-btn{border:1px solid var(--line,#dfe3e6)!important;background:var(--card,#fff)!important;color:var(--ink,#18212b)!important}
+.hdr-restore{position:fixed;top:calc(var(--safe-t,0px) + 6px);left:10px;z-index:550;min-height:30px!important;min-width:36px;padding:0 10px!important;border-radius:999px!important;background:rgba(255,255,255,.94)!important;border:1px solid var(--line,#dfe3e6)!important;box-shadow:0 2px 8px rgba(0,0,0,.15);font-size:12px!important;font-weight:800;letter-spacing:-1px;color:var(--ink,#18212b);display:inline-flex;align-items:center;justify-content:center}
+.hdr-restore[hidden]{display:none!important}
+body.hdr-collapsed .bar.trip-bar{display:none!important}
+body.hdr-collapsed #trip-panels{padding-top:var(--safe-t,0px)}
+body.hdr-collapsed .view-days{height:calc(100dvh - var(--safe-t,0px) - 66px - var(--safe-b,0px))!important}
+.map-ctrls.tools-collapsed .map-btn:not(#map-tools-toggle){display:none!important}
+.compact-toolbar.tools-collapsed .toolbar-group:not(.toolbar-collapse-wrap){display:none!important}
+.compact-toolbar.tools-collapsed{justify-content:flex-end!important}
+.toolbar-collapse-wrap{display:inline-flex;align-items:center;gap:4px}
+
 /* Docked Overview spot card: zero floating-over-pin layout thrashing */
 .spot-card.gl-dock-card{position:absolute!important;left:10px!important;right:10px!important;bottom:10px!important;top:auto!important;transform:none!important;width:auto!important;max-width:none!important;z-index:600}
 .maplibregl-ctrl-bottom-right{z-index:5}

@@ -1,6 +1,7 @@
 'use strict';
 /* Low-CPU WebGL MapLibre GL JS + OpenFreeMap vector Overview engine,
    GPU Retina category-icon sprites, centered automatic Slowpoke preloader overlay,
+   uniform << / >> collapse controls (top header, Overview map tools, Days toolbar),
    zero-lag Day slider, neat non-overlapping Days tab with Day scroll bar,
    dirty-flagged persistent tab panels, lazy Leaflet loader,
    one-handed GPU zoom, and touch speedups. */
@@ -107,10 +108,21 @@ if (typeof discover === 'function') {
   };
 }
 
-/* 4. Instant single-open day accordion toggle + instant tab-bar highlight on touchstart. */
+/* 4. Uniform collapse states + instant single-open day accordion toggle + touch speedups. */
 const openStops = new Set();
 let daysFilter = 'all';
 let daysReorder = false;
+let headerCollapsed = false;
+let mapToolsCollapsed = false;
+let daysToolsCollapsed = false;
+
+function setHeaderCollapsed(on) {
+  headerCollapsed = !!on;
+  document.body.classList.toggle('hdr-collapsed', headerCollapsed);
+  const expBtn = $('#hdr-expand');
+  if (expBtn) expBtn.hidden = !headerCollapsed;
+  if (glMap) requestAnimationFrame(() => glMap?.resize());
+}
 
 (function installTouchSpeedups() {
   document.addEventListener('touchstart', e => {
@@ -622,11 +634,12 @@ window.renderMapTab = function() {
   $('#view').innerHTML = `
     <div class="map-shell">
       <div id="map" aria-label="${t('Interactive trip map')}"></div>
-      <div class="map-ctrls">
+      <div class="map-ctrls ${mapToolsCollapsed ? 'tools-collapsed' : ''}" id="map-ctrls">
         <button id="fit-map" class="map-btn">${t('Fit all')}</button>
         <button id="route-toggle" class="map-btn route-toggle" type="button" role="switch" aria-checked="false" aria-pressed="false" aria-label="${t('Numbered route')}"><span class="rt-ico" aria-hidden="true">1·2·3</span></button>
         <button id="map-style" class="map-btn" type="button"></button>
         <button id="locate" class="map-btn" aria-label="${t('Show my location')}">⌖</button>
+        <button id="map-tools-toggle" class="map-btn collapse-ico" type="button" aria-label="${mapToolsCollapsed ? 'Expand map tools' : 'Collapse map tools'}" title="${mapToolsCollapsed ? 'Expand map tools' : 'Collapse map tools'}">${mapToolsCollapsed ? '&gt;&gt;' : '&lt;&lt;'}</button>
       </div>
       <div id="preload-overlay" class="preload-overlay" role="status" aria-live="polite" ${showInitOverlay ? '' : 'hidden'}>
         <img src="${PRELOAD_SLOWPOKE_URI}" alt="Preloading map" width="108" height="94">
@@ -641,6 +654,16 @@ window.renderMapTab = function() {
     <label class="search"><span class="sr-only">${t('Search')}</span><input id="place-search" type="search" placeholder="${t('Search')}" value="${esc(placeQuery)}" aria-label="${t('Search spots')}"></label>
     <div class="fashion-guide" id="fashion-guide" hidden></div>
     <div id="place-list" class="place-list"></div>`;
+
+  $('#map-tools-toggle').onclick = () => {
+    mapToolsCollapsed = !mapToolsCollapsed;
+    const ctrls = $('#map-ctrls'), btn = $('#map-tools-toggle');
+    ctrls?.classList.toggle('tools-collapsed', mapToolsCollapsed);
+    if (btn) {
+      btn.textContent = mapToolsCollapsed ? '>>' : '<<';
+      btn.setAttribute('aria-label', mapToolsCollapsed ? 'Expand map tools' : 'Collapse map tools');
+    }
+  };
 
   let sTimer = 0;
   $('#place-search').oninput = e => {
@@ -866,13 +889,14 @@ function openDaysToolsMenu(tr) {
   });
 }
 
-/* 9. Dirty-flagged persistent tab panels + compact Days tab wiring. */
+/* 9. Dirty-flagged persistent tab panels + uniform << collapse controls + compact Days tab wiring. */
 let mountedTripId = null, mountedTabs = { map: false, days: false, expenses: false };
 window.destroyMap = function(force = false) {
   if (!force && mountedTripId && $('#trip-panels')) {
     const [, view, id] = location.hash.split('/');
     if (view === 'trip' && id === mountedTripId) return;
   }
+  setHeaderCollapsed(false);
   mountedTripId = null;
   mountedTabs = { map: false, days: false, expenses: false };
   tabDirty.map = tabDirty.days = tabDirty.expenses = true;
@@ -922,13 +946,14 @@ window.addEventListener('DOMContentLoaded', () => {
 
       $('#view').innerHTML = `
         <div class="days-head-stack">
-          <div class="toolbar compact-toolbar">
+          <div class="toolbar compact-toolbar ${daysToolsCollapsed ? 'tools-collapsed' : ''}" id="days-toolbar">
             <span class="toolbar-group">
               ${td ? `<button id="jump-today" class="text-btn">${t('Today')}</button>` : ''}
               <button id="toggle-reorder" class="text-btn ${daysReorder ? 'is-on' : ''}" aria-pressed="${daysReorder}">⠿ ${daysReorder ? t('Done') : (typeof discoveryLabel === 'function' ? discoveryLabel('Reorder', '排序') : 'Reorder')}</button>
             </span>
-            <span class="toolbar-group">
-              <button id="days-tools" class="text-btn" aria-label="Days options">⋯ ${typeof discoveryLabel === 'function' ? discoveryLabel('Tools', '工具') : 'Tools'}</button>
+            <span class="toolbar-group toolbar-collapse-wrap">
+              <button id="days-tools" class="text-btn" ${daysToolsCollapsed ? 'hidden' : ''} aria-label="Days options">⋯ ${typeof discoveryLabel === 'function' ? discoveryLabel('Tools', '工具') : 'Tools'}</button>
+              <button type="button" id="days-tools-toggle" class="collapse-ico hdr-toggle-btn" aria-label="${daysToolsCollapsed ? 'Expand days tools' : 'Collapse days tools'}" title="${daysToolsCollapsed ? 'Expand days tools' : 'Collapse days tools'}">${daysToolsCollapsed ? '&gt;&gt;' : '&lt;&lt;'}</button>
             </span>
           </div>
           ${tr.days.length ? `<div class="days-slider-wrap" style="--c:${selColor}">
@@ -947,6 +972,17 @@ window.addEventListener('DOMContentLoaded', () => {
         <div class="add-day-row"><button id="add-day" class="text-btn">+ ${t('Add day')}</button></div>`;
 
       renderDayBodyList();
+
+      $('#days-tools-toggle').onclick = () => {
+        daysToolsCollapsed = !daysToolsCollapsed;
+        const bar = $('#days-toolbar'), toolsBtn = $('#days-tools'), tgl = $('#days-tools-toggle');
+        bar?.classList.toggle('tools-collapsed', daysToolsCollapsed);
+        if (toolsBtn) toolsBtn.hidden = daysToolsCollapsed;
+        if (tgl) {
+          tgl.textContent = daysToolsCollapsed ? '>>' : '<<';
+          tgl.setAttribute('aria-label', daysToolsCollapsed ? 'Expand days tools' : 'Collapse days tools');
+        }
+      };
 
       const applyIdx = idx => {
         const clamped = Math.max(0, Math.min(tr.days.length, idx));
@@ -1024,7 +1060,9 @@ window.addEventListener('DOMContentLoaded', () => {
           <div class="title-wrap" id="title-wrap"><button class="bar-title trip-title user-text" id="trip-title" aria-label="Rename trip">${esc(tr.name)}</button></div>
           <button class="icon-btn" data-trip-menu="${esc(tr.id)}" aria-label="Trip options">⋯</button>
           ${typeof langToggle === 'function' ? langToggle() : ''}
+          <button type="button" class="collapse-ico hdr-toggle-btn" id="hdr-collapse" aria-label="Collapse header" title="Collapse header">&lt;&lt;</button>
         </header>
+        <button type="button" class="hdr-restore" id="hdr-expand" aria-label="Expand header" title="Expand header" hidden>&gt;&gt;</button>
         <div id="trip-panels">
           <main data-panel="map" class="view view-map" hidden></main>
           <main data-panel="days" class="view view-days" hidden></main>
@@ -1035,6 +1073,8 @@ window.addEventListener('DOMContentLoaded', () => {
             `<a role="tab" href="#/trip/${esc(tr.id)}/${k}" aria-selected="${current.tab === k}"><span aria-hidden="true" class="tab-ico">${ico}</span><span>${label}</span></a>`).join('')}
         </nav>`;
       $('#trip-title').onclick = inlineRename;
+      $('#hdr-collapse').onclick = () => setHeaderCollapsed(true);
+      $('#hdr-expand').onclick = () => setHeaderCollapsed(false);
     }
 
     activatePanel(current.tab);
