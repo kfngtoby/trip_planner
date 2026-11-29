@@ -1,6 +1,6 @@
 'use strict';
 /* New/Import trip UX fixes, currency dropdown, prominent Add member button,
-   aqua Share button in a clean 2-row trip header, docked pull-tab, Overview day color dots, and clean trip-switch state resets. */
+   aqua Share button in a clean 2-row trip header, docked pull-tab, and clean trip-switch state resets. */
 (function () {
   const FALLBACK_CURRENCIES = ['HKD', 'JPY', 'USD', 'EUR', 'GBP', 'TWD', 'KRW', 'CNY', 'SGD', 'AUD', 'CAD', 'THB', 'CHF', 'NZD', 'MYR'];
 
@@ -38,19 +38,6 @@
     }
   }
 
-  /* Ensure every day button in Overview #week-bar shows its colored day dot, even on brand-new trips. */
-  function addOverviewDayDots() {
-    document.querySelectorAll('#week-bar .ticks button[data-pos]').forEach(btn => {
-      if (btn.dataset.pos === '0') return;
-      if (!btn.querySelector('.day-color-dot')) {
-        const dot = document.createElement('i');
-        dot.className = 'day-color-dot';
-        dot.setAttribute('aria-hidden', 'true');
-        btn.appendChild(dot);
-      }
-    });
-  }
-
   function decorateTripHeaderAndCards() {
     const zh = typeof language !== 'undefined' && language === 'zh';
     if (typeof syncEnabled === 'function' && syncEnabled()) {
@@ -63,7 +50,7 @@
         if (!sb) {
           sb = document.createElement('button');
           sb.type = 'button';
-          sb.className = 'share-aqua-btn';
+          sb.className = 'share-aqua-btn user-text';
           sb.addEventListener('click', e => {
             e.preventDefault();
             e.stopPropagation();
@@ -84,7 +71,7 @@
           sub.className = 'trip-bar-sub';
           const sb = document.createElement('button');
           sb.type = 'button';
-          sb.className = 'share-aqua-btn share-aqua-bar';
+          sb.className = 'share-aqua-btn share-aqua-bar user-text';
           sb.addEventListener('click', e => {
             e.preventDefault();
             e.stopPropagation();
@@ -100,12 +87,12 @@
       }
     }
     dockPullTab();
-    addOverviewDayDots();
   }
 
   document.addEventListener('click', e => {
     if (e.target.closest?.('.hdr-pull-tab')) setTimeout(dockPullTab, 20);
   });
+  window.addEventListener('langchange', () => setTimeout(decorateTripHeaderAndCards, 0));
 
   let lastTripId = null;
   if (typeof window.route === 'function') {
@@ -120,15 +107,6 @@
       }
       const res = origRoute.apply(this, arguments);
       setTimeout(decorateTripHeaderAndCards, 0);
-      return res;
-    };
-  }
-
-  if (typeof window.renderWeekBar === 'function') {
-    const origRenderWeekBar = window.renderWeekBar;
-    window.renderWeekBar = function () {
-      const res = origRenderWeekBar.apply(this, arguments);
-      addOverviewDayDots();
       return res;
     };
   }
@@ -247,7 +225,7 @@
       const tr = typeof trip === 'function' ? trip() : null;
       if (btn && tr) {
         const zh = typeof language !== 'undefined' && language === 'zh';
-        btn.className = 'members-cta';
+        btn.className = 'members-cta user-text';
         btn.textContent = zh
           ? `+ 新增 / 管理成員 (${tr.members.length})`
           : `+ Add / Manage members (${tr.members.length})`;
