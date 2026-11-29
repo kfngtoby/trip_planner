@@ -1,6 +1,6 @@
 'use strict';
 /* New/Import trip UX fixes, currency dropdown, prominent Add member button,
-   aqua Share button in a clean 2-row trip header, and clean trip-switch state resets. */
+   aqua Share button in a clean 2-row trip header, dynamic --hdr-h for pull-tab, and clean trip-switch state resets. */
 (function () {
   const FALLBACK_CURRENCIES = ['HKD', 'JPY', 'USD', 'EUR', 'GBP', 'TWD', 'KRW', 'CNY', 'SGD', 'AUD', 'CAD', 'THB', 'CHF', 'NZD', 'MYR'];
 
@@ -22,6 +22,13 @@
       if (typeof routeMode !== 'undefined') routeMode = false;
       if (typeof routeSeq !== 'undefined' && Array.isArray(routeSeq)) routeSeq.length = 0;
     } catch {}
+  }
+
+  function syncHeaderHeightVar() {
+    const bar = document.querySelector('.bar.trip-bar');
+    if (bar && bar.offsetHeight > 0) {
+      document.documentElement.style.setProperty('--hdr-h', bar.offsetHeight + 'px');
+    }
   }
 
   function decorateTripHeaderAndCards() {
@@ -65,6 +72,7 @@
         bar.appendChild(sub);
       }
     }
+    requestAnimationFrame(syncHeaderHeightVar);
   }
 
   let lastTripId = null;
@@ -207,5 +215,6 @@
     };
   }
 
+  window.addEventListener('resize', syncHeaderHeightVar);
   window.addEventListener('DOMContentLoaded', () => setTimeout(decorateTripHeaderAndCards, 80));
 })();
