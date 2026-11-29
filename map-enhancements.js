@@ -1,7 +1,7 @@
 'use strict';
 /* Low-CPU WebGL MapLibre GL JS + OpenFreeMap vector Overview engine,
    GPU Retina category-icon sprites, centered automatic Slowpoke preloader overlay,
-   zero-lag Day slider, iPhone space-maximizing Days tab (#1–#7),
+   zero-lag Day slider, neat non-overlapping Days tab with Day scroll bar,
    dirty-flagged persistent tab panels, lazy Leaflet loader,
    one-handed GPU zoom, and touch speedups. */
 
@@ -131,7 +131,6 @@ let daysReorder = false;
     e.stopImmediatePropagation();
     const open = openSet();
     const willOpen = !open.has(id);
-    /* Single-open accordion in All mode: opening a day collapses other open days cleanly */
     if (willOpen && daysFilter === 'all') {
       open.forEach(oid => {
         if (oid === id) return;
@@ -781,7 +780,7 @@ window.renderMapTab = function() {
   if (pendingFocus) { const id = pendingFocus; pendingFocus = null; setTimeout(() => openSpot(id), 200); }
 };
 
-/* 8. iPhone Space-Maximizing Days Tab (#1–#7). */
+/* 8. Neat non-overlapping iPhone Days Tab with Day Scroll Bar. */
 function compactDayCard(tr, d, i, isOpen) {
   const color = DAY_COLORS[i % DAY_COLORS.length], spots = daySpots(tr, d), route = gmapsRouteUrl(spots);
   const isToday = d.date === todayIso();
@@ -818,7 +817,7 @@ function compactDayCard(tr, d, i, isOpen) {
   }).join('')}</ol>` : `<p class="muted">${t('No stops yet')}</p>`;
 
   return `<section class="day compact-day ${isOpen ? 'open' : ''}" id="day-${esc(d.id)}" style="--c:${color}">
-    <div class="day-bar sticky-day-bar"><button class="day-head" data-toggle-day="${esc(d.id)}" aria-expanded="${isOpen}" aria-controls="body-${esc(d.id)}">
+    <div class="day-bar"><button class="day-head" data-toggle-day="${esc(d.id)}" aria-expanded="${isOpen}" aria-controls="body-${esc(d.id)}">
       <span class="day-num"><span>Day ${i + 1}</span><small>${esc(fmtDate(d.date))}</small></span>
       <span class="day-sum"><strong class="user-text">${esc(L(d, 'title') || L(d, 'place') || '—')}</strong>
         <small>${d.place && d.title ? `<span class="user-text">${esc(L(d, 'place'))}</span> · ` : ''}${d.items.length} <span>${t('stops')}</span>${dayStats(tr, d)}${isToday ? ' · <b class="today">●</b>' : ''}</small></span>
@@ -903,9 +902,23 @@ window.addEventListener('DOMContentLoaded', () => {
       const tr = trip(), open = openSet();
       if (daysFilter !== 'all' && !tr.days.some(d => d.id === daysFilter)) daysFilter = 'all';
       const td = todayDay(tr);
-      const visibleDays = daysFilter === 'all'
-        ? tr.days.map((d, i) => [d, i])
-        : tr.days.map((d, i) => [d, i]).filter(([d]) => d.id === daysFilter);
+      const selIdx = daysFilter === 'all' ? 0 : (tr.days.findIndex(d => d.id === daysFilter) + 1);
+      const selDay = selIdx > 0 ? tr.days[selIdx - 1] : null;
+      const selColor = selIdx > 0 ? DAY_COLORS[(selIdx - 1) % DAY_COLORS.length] : '#0a7a5c';
+      const sliderTitle = selDay ? `Day ${selIdx} · ${fmtDate(selDay.date)}` : `${t('All')} (${tr.days.length} ${t('Days')})`;
+      const sliderSub = selDay ? (L(selDay, 'title') || L(selDay, 'place') || '') : '';
+
+      const renderDayBodyList = () => {
+        const vis = daysFilter === 'all'
+          ? tr.days.map((d, i) => [d, i])
+          : tr.days.map((d, i) => [d, i]).filter(([d]) => d.id === daysFilter);
+        const host = $('#days-list-host');
+        if (host) {
+          host.innerHTML = vis.length
+            ? vis.map(([d, i]) => compactDayCard(tr, d, i, daysFilter !== 'all' || open.has(d.id))).join('')
+            : `<p class="empty">${t('No stops yet')}</p>`;
+        }
+      };
 
       $('#view').innerHTML = `
         <div class="days-head-stack">
@@ -918,14 +931,44 @@ window.addEventListener('DOMContentLoaded', () => {
               <button id="days-tools" class="text-btn" aria-label="Days options">⋯ ${typeof discoveryLabel === 'function' ? discoveryLabel('Tools', '工具') : 'Tools'}</button>
             </span>
           </div>
-          ${tr.days.length ? `<div class="day-pills" id="day-pills" role="tablist" aria-label="${t('Filter by day')}">
-            <button type="button" class="day-pill ${daysFilter === 'all' ? 'on' : ''}" data-day-pill="all">${t('All')}</button>
-            ${tr.days.map((d, i) => `<button type="button" class="day-pill ${daysFilter === d.id ? 'on' : ''}" style="--c:${DAY_COLORS[i % DAY_COLORS.length]}" data-day-pill="${esc(d.id)}">D${i + 1}</button>`).join('')}
+          ${tr.days.length ? `<div class="days-slider-wrap" style="--c:${selColor}">
+            <div class="days-slider-top">
+              <span id="days-slider-label">${esc(sliderTitle)}</span>
+              <small id="days-slider-sub" class="user-text">${esc(sliderSub)}</small>
+            </div>
+            <input id="days-range" class="days-range" type="range" min="0" max="${tr.days.length}" step="1" value="${selIdx}" aria-label="${t('Filter by day')}">
+            <div class="days-ticks" id="days-ticks">
+              <button type="button" class="days-tick ${selIdx === 0 ? 'on' : ''}" data-day-idx="0">${t('All')}</button>
+              ${tr.days.map((d, i) => `<button type="button" class="days-tick ${selIdx === i + 1 ? 'on' : ''}" style="--c:${DAY_COLORS[i % DAY_COLORS.length]}" data-day-idx="${i + 1}">D${i + 1}</button>`).join('')}
+            </div>
           </div>` : ''}
         </div>
-        ${visibleDays.length ? visibleDays.map(([d, i]) => compactDayCard(tr, d, i, daysFilter !== 'all' || open.has(d.id))).join('') : `<p class="empty">${t('No stops yet')}</p>`}
+        <div id="days-list-host"></div>
         <div class="add-day-row"><button id="add-day" class="text-btn">+ ${t('Add day')}</button></div>`;
 
+      renderDayBodyList();
+
+      const applyIdx = idx => {
+        const clamped = Math.max(0, Math.min(tr.days.length, idx));
+        daysFilter = clamped === 0 ? 'all' : tr.days[clamped - 1].id;
+        if (clamped > 0) open.add(daysFilter);
+        const d = clamped > 0 ? tr.days[clamped - 1] : null;
+        const c = clamped > 0 ? DAY_COLORS[(clamped - 1) % DAY_COLORS.length] : '#0a7a5c';
+        const wrap = $('.days-slider-wrap');
+        if (wrap) wrap.style.setProperty('--c', c);
+        const lbl = $('#days-slider-label'), sub = $('#days-slider-sub'), rng = $('#days-range');
+        if (lbl) lbl.textContent = d ? `Day ${clamped} · ${fmtDate(d.date)}` : `${t('All')} (${tr.days.length} ${t('Days')})`;
+        if (sub) sub.textContent = d ? (L(d, 'title') || L(d, 'place') || '') : '';
+        if (rng && +rng.value !== clamped) rng.value = String(clamped);
+        $$('#days-ticks .days-tick').forEach(b => b.classList.toggle('on', +b.dataset.dayIdx === clamped));
+        renderDayBodyList();
+      };
+
+      $('#days-range')?.addEventListener('input', e => applyIdx(+e.target.value));
+      $('#days-ticks')?.addEventListener('click', e => {
+        const b = e.target.closest('[data-day-idx]'); if (!b) return;
+        applyIdx(+b.dataset.dayIdx);
+      });
       $('#toggle-reorder').onclick = () => {
         daysReorder = !daysReorder;
         if (daysReorder) openStops.clear();
@@ -933,15 +976,8 @@ window.addEventListener('DOMContentLoaded', () => {
       };
       $('#days-tools').onclick = () => openDaysToolsMenu(tr);
       $('#jump-today')?.addEventListener('click', () => {
-        daysFilter = td.id; open.add(td.id); renderDaysTab();
-      });
-      $('#day-pills')?.addEventListener('click', e => {
-        const b = e.target.closest('[data-day-pill]'); if (!b) return;
-        const val = b.dataset.dayPill;
-        if (daysFilter === val) return;
-        daysFilter = val;
-        if (val !== 'all') open.add(val);
-        renderDaysTab();
+        const idx = tr.days.findIndex(d => d.id === td.id);
+        if (idx >= 0) applyIdx(idx + 1);
       });
       $('#add-day').onclick = () => {
         const last = tr.days[tr.days.length - 1];

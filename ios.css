@@ -1,17 +1,15 @@
-/* Low-CPU iOS standalone PWA, MapLibre WebGL docked spot card, centered Slowpoke preloader, compact Days tab, and Find Nearby cleanup */
+/* Low-CPU iOS standalone PWA, MapLibre WebGL docked spot card, centered Slowpoke preloader, clean Days scrollbar tab, and Find Nearby cleanup */
 html,body{overscroll-behavior-y:none}
 a,button,.btn,label,summary,[role="tab"],[role="button"],.day-head,.chip,.trip-link,.back,.pill{touch-action:manipulation}
 #map{touch-action:none}
 .leaflet-tile-pane,.base-muted{filter:none!important;-webkit-filter:none!important}
 .base-muted{opacity:.88}
-button,.btn,.tabbar a,.day-head,.stop,.day-chips button,.cat-chip,.day-pill,.stop-row-btn{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+button,.btn,.tabbar a,.day-head,.stop,.day-chips button,.cat-chip,.days-tick,.stop-row-btn{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .bar,.view-days .toolbar{background:var(--paper)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 .tabbar{background:var(--card)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 .bar{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(12px,env(safe-area-inset-right,0px))}
 .tabbar{padding-left:max(8px,env(safe-area-inset-left,0px));padding-right:max(8px,env(safe-area-inset-right,0px))}
-/* Isolate list layout repaints; use contain:style on .day so position:sticky works in iOS Safari */
-#place-list{contain:layout style}
-.day{contain:style}
+#place-list,.day{contain:layout style}
 /* Docked Overview spot card: zero floating-over-pin layout thrashing */
 .spot-card.gl-dock-card{position:absolute!important;left:10px!important;right:10px!important;bottom:10px!important;top:auto!important;transform:none!important;width:auto!important;max-width:none!important;z-index:600}
 .maplibregl-ctrl-bottom-right{z-index:5}
@@ -26,17 +24,23 @@ button,.btn,.tabbar a,.day-head,.stop,.day-chips button,.cat-chip,.day-pill,.sto
 /* Remove "Not interested · Another batch" button from Find Nearby */
 button[data-disc="more"]{display:none!important}
 
-/* Compact iPhone Days tab (#1–#7) */
-.days-head-stack{position:sticky;top:0;z-index:20;background:var(--paper);padding-bottom:6px;margin-bottom:6px;border-bottom:1px solid rgba(0,0,0,.06)}
-.compact-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:nowrap!important;padding:4px 0!important;margin:0!important}
+/* Clean non-overlapping Days tab + Day scroll bar */
+.days-head-stack{position:static!important;background:var(--paper);padding:2px 0 8px;margin-bottom:8px;border-bottom:1px solid rgba(0,0,0,.07)}
+.compact-toolbar{position:static!important;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:nowrap!important;padding:4px 0!important;margin:0!important}
 .compact-toolbar .text-btn.is-on{background:var(--ink,#111);color:#fff;border-radius:999px;padding:4px 10px}
-.day-pills{display:flex;gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding:4px 0 2px}
-.day-pills::-webkit-scrollbar{display:none}
-.day-pill{flex:0 0 auto;border:1px solid rgba(0,0,0,.12);background:var(--card,#fff);color:var(--ink,#111);border-radius:999px;padding:4px 11px;font-size:13px;font-weight:600;line-height:1.2}
-.day-pill.on{background:var(--c,var(--ink,#0a7a5c));color:#fff;border-color:transparent}
-.sticky-day-bar{position:sticky;top:74px;z-index:10;background:var(--card,#fff);border-radius:12px 12px 0 0}
-.compact-stops{display:flex;flex-direction:column;gap:4px;padding:6px 0!important}
-.compact-stop{border:1px solid rgba(0,0,0,.07);border-radius:10px;background:var(--card,#fff);overflow:hidden}
+.days-slider-wrap{display:flex;flex-direction:column;gap:4px;padding:8px 10px 6px;margin-top:4px;border-radius:12px;background:var(--card,#fff);border:1px solid rgba(0,0,0,.08)}
+.days-slider-top{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;font-weight:700}
+.days-slider-top small{font-weight:500;opacity:.65;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.days-range{width:100%;margin:2px 0;height:26px;accent-color:var(--c,#0a7a5c);cursor:pointer}
+.days-ticks{display:flex;justify-content:space-between;gap:2px;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.days-ticks::-webkit-scrollbar{display:none}
+.days-tick{flex:1 0 auto;min-width:26px;border:0;background:transparent;color:var(--ink,#111);opacity:.55;font-size:11px;font-weight:600;padding:3px 4px;border-radius:6px;text-align:center;cursor:pointer}
+.days-tick.on{opacity:1;background:var(--c,#0a7a5c);color:#fff}
+.compact-day{margin-bottom:10px;border-radius:12px;overflow:hidden}
+.compact-day .day-bar{position:static!important;top:auto!important;z-index:auto!important;background:var(--card,#fff)}
+.compact-day .day-body{position:static!important;padding-top:4px}
+.compact-stops{display:flex;flex-direction:column;gap:5px;padding:4px 0 6px!important;margin:0!important}
+.compact-stop{border:1px solid rgba(0,0,0,.08);border-radius:10px;background:var(--card,#fff);overflow:hidden}
 .compact-stop .stop-in{padding:0!important;min-height:42px;display:flex;align-items:center}
 .stop-row-btn{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:8px;padding:9px 10px;border:0;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer}
 .stop-row-btn .stop-time{flex:0 0 auto;font-size:12px;font-weight:600;opacity:.7;min-width:38px}
