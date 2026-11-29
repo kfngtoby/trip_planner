@@ -42,6 +42,15 @@
   /* Pin-anchored minimalistic Overview callout (sticks to clicked icon, no address shown) */
   let pinMoveHandler = null;
   let pinAnchoredSpot = null;
+  let spotCardObserver = null;
+
+  function resolveSpot(arg) {
+    if (arg && typeof arg === 'object' && typeof arg.lat === 'number' && typeof arg.lon === 'number') return arg;
+    const id = typeof arg === 'string' ? arg : (typeof activeSpotId !== 'undefined' ? activeSpotId : null);
+    const tr = typeof trip === 'function' ? trip() : null;
+    if (!id || !tr || !Array.isArray(tr.spots)) return null;
+    return tr.spots.find(x => x.id === id) || null;
+  }
 
   function clearPinAnchor() {
     if (pinMoveHandler && typeof glMap !== 'undefined' && glMap?.off) {
@@ -53,11 +62,17 @@
 
   function positionPinCard() {
     const s = pinAnchoredSpot;
-    const card = document.querySelector('.map-shell .spot-card.pin-mini-card');
+    const card = document.getElementById('spot-card');
     const shell = document.querySelector('.map-shell');
-    if (!s || !card || !shell || typeof glMap === 'undefined' || !glMap?.project) return;
+    if (!s || !card || card.hidden || !shell) return;
     if (typeof s.lon !== 'number' || typeof s.lat !== 'number') return;
-    const pt = glMap.project([s.lon, s.lat]);
+    let pt = null;
+    if (typeof glMap !== 'undefined' && glMap?.project) {
+      pt = glMap.project([s.lon, s.lat]);
+    } else if (typeof lmap !== 'undefined' && lmap?.latLngToContainerPoint) {
+      pt = lmap.latLngToContainerPoint([s.lat, s.lon]);
+    }
+    if (!pt) return;
     const sw = shell.clientWidth || 360;
     const sh = shell.clientHeight || 300;
     const cw = card.offsetWidth || 210;
@@ -74,13 +89,17 @@
     card.style.transform = `translate3d(${left}px, ${top}px, 0)`;
   }
 
-  function attachPinMiniCard(spot) {
+  function attachPinMiniCard(arg) {
+    const card = document.getElementById('spot-card');
+    const spot = resolveSpot(arg);
+    if (!card || card.hidden || !spot) {
+      clearPinAnchor();
+      return;
+    }
     clearPinAnchor();
-    const card = document.querySelector('.map-shell .spot-card');
-    if (!card || !spot) return;
     card.classList.remove('gl-dock-card');
     card.classList.add('pin-mini-card');
-    /* Minimalistic: strip address/city from subtitle; show only Day label if assigned */
+    /* Minimalistic: strip address/city subtitle; keep only compact Day label if assigned */
     const sub = card.querySelector('.spot-head small');
     if (sub) {
       const tr = typeof trip === 'function' ? trip() : null;
@@ -103,7 +122,7 @@
     pinAnchoredSpot = spot;
     requestAnimationFrame(() => {
       positionPinCard();
-      setTimeout(positionPinCard, 30);
+      setTimeout(positionPinCard, 40);
     });
     if (typeof glMap !== 'undefined' && glMap?.on) {
       pinMoveHandler = () => positionPinCard();
@@ -111,11 +130,22 @@
     }
   }
 
+  function watchSpotCard() {
+    const card = document.getElementById('spot-card');
+    if (!card) return;
+    if (spotCardObserver) spotCardObserver.disconnect();
+    spotCardObserver = new MutationObserver(() => {
+      if (card.hidden) clearPinAnchor();
+      else attachPinMiniCard();
+    });
+    spotCardObserver.observe(card, { attributes: true, attributeFilter: ['hidden'], childList: true });
+  }
+
   if (typeof window.showSpotCard === 'function') {
     const origShowSpotCard = window.showSpotCard;
-    window.showSpotCard = function (s) {
+    window.showSpotCard = function (arg) {
       const res = origShowSpotCard.apply(this, arguments);
-      setTimeout(() => attachPinMiniCard(s), 0);
+      setTimeout(() => attachPinMiniCard(arg), 0);
       return res;
     };
   }
@@ -176,6 +206,7 @@
       }
     }
     dockPullTab();
+    watchSpotCard();
   }
 
   document.addEventListener('click', e => {
