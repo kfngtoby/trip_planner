@@ -1,9 +1,10 @@
 'use strict';
 /* Low-CPU WebGL MapLibre GL JS + OpenFreeMap vector Overview engine,
    GPU Retina category-icon sprites, centered automatic Slowpoke preloader overlay,
-   uniform directional << / >> collapse controls (top header, Overview map tools, Days toolbar),
-   single-row 4-action Days toolbar, fixed-width wrapping stop time box, full-text display,
-   long-press-to-drag + tap-to-expand stop cards, Day scroll bar,
+   bottom-edge up/down header pull-tab, directional << / >> tool collapse,
+   single-row 4-action Days toolbar, split [Time Slot] | [Event Card] blocks where
+   holding the Event Card drags ONLY the event while Time Slots stay fixed (reorderKeepingTimes),
+   single-tap expands details, full-text display app-wide, Day scroll bar,
    dirty-flagged persistent tab panels, lazy Leaflet loader,
    one-handed GPU zoom, and touch speedups. */
 
@@ -13,6 +14,9 @@ const GL_STYLES = {
 };
 
 const PRELOAD_SLOWPOKE_URI = 'data:image/png;base64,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';
+
+const CHEV_UP_SVG = '<svg viewBox="0 0 16 10" width="14" height="9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 8l6-6 6 6"/></svg>';
+const CHEV_DN_SVG = '<svg viewBox="0 0 16 10" width="14" height="9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2l6 6 6-6"/></svg>';
 
 /* 1. Keep seed-research.js spots strictly as Backup spots. */
 (function sanitizeResearchPatches() {
@@ -109,7 +113,7 @@ if (typeof discover === 'function') {
   };
 }
 
-/* 4. Uniform collapse states + long-press drag reorder + instant single-open day accordion + touch speedups. */
+/* 4. Header up/down collapse + split Event-Card hold-to-drag (keeping Time Slots fixed) + single-open day accordion + touch speedups. */
 const openStops = new Set();
 let daysFilter = 'all';
 let headerCollapsed = false;
@@ -117,11 +121,25 @@ let mapToolsCollapsed = false;
 let daysToolsCollapsed = false;
 let suppressStopClickUntil = 0;
 
+function syncHeaderPullTab() {
+  const tab = $('#hdr-pull-tab');
+  const bar = $('.bar.trip-bar');
+  if (!tab) return;
+  tab.innerHTML = headerCollapsed ? CHEV_DN_SVG : CHEV_UP_SVG;
+  tab.setAttribute('aria-label', headerCollapsed ? 'Expand header' : 'Collapse header');
+  tab.setAttribute('aria-expanded', String(!headerCollapsed));
+  if (!headerCollapsed && bar) {
+    const h = bar.getBoundingClientRect().height;
+    if (h > 0) tab.style.top = h + 'px';
+  } else {
+    tab.style.top = '';
+  }
+}
+
 function setHeaderCollapsed(on) {
   headerCollapsed = !!on;
   document.body.classList.toggle('hdr-collapsed', headerCollapsed);
-  const expBtn = $('#hdr-expand');
-  if (expBtn) expBtn.hidden = !headerCollapsed;
+  syncHeaderPullTab();
   if (glMap) requestAnimationFrame(() => glMap?.resize());
 }
 
@@ -162,9 +180,10 @@ function setHeaderCollapsed(on) {
     body.hidden = !willOpen;
   }, true);
 
-  /* Hold stop box (~320ms) -> drag reorder mode; tap once -> expand/collapse details. */
-  let holdTimer = 0, dragLi = null, dragOl = null, dragDayId = null, dragging = false;
-  let startX = 0, startY = 0, movedOrder = false;
+  /* Hold Event Card (~320ms) -> drags ONLY the Event Card while Time Slots stay fixed (calls reorderKeepingTimes).
+     Single tap on Event Card -> expands/collapses details. */
+  let holdTimer = 0, dragCard = null, dragOl = null, dragDayId = null, dragging = false;
+  let origIdx = -1, curIdx = -1, startX = 0, startY = 0;
 
   const cancelHold = () => {
     if (holdTimer) { clearTimeout(holdTimer); holdTimer = 0; }
@@ -172,62 +191,72 @@ function setHeaderCollapsed(on) {
 
   const finishDrag = () => {
     cancelHold();
-    if (!dragging || !dragLi || !dragOl) {
-      dragLi = dragOl = dragDayId = null; dragging = false; movedOrder = false;
+    if (!dragging || !dragCard || !dragOl) {
+      dragCard = dragOl = dragDayId = null; dragging = false; origIdx = curIdx = -1;
       return;
     }
-    dragLi.classList.remove('stop-dragging');
+    dragCard.classList.remove('event-dragging');
     suppressStopClickUntil = Date.now() + 450;
     const tr = typeof trip === 'function' ? trip() : null;
     const d = tr?.days?.find(x => x.id === dragDayId);
-    if (d && movedOrder) {
-      const orderIds = [...dragOl.querySelectorAll('.compact-stop')].map(el => (el.dataset.stopLi || '').split('|')[1]).filter(Boolean);
-      const byId = new Map(d.items.map(it => [it.id, it]));
-      const next = orderIds.map(id => byId.get(id)).filter(Boolean);
-      if (next.length === d.items.length) {
-        d.items = next;
-        saveDb();
-        if (typeof renderDaysTab === 'function') renderDaysTab();
+    if (d && origIdx >= 0 && curIdx >= 0 && origIdx !== curIdx) {
+      if (typeof reorderKeepingTimes === 'function') {
+        reorderKeepingTimes(d.items, origIdx, curIdx);
+      } else {
+        const times = d.items.map(x => x.time);
+        const [it] = d.items.splice(origIdx, 1);
+        d.items.splice(curIdx, 0, it);
+        d.items.forEach((x, k) => { x.time = times[k]; });
       }
+      saveDb();
+      if (typeof renderDaysTab === 'function') renderDaysTab();
     }
-    dragLi = dragOl = dragDayId = null;
+    dragCard = dragOl = dragDayId = null;
     dragging = false;
-    movedOrder = false;
+    origIdx = curIdx = -1;
   };
 
   const moveDrag = clientY => {
-    if (!dragging || !dragLi || !dragOl) return;
-    const siblings = [...dragOl.querySelectorAll('.compact-stop')];
-    for (const sib of siblings) {
-      if (sib === dragLi) continue;
-      const r = sib.getBoundingClientRect();
-      const mid = r.top + r.height / 2;
-      if (clientY < mid && sib.compareDocumentPosition(dragLi) & Node.DOCUMENT_POSITION_FOLLOWING) {
-        dragOl.insertBefore(dragLi, sib);
-        movedOrder = true;
-        break;
-      } else if (clientY > mid && dragLi.compareDocumentPosition(sib) & Node.DOCUMENT_POSITION_FOLLOWING) {
-        dragOl.insertBefore(dragLi, sib.nextSibling);
-        movedOrder = true;
-        break;
-      }
+    if (!dragging || !dragCard || !dragOl) return;
+    const rows = [...dragOl.querySelectorAll('.compact-stop')];
+    if (rows.length < 2) return;
+    let targetIdx = curIdx;
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i].getBoundingClientRect();
+      if (clientY >= r.top && clientY <= r.bottom) { targetIdx = i; break; }
+      if (i === 0 && clientY < r.top) { targetIdx = 0; break; }
+      if (i === rows.length - 1 && clientY > r.bottom) { targetIdx = rows.length - 1; break; }
     }
+    if (targetIdx === curIdx || targetIdx < 0) return;
+    // Shift ONLY the .stop-event-card nodes across rows; .stop-time-box stays pinned in every row!
+    const cards = rows.map(li => li.querySelector('.stop-event-card'));
+    if (cards.some(c => !c)) return;
+    const [moved] = cards.splice(curIdx, 1);
+    cards.splice(targetIdx, 0, moved);
+    rows.forEach((li, i) => {
+      const slot = li.querySelector('.stop-in.split-stop');
+      if (slot && cards[i] && slot.lastElementChild !== cards[i]) slot.appendChild(cards[i]);
+    });
+    curIdx = targetIdx;
   };
 
-  const beginHold = (li, x, y) => {
+  const beginHold = (card, x, y) => {
+    const li = card?.closest?.('.compact-stop');
     const ol = li?.closest?.('.compact-stops');
-    const key = li?.dataset?.stopLi || '';
-    const dayId = key.split('|')[0];
-    if (!ol || !dayId || ol.children.length < 2) return;
+    const dayId = li?.dataset?.dayId || '';
+    if (!card || !li || !ol || !dayId || ol.children.length < 2) return;
+    const rows = [...ol.querySelectorAll('.compact-stop')];
+    const idx = rows.indexOf(li);
+    if (idx < 0) return;
     cancelHold();
-    dragLi = li; dragOl = ol; dragDayId = dayId;
-    startX = x; startY = y; dragging = false; movedOrder = false;
+    dragCard = card; dragOl = ol; dragDayId = dayId;
+    origIdx = curIdx = idx; startX = x; startY = y; dragging = false;
     holdTimer = setTimeout(() => {
       holdTimer = 0;
-      if (!dragLi) return;
+      if (!dragCard) return;
       dragging = true;
       suppressStopClickUntil = Date.now() + 600;
-      dragLi.classList.add('stop-dragging');
+      dragCard.classList.add('event-dragging');
       try { navigator.vibrate?.(15); } catch {}
     }, 320);
   };
@@ -236,17 +265,16 @@ function setHeaderCollapsed(on) {
     if (e.touches.length !== 1) { cancelHold(); return; }
     const row = e.target.closest?.('.stop-row-btn');
     if (!row) return;
-    const li = row.closest('.compact-stop');
-    beginHold(li, e.touches[0].clientX, e.touches[0].clientY);
+    beginHold(row.closest('.stop-event-card'), e.touches[0].clientX, e.touches[0].clientY);
   }, { passive: true });
 
   document.addEventListener('touchmove', e => {
-    if (!dragLi) return;
+    if (!dragCard) return;
     const t = e.touches[0];
     if (!t) return;
     if (!dragging) {
       if (Math.hypot(t.clientX - startX, t.clientY - startY) > 10) {
-        cancelHold(); dragLi = dragOl = dragDayId = null;
+        cancelHold(); dragCard = dragOl = dragDayId = null; origIdx = curIdx = -1;
       }
       return;
     }
@@ -257,18 +285,17 @@ function setHeaderCollapsed(on) {
   document.addEventListener('touchend', () => finishDrag(), { passive: true });
   document.addEventListener('touchcancel', () => finishDrag(), { passive: true });
 
-  /* Desktop mouse long-press support too */
   document.addEventListener('mousedown', e => {
     if (e.button !== 0) return;
     const row = e.target.closest?.('.stop-row-btn');
     if (!row) return;
-    beginHold(row.closest('.compact-stop'), e.clientX, e.clientY);
+    beginHold(row.closest('.stop-event-card'), e.clientX, e.clientY);
   });
   document.addEventListener('mousemove', e => {
-    if (!dragLi) return;
+    if (!dragCard) return;
     if (!dragging) {
       if (Math.hypot(e.clientX - startX, e.clientY - startY) > 10) {
-        cancelHold(); dragLi = dragOl = dragDayId = null;
+        cancelHold(); dragCard = dragOl = dragDayId = null; origIdx = curIdx = -1;
       }
       return;
     }
@@ -919,7 +946,7 @@ window.renderMapTab = function() {
   if (pendingFocus) { const id = pendingFocus; pendingFocus = null; setTimeout(() => openSpot(id), 200); }
 };
 
-/* 8. Neat non-overlapping iPhone Days Tab with fixed-width wrapping time box, hold-to-drag, 4-button single-row toolbar, and Day Scroll Bar. */
+/* 8. Split Stop Row Days Tab: [Fixed Time Slot] | [Hold-to-Drag & Tap-to-Expand Event Card] */
 function compactDayCard(tr, d, i, isOpen) {
   const color = DAY_COLORS[i % DAY_COLORS.length], spots = daySpots(tr, d), route = gmapsRouteUrl(spots);
   const isToday = d.date === todayIso();
@@ -931,24 +958,26 @@ function compactDayCard(tr, d, i, isOpen) {
     const curSpot = itemSpot(tr, it);
     const legDist = prevSpot && curSpot ? `↓ ${fmtKm(kmBetween(prevSpot, curSpot))}` : '';
     const hasDetails = !!(it.note || s);
-    return `<li class="stop compact-stop ${expanded ? 'stop-open' : ''}" data-stop-li="${esc(key)}">
+    return `<li class="stop compact-stop" data-day-id="${esc(d.id)}" data-stop-li="${esc(key)}">
       <span class="stop-del" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>${t('Remove')}</span>
-      <div class="stop-in" data-stop="${esc(key)}">
-        <button type="button" class="stop-row-btn" data-toggle-stop="${esc(key)}" aria-expanded="${expanded}">
-          <span class="stop-time user-text">${esc(it.time || '—')}</span>
-          <span class="cat-badge sm" style="--c:${CATS[k].color}" title="${esc(CATS[k].label)}">${catIcon(k, 12)}</span>
-          <span class="stop-name user-text">${esc(L(it, 'title') || '—')}</span>
-          ${legDist ? `<span class="leg-pill" aria-hidden="true">${esc(legDist)}</span>` : ''}
-          <span class="stop-chev ${hasDetails ? '' : 'subtle'}" aria-hidden="true">▾</span>
-        </button>
-      </div>
-      <div class="stop-details" id="sd-${esc(it.id)}" ${expanded ? '' : 'hidden'}>
-        ${it.note ? `<p class="stop-note-txt user-text">${esc(L(it, 'note')).replace(/\n/g, '<br>')}</p>` : ''}
-        <div class="chips-row stop-detail-acts">
-          ${s ? `<a class="chip" href="#/trip/${esc(tr.id)}/map" data-focus-spot="${esc(s.id)}"><em class="cat-mini" style="--c:${CATS[s.cat]?.color || color}">${catIcon(s.cat, 14)}</em><span class="user-text">${esc(L(s, 'name'))}</span></a>
-            <a class="chip chip-dir" target="_blank" rel="noopener" href="${esc(gmapsDirectionsUrl(s))}">${t('Directions')}</a>` : ''}
-          <button type="button" class="chip chip-act" data-edit-item="${esc(key)}">${PEN}<span>${t('Edit')}</span></button>
-          <button type="button" class="chip chip-act danger" data-del-item="${esc(key)}">${TRASH}<span>${t('Remove')}</span></button>
+      <div class="stop-in split-stop" data-stop="${esc(key)}">
+        <div class="stop-time-box user-text">${esc(it.time || '—')}</div>
+        <div class="stop-event-card ${expanded ? 'stop-open' : ''}" data-item-id="${esc(it.id)}">
+          <button type="button" class="stop-row-btn" data-toggle-stop="${esc(key)}" aria-expanded="${expanded}">
+            <span class="cat-badge sm" style="--c:${CATS[k].color}" title="${esc(CATS[k].label)}">${catIcon(k, 12)}</span>
+            <span class="stop-name user-text">${esc(L(it, 'title') || '—')}</span>
+            ${legDist ? `<span class="leg-pill" aria-hidden="true">${esc(legDist)}</span>` : ''}
+            <span class="stop-chev ${hasDetails ? '' : 'subtle'}" aria-hidden="true">▾</span>
+          </button>
+          <div class="stop-details" id="sd-${esc(it.id)}" ${expanded ? '' : 'hidden'}>
+            ${it.note ? `<p class="stop-note-txt user-text">${esc(L(it, 'note')).replace(/\n/g, '<br>')}</p>` : ''}
+            <div class="chips-row stop-detail-acts">
+              ${s ? `<a class="chip" href="#/trip/${esc(tr.id)}/map" data-focus-spot="${esc(s.id)}"><em class="cat-mini" style="--c:${CATS[s.cat]?.color || color}">${catIcon(s.cat, 14)}</em><span class="user-text">${esc(L(s, 'name'))}</span></a>
+                <a class="chip chip-dir" target="_blank" rel="noopener" href="${esc(gmapsDirectionsUrl(s))}">${t('Directions')}</a>` : ''}
+              <button type="button" class="chip chip-act" data-edit-item="${esc(key)}">${PEN}<span>${t('Edit')}</span></button>
+              <button type="button" class="chip chip-act danger" data-del-item="${esc(key)}">${TRASH}<span>${t('Remove')}</span></button>
+            </div>
+          </div>
         </div>
       </div>
     </li>`;
@@ -972,7 +1001,7 @@ function compactDayCard(tr, d, i, isOpen) {
     </div></section>`;
 }
 
-/* 9. Dirty-flagged persistent tab panels + uniform collapse controls + compact Days tab wiring. */
+/* 9. Dirty-flagged persistent tab panels + bottom-edge header pull-tab + compact Days tab wiring. */
 let mountedTripId = null, mountedTabs = { map: false, days: false, expenses: false };
 window.destroyMap = function(force = false) {
   if (!force && mountedTripId && $('#trip-panels')) {
@@ -987,6 +1016,8 @@ window.destroyMap = function(force = false) {
   if (origDestroyMap) origDestroyMap();
 };
 
+window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTab(); }, { passive: true });
+
 window.addEventListener('DOMContentLoaded', () => {
   /* Direct DOM stop expand/collapse (< 1ms, zero re-render; ignored right after a long-press drag) */
   document.addEventListener('click', e => {
@@ -995,12 +1026,12 @@ window.addEventListener('DOMContentLoaded', () => {
     e.stopImmediatePropagation();
     if (Date.now() < suppressStopClickUntil) return;
     const key = btn.dataset.toggleStop;
-    const li = btn.closest('.compact-stop');
-    const det = li?.querySelector('.stop-details');
-    if (!li || !det) return;
+    const card = btn.closest('.stop-event-card');
+    const det = card?.querySelector('.stop-details');
+    if (!card || !det) return;
     const willOpen = det.hidden;
     det.hidden = !willOpen;
-    li.classList.toggle('stop-open', willOpen);
+    card.classList.toggle('stop-open', willOpen);
     btn.setAttribute('aria-expanded', String(willOpen));
     if (willOpen) openStops.add(key); else openStops.delete(key);
   }, true);
@@ -1143,9 +1174,8 @@ window.addEventListener('DOMContentLoaded', () => {
           <div class="title-wrap" id="title-wrap"><button class="bar-title trip-title user-text" id="trip-title" aria-label="Rename trip">${esc(tr.name)}</button></div>
           <button class="icon-btn" data-trip-menu="${esc(tr.id)}" aria-label="Trip options">⋯</button>
           ${typeof langToggle === 'function' ? langToggle() : ''}
-          <button type="button" class="collapse-ico hdr-toggle-btn" id="hdr-collapse" aria-label="Collapse header" title="Collapse header">&lt;&lt;</button>
         </header>
-        <button type="button" class="hdr-restore" id="hdr-expand" aria-label="Expand header" title="Expand header" hidden>&gt;&gt;</button>
+        <button type="button" class="hdr-pull-tab" id="hdr-pull-tab" aria-label="Collapse header" aria-expanded="true">${CHEV_UP_SVG}</button>
         <div id="trip-panels">
           <main data-panel="map" class="view view-map" hidden></main>
           <main data-panel="days" class="view view-days" hidden></main>
@@ -1156,8 +1186,8 @@ window.addEventListener('DOMContentLoaded', () => {
             `<a role="tab" href="#/trip/${esc(tr.id)}/${k}" aria-selected="${current.tab === k}"><span aria-hidden="true" class="tab-ico">${ico}</span><span>${label}</span></a>`).join('')}
         </nav>`;
       $('#trip-title').onclick = inlineRename;
-      $('#hdr-collapse').onclick = () => setHeaderCollapsed(true);
-      $('#hdr-expand').onclick = () => setHeaderCollapsed(false);
+      $('#hdr-pull-tab').onclick = () => setHeaderCollapsed(!headerCollapsed);
+      requestAnimationFrame(syncHeaderPullTab);
     }
 
     activatePanel(current.tab);
