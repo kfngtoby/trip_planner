@@ -1,0 +1,8 @@
+/* Header pull-tab: centered without transform so :active never shifts it; 44px tap area */
+.hdr-pull-tab{left:0!important;right:0!important;margin:0 auto!important;transform:none!important;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.hdr-pull-tab:active{transform:none!important;background:rgba(235,238,240,.98)!important}
+.hdr-pull-tab::after{content:'';position:absolute;left:-14px;right:-14px;top:0;bottom:-14px}
+/* Find Nearby: bigger map with expand toggle */
+.disc-map{position:relative;height:36dvh!important;min-height:260px;max-height:380px;border-radius:12px;overflow:hidden}
+.disc-map.disc-map-big{height:56dvh!important;max-height:none}
+.disc-map-toggle{position:absolute;top:8px;right:8px;z-index:1000;min-height:36px;padding:0 12px;border-radius:999px;box-shadow:0 1px 5px #0003}
