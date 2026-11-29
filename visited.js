@@ -21,6 +21,22 @@
     return { d, it };
   }
 
+  function resolveStopPair(tr, li) {
+    if (li.dataset.dayId && li.dataset.itemId) return [li.dataset.dayId, li.dataset.itemId];
+    const holder = li.querySelector('[data-stop],[data-edit-item],[data-del-item]');
+    const raw = holder?.dataset.stop || holder?.dataset.editItem || holder?.dataset.delItem || '';
+    if (raw.includes('|')) return raw.split('|');
+    // Fallback for compact-stop rows in map-enhancements.js (which always carry li.dataset.dayId)
+    const dayId = li.dataset.dayId || li.closest('[id^="day-"]')?.id?.replace(/^day-/, '') || '';
+    if (dayId) {
+      const d = tr?.days?.find(x => x.id === dayId);
+      const list = li.parentElement ? [...li.parentElement.querySelectorAll(':scope > .compact-stop, :scope > .stop')] : [];
+      const idx = list.indexOf(li);
+      if (d && idx >= 0 && d.items?.[idx]) return [dayId, d.items[idx].id];
+    }
+    return null;
+  }
+
   function isItemVisited(tr, it) {
     if (!it) return false;
     if (it.visited) return true;
@@ -98,12 +114,10 @@
     decorating = true;
     try {
       document.querySelectorAll('#app .compact-stop, #app .stop').forEach(li => {
-        const stopHolder = li.querySelector('[data-stop]') || li.querySelector('[data-edit-item]');
-        const pair = (li.dataset.dayId && li.dataset.itemId)
-          ? `${li.dataset.dayId}|${li.dataset.itemId}`
-          : (stopHolder?.dataset.stop || stopHolder?.dataset.editItem || '');
-        if (!pair || !pair.includes('|')) return;
-        const [dayId, itemId] = pair.split('|');
+        const resolved = resolveStopPair(tr, li);
+        if (!resolved) return;
+        const [dayId, itemId] = resolved;
+        const pair = `${dayId}|${itemId}`;
         const { it } = findItem(tr, dayId, itemId);
         if (!it) return;
         const visited = isItemVisited(tr, it);
@@ -115,9 +129,9 @@
           btn = document.createElement('button');
           btn.type = 'button';
           btn.className = 'visit-chk';
-          btn.dataset.visitItem = pair;
           host.insertBefore(btn, host.firstChild);
         }
+        btn.dataset.visitItem = pair;
         btn.setAttribute('aria-pressed', String(visited));
         btn.setAttribute('aria-label', visited ? lbl('Already visited (undo)', '已去過（取消）') : lbl('Mark as visited', '標記為已去過'));
         btn.title = btn.getAttribute('aria-label');
