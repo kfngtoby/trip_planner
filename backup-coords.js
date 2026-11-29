@@ -1,8 +1,8 @@
 'use strict';
 /* Confirmed coordinates (Google Maps Places, checked with the user Nov 2026).
    FIX: fills missing lat/lon on existing spots (never overwrites a pin the user set); safe to run on every load.
-   NEW: adds extra Akihabara card shops as backup spots, once per trip.
-   Hours and stock are NOT confirmed for Dec 2026: check before going. */
+   BATCHES: adds extra card shops as backup spots, once per trip per batch flag.
+   Hours and stock are NOT confirmed for the trip dates: check before going. */
 (function () {
   const FIX = [
     ['bookoff_sannomiya', 34.6909316, 135.1915282],
@@ -27,7 +27,8 @@
     ['tosa_okyaku', 34.3428625, 134.0523665],
     ['tokyo_airbnb', 35.7326864, 139.8186012]
   ];
-  const NEW = [
+  // [id, name, jp, lat, lon, note]
+  const AKIBA = [
     ['cardrush_akiba_1', 'Card Rush Akihabara 1 / 1.5', 'カードラッシュ 秋葉原 1号店・1.5号店', 35.6979495, 139.7721594, 'Hoshino Bldg 2F/3F, Sotokanda 1-15-8'],
     ['cardrush_akiba_2', 'Card Rush Akihabara 2', 'カードラッシュ 秋葉原 2号店', 35.6984735, 139.7697901, 'Omori Bldg 1F/2F, Sotokanda 1-3-13'],
     ['hareruya2_akiba', 'Hareruya 2 Akihabara Tower', '晴れる屋2 秋葉原タワー店', 35.6980483, 139.7707423, 'Ishimaru Bldg 3, Sotokanda 1-2-13. Reported 10:00–22:00'],
@@ -48,6 +49,21 @@
     ['melcard_akiba2', 'Akiba Card Shop Melcard 2', 'アキバカードショップ メルカード秋葉原2号店', 35.7004835, 139.7698205, 'Imai Bldg 5F, Sotokanda 3-2-14'],
     ['shark_tcg_akiba', 'Shark TCG Shop', 'Shark TCG Shop', 35.7023014, 139.7719994, 'Liberty Bldg 8 6F, Sotokanda 4-7-1. Few reviews, check first']
   ];
+  const OSAKA = [
+    ['hareruya2_namba', 'Hareruya 2 Namba', '晴れる屋2 なんば店', 34.6632883, 135.5044056, 'COCONAMBA 5F, Namba Sennichimae 7-10. Per a visitor post: sorted by character/type, cheap raw-card lucky bags, small range. Google hours 12:00–21:00 (weekends from 10:00)'],
+    ['bee_honpo_osaka', 'Bee Honpo Osaka Main Store', 'Bee本舗 大阪本店', 34.6630314, 135.5045963, 'Koike Bldg, Namba-naka 2-1-18. Per a visitor post: few cards, graded cards, sealed boxes (pricier than Hong Kong), lucky bags. Google hours 12:00–20:00 (weekends from 11:00)'],
+    ['magi_otaroad', 'Magi Osaka Otaroad', 'magi大阪オタロード店', 34.661696, 135.5050524, 'Yasuda Bldg 3F #301, Nipponbashi 3-8-16. Per a visitor post: lots of raw and graded cards, raw prices moderate, graded a bit pricey. Google hours 13:00–19:30. The other branch, magi Nipponbashi (3-6-2, 34.6627548, 135.5057589), was not added'],
+    ['ninnin_nipponbashi', 'Ninnin Osaka Nipponbashi', 'ニンニン大阪日本橋店', 34.6621845, 135.5053944, 'Inahara Bldg 1F, Nipponbashi 3-8-26. Per a visitor post: mostly old cards, aggressive pricing on new cards. Google hours 13:00–20:00 (weekends from 11:00)'],
+    ['ninnin_nipponbashi_2', 'Ninnin Osaka Nipponbashi 2', 'ポケカ専門店ニンニン大阪日本橋2号店', 34.6609154, 135.5037795, 'St Namba Bldg 2F, Nipponbashi-nishi 1-2-25. The post did not say which Ninnin branch, so both were added. Google hours 13:00–20:00'],
+    ['preyz_otaroad', 'Preyz Nipponbashi Otaroad', 'プレイズ 日本橋オタロード店', 34.6624105, 135.504817, 'Namba-naka 2-4-4. Per a visitor post: many recent cards, some old ones, condition and playability labelled, lucky bags, cheap soda machine. Google hours 12:00–20:00 (weekends from 10:00)'],
+    ['preyz_honten', 'Preyz Osaka Nipponbashi Main Store', 'プレイズ 大阪日本橋本店', 34.6616744, 135.5056577, 'Nipponbashi Musen Bldg 1F/2F, Nipponbashi 3-7-6. Per a visitor post: large store, many new cards, sorted by character/type, slightly pricey but tax-free. Google hours 12:00–22:00 (weekends from 10:00)'],
+    ['dragonstar_nipponbashi', 'Dragon Star Nipponbashi Main Store', 'ドラゴンスター日本橋本店', 34.6612825, 135.5048091, 'Namba-naka 2-5-12. Per a visitor post: old and new cards, mostly raw, accepts buy-backs from foreign visitors. Google hours 12:00–20:00 (weekends from 10:30). Other branches exist (2, 3, Otaroad Chuo)'],
+    ['kanteiya_kirin', 'Kanteiya Kirin', '鑑定屋きりん', 34.6611969, 135.5049832, 'Nipponbashi 4-15-20. Per a visitor post: small but complete, new/old, raw/graded, sealed boxes, lucky bags, moderate prices. Google hours 12:00–20:00 (weekends from 10:00). Name match is a Google result, check the sign']
+  ];
+  const BATCHES = [
+    { flag: 'coordsV1', city: 'Tokyo', list: AKIBA },
+    { flag: 'coordsV2', city: 'Osaka', list: OSAKA }
+  ];
   const prev = window.applySeedPatches;
   window.applySeedPatches = function (tr) {
     let changed = typeof prev === 'function' ? prev(tr) : false;
@@ -56,15 +72,16 @@
       const s = tr.spots.find(x => x.id === id);
       if (s && !Number.isFinite(s.lat)) { s.lat = lat; s.lon = lon; changed = true; }
     });
-    if (!tr.coordsV1) {
-      NEW.forEach(([id, name, jp, lat, lon, note]) => {
+    BATCHES.forEach(b => {
+      if (tr[b.flag]) return;
+      b.list.forEach(([id, name, jp, lat, lon, note]) => {
         if (tr.spots.some(x => x.id === id)) return;
-        tr.spots.push({ id, name, jp, city: 'Tokyo', cat: 'pokemon', lat, lon, days: [], backup: true,
-          note: note + '. Location from Google Maps; hours and stock not confirmed for Dec 2026.' });
+        tr.spots.push({ id, name, jp, city: b.city, cat: 'pokemon', lat, lon, days: [], backup: true,
+          note: note + '. Location from Google Maps; hours and stock not confirmed for the trip dates.' });
       });
-      tr.coordsV1 = true;
+      tr[b.flag] = true;
       changed = true;
-    }
+    });
     return changed;
   };
 })();
