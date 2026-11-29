@@ -1,6 +1,7 @@
 'use strict';
 /* Confirmed coordinates (Google Maps Places, checked with the user Nov 2026).
-   Runs once per trip: fills missing lat/lon on existing spots, and adds extra Akihabara card shops as backup spots.
+   FIX: fills missing lat/lon on existing spots (never overwrites a pin the user set); safe to run on every load.
+   NEW: adds extra Akihabara card shops as backup spots, once per trip.
    Hours and stock are NOT confirmed for Dec 2026: check before going. */
 (function () {
   const FIX = [
@@ -19,7 +20,11 @@
     ['cardrush_akiba', 35.6987603, 139.7722767],
     ['mandarake_akiba', 35.7003733, 139.7705031],
     ['bookoff_machida', 35.5421243, 139.4484443],
-    ['bookoff_kinshicho', 35.6974614, 139.8154258]
+    ['bookoff_kinshicho', 35.6974614, 139.8154258],
+    ['bookoff_ikebukuro', 35.7296795, 139.7157691],
+    ['bookoff_kawasaki', 35.5336338, 139.717824],
+    ['kitajima', 34.346702, 134.046869],
+    ['tosa_okyaku', 34.3428625, 134.0523665]
   ];
   const NEW = [
     ['cardrush_akiba_1', 'Card Rush Akihabara 1 / 1.5', 'カードラッシュ 秋葉原 1号店・1.5号店', 35.6979495, 139.7721594, 'Hoshino Bldg 2F/3F, Sotokanda 1-15-8'],
@@ -45,17 +50,20 @@
   const prev = window.applySeedPatches;
   window.applySeedPatches = function (tr) {
     let changed = typeof prev === 'function' ? prev(tr) : false;
-    if (!tr || tr.id !== 'trip-setouchi' || tr.coordsV1 || !Array.isArray(tr.spots)) return changed;
+    if (!tr || tr.id !== 'trip-setouchi' || !Array.isArray(tr.spots)) return changed;
     FIX.forEach(([id, lat, lon]) => {
       const s = tr.spots.find(x => x.id === id);
-      if (s && !Number.isFinite(s.lat)) { s.lat = lat; s.lon = lon; }
+      if (s && !Number.isFinite(s.lat)) { s.lat = lat; s.lon = lon; changed = true; }
     });
-    NEW.forEach(([id, name, jp, lat, lon, note]) => {
-      if (tr.spots.some(x => x.id === id)) return;
-      tr.spots.push({ id, name, jp, city: 'Tokyo', cat: 'pokemon', lat, lon, days: [], backup: true,
-        note: note + '. Location from Google Maps; hours and stock not confirmed for Dec 2026.' });
-    });
-    tr.coordsV1 = true;
-    return true;
+    if (!tr.coordsV1) {
+      NEW.forEach(([id, name, jp, lat, lon, note]) => {
+        if (tr.spots.some(x => x.id === id)) return;
+        tr.spots.push({ id, name, jp, city: 'Tokyo', cat: 'pokemon', lat, lon, days: [], backup: true,
+          note: note + '. Location from Google Maps; hours and stock not confirmed for Dec 2026.' });
+      });
+      tr.coordsV1 = true;
+      changed = true;
+    }
+    return changed;
   };
 })();
