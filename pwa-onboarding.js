@@ -17,7 +17,7 @@
     splash.setAttribute('aria-hidden', 'true');
     splash.innerHTML = `
       <div class="launch-card">
-        <img src="slowpoke.png" alt="" width="108" height="94">
+        <img src="icons/slowpoke.png" onerror="this.onerror=null;this.src='slowpoke.png';" alt="" width="108" height="94">
         <strong>Trips</strong>
         <span class="launch-track"><span class="launch-fill"></span></span>
       </div>`;

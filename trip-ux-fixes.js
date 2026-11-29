@@ -1,6 +1,6 @@
 'use strict';
 /* New/Import trip UX fixes, currency dropdown, prominent Add member button,
-   aqua Share button in a clean 2-row trip header, dynamic --hdr-h for pull-tab, and clean trip-switch state resets. */
+   aqua Share button in a clean 2-row trip header, docked pull-tab, Overview day color dots, and clean trip-switch state resets. */
 (function () {
   const FALLBACK_CURRENCIES = ['HKD', 'JPY', 'USD', 'EUR', 'GBP', 'TWD', 'KRW', 'CNY', 'SGD', 'AUD', 'CAD', 'THB', 'CHF', 'NZD', 'MYR'];
 
@@ -24,11 +24,31 @@
     } catch {}
   }
 
-  function syncHeaderHeightVar() {
+  /* Glue .hdr-pull-tab inside .bar.trip-bar when expanded so it scrolls WITH the header;
+     move it to document.body only when collapsed so it stays reachable at the top edge. */
+  function dockPullTab() {
+    const tab = document.querySelector('.hdr-pull-tab');
     const bar = document.querySelector('.bar.trip-bar');
-    if (bar && bar.offsetHeight > 0) {
-      document.documentElement.style.setProperty('--hdr-h', bar.offsetHeight + 'px');
+    if (!tab) return;
+    const collapsed = document.body.classList.contains('hdr-collapsed');
+    if (collapsed || !bar) {
+      if (tab.parentNode !== document.body) document.body.appendChild(tab);
+    } else if (tab.parentNode !== bar) {
+      bar.appendChild(tab);
     }
+  }
+
+  /* Ensure every day button in Overview #week-bar shows its colored day dot, even on brand-new trips. */
+  function addOverviewDayDots() {
+    document.querySelectorAll('#week-bar .ticks button[data-pos]').forEach(btn => {
+      if (btn.dataset.pos === '0') return;
+      if (!btn.querySelector('.day-color-dot')) {
+        const dot = document.createElement('i');
+        dot.className = 'day-color-dot';
+        dot.setAttribute('aria-hidden', 'true');
+        btn.appendChild(dot);
+      }
+    });
   }
 
   function decorateTripHeaderAndCards() {
@@ -37,43 +57,55 @@
       document.querySelectorAll('.trip-row').forEach(row => {
         const menuBtn = row.querySelector('[data-trip-menu]');
         const id = menuBtn?.dataset.tripMenu;
-        if (!id || row.querySelector('.share-aqua-btn')) return;
+        if (!id) return;
         const tr = typeof getTrip === 'function' ? getTrip(id) : null;
-        const sb = document.createElement('button');
-        sb.type = 'button';
-        sb.className = 'share-aqua-btn';
+        let sb = row.querySelector('.share-aqua-btn');
+        if (!sb) {
+          sb = document.createElement('button');
+          sb.type = 'button';
+          sb.className = 'share-aqua-btn';
+          sb.addEventListener('click', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (typeof shareTripSheet === 'function') shareTripSheet(id);
+          });
+          row.insertBefore(sb, menuBtn);
+        }
         sb.textContent = tr?.shareId ? (zh ? `分享 (${tr.shareId})` : `Share · ${tr.shareId}`) : (zh ? '分享' : 'Share');
-        sb.addEventListener('click', e => {
-          e.preventDefault();
-          e.stopPropagation();
-          if (typeof shareTripSheet === 'function') shareTripSheet(id);
-        });
-        row.insertBefore(sb, menuBtn);
       });
       const bar = document.querySelector('.bar.trip-bar');
       const menuBtn = bar?.querySelector('[data-trip-menu]');
       const tid = menuBtn?.dataset.tripMenu;
-      if (bar && menuBtn && tid && !bar.querySelector('.trip-bar-sub')) {
+      if (bar && menuBtn && tid) {
         const tr = typeof getTrip === 'function' ? getTrip(tid) : null;
-        const sub = document.createElement('div');
-        sub.className = 'trip-bar-sub';
-        const sb = document.createElement('button');
-        sb.type = 'button';
-        sb.className = 'share-aqua-btn share-aqua-bar';
-        sb.textContent = tr?.shareId ? (zh ? `分享 · ${tr.shareId}` : `Share · ${tr.shareId}`) : (zh ? '分享行程' : 'Share trip');
-        sb.addEventListener('click', e => {
-          e.preventDefault();
-          e.stopPropagation();
-          if (typeof shareTripSheet === 'function') shareTripSheet(tid);
-        });
-        sub.appendChild(sb);
-        const lang = bar.querySelector('.lang-toggle, .lang-pill, [data-lang-toggle], #lang-toggle');
-        if (lang) sub.appendChild(lang);
-        bar.appendChild(sub);
+        let sub = bar.querySelector('.trip-bar-sub');
+        if (!sub) {
+          sub = document.createElement('div');
+          sub.className = 'trip-bar-sub';
+          const sb = document.createElement('button');
+          sb.type = 'button';
+          sb.className = 'share-aqua-btn share-aqua-bar';
+          sb.addEventListener('click', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (typeof shareTripSheet === 'function') shareTripSheet(tid);
+          });
+          sub.appendChild(sb);
+          const lang = bar.querySelector('.lang-toggle, .lang-pill, [data-lang-toggle], #lang-toggle, .language');
+          if (lang) sub.appendChild(lang);
+          bar.appendChild(sub);
+        }
+        const sb = sub.querySelector('.share-aqua-bar');
+        if (sb) sb.textContent = tr?.shareId ? (zh ? `分享 · ${tr.shareId}` : `Share · ${tr.shareId}`) : (zh ? '分享行程' : 'Share trip');
       }
     }
-    requestAnimationFrame(syncHeaderHeightVar);
+    dockPullTab();
+    addOverviewDayDots();
   }
+
+  document.addEventListener('click', e => {
+    if (e.target.closest?.('.hdr-pull-tab')) setTimeout(dockPullTab, 20);
+  });
 
   let lastTripId = null;
   if (typeof window.route === 'function') {
@@ -88,6 +120,15 @@
       }
       const res = origRoute.apply(this, arguments);
       setTimeout(decorateTripHeaderAndCards, 0);
+      return res;
+    };
+  }
+
+  if (typeof window.renderWeekBar === 'function') {
+    const origRenderWeekBar = window.renderWeekBar;
+    window.renderWeekBar = function () {
+      const res = origRenderWeekBar.apply(this, arguments);
+      addOverviewDayDots();
       return res;
     };
   }
@@ -215,6 +256,5 @@
     };
   }
 
-  window.addEventListener('resize', syncHeaderHeightVar);
   window.addEventListener('DOMContentLoaded', () => setTimeout(decorateTripHeaderAndCards, 80));
 })();
