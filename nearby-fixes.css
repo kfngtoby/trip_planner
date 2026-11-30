@@ -12,8 +12,8 @@ body.hdr-collapsed .hdr-pull-tab{position:fixed!important;top:var(--safe-t,env(s
 .trip-bar-sub{flex:0 0 100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:2px}
 .trip-bar-sub .lang-toggle,.trip-bar-sub .lang-pill,.trip-bar-sub [data-lang-toggle],.trip-bar-sub .language{transform:scale(.88);transform-origin:right center;margin:0!important}
 /* Match .view-days scroll height to the 2-row header so bottom never overhangs the tab bar */
-.view-days{height:calc(100dvh - 98px - var(--safe-t,0px) - 66px - var(--safe-b,0px))!important}
-body.hdr-collapsed .view-days{height:calc(100dvh - var(--safe-t,0px) - 66px - var(--safe-b,0px))!important}
+.view-days,#panel-days{height:calc(100dvh - 98px - var(--safe-t,0px) - 66px - var(--safe-b,0px))!important}
+body.hdr-collapsed .view-days,body.hdr-collapsed #panel-days{height:calc(100dvh - var(--safe-t,0px) - 66px - var(--safe-b,0px))!important}
 /* Date inputs: align flush-left on iOS Safari (prevents centered date pill in New trip) */
 input[type="date"]{text-align:left!important;-webkit-appearance:none;appearance:none;display:block!important}
 input[type="date"]::-webkit-date-and-time-value{text-align:left!important;margin:0!important}
@@ -32,11 +32,19 @@ input[type="date"]::-webkit-date-and-time-value{text-align:left!important;margin
 .pair{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;gap:10px!important}
 .pair>*,.pair label,.pair input,.pair select{min-width:0!important;max-width:100%!important;width:100%!important;box-sizing:border-box!important}
 @media (max-width:480px){.pair{grid-template-columns:1fr!important}}
-/* Days & Overview day slider: anchor offsetLeft inside #slider-track (fixes PC jump-to-end bug); hide redundant range bar on Days tab */
+/* Overview day slider: anchor offsetLeft inside #slider-track (fixes PC jump-to-end bug) */
 #slider-track{position:relative!important}
-.view-days .days-range,.view-days input[type="range"]{display:none!important}
-.view-days .days-bar .slider-label,.view-days .days-slider-label,.view-days .days-bar small,.view-days .days-head-desc{color:#0e7490!important;font-weight:600!important}
-.exp-col-below{display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:4px 12px 6px}
+#week-bar input[type="range"]{display:block!important;width:100%!important;box-sizing:border-box!important;margin:2px 0!important;padding:0!important}
+.days-ticks{display:flex!important;width:100%!important;box-sizing:border-box!important;justify-content:space-between!important;gap:2px!important;overflow:hidden!important}
+.days-tick{flex:1 1 0!important;min-width:0!important;padding:3px 1px!important;font-size:11px!important;text-align:center!important;white-space:nowrap!important;overflow:hidden!important}
+#week-bar .ticks{width:100%!important;box-sizing:border-box!important}
+#week-bar .slider-inner{padding:0 2px;box-sizing:border-box}
+/* Days tab (#panel-days and .view-days): hide redundant range bar, sharpen top-right day description color, style moved Expand/Collapse & + Day after */
+#panel-days .days-range,#panel-days input[type="range"],.view-days .days-range,.view-days input[type="range"]{display:none!important}
+#panel-days .days-bar .slider-label,#panel-days .days-slider-label,#panel-days .days-bar small,#panel-days .days-head-desc,#panel-days .days-scroll-label,#panel-days .days-bar-label,.view-days .days-bar .slider-label,.view-days .days-slider-label,.view-days .days-bar small,.view-days .days-head-desc,.view-days .days-scroll-label,.view-days .days-bar-label{color:#0e7490!important;font-weight:600!important}
+.exp-col-below{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:4px 12px 6px}
+.exp-col-below button{min-height:30px!important;padding:0 11px!important;border-radius:999px!important;border:1px solid var(--line,#dfe3e6)!important;background:var(--card,#fff)!important;color:var(--ink,#18212b)!important;font-size:12px!important;font-weight:600!important}
+.insert-day-btn{border:1px solid #a5f3fc!important;background:#ecfeff!important;color:#0e7490!important;font-weight:600!important;border-radius:var(--r-sm,8px)!important}
 .inline-time-input{width:64px!important;min-height:28px!important;padding:2px 6px!important;font-size:12.5px!important;font-weight:600!important;border:1.5px solid #0891b2!important;border-radius:6px!important;background:#fff!important;color:var(--ink,#18212b)!important;box-sizing:border-box!important}
 .stop-time,.stop-time-box{cursor:pointer}
 /* Overview Group by switcher */
@@ -45,11 +53,6 @@ input[type="date"]::-webkit-date-and-time-value{text-align:left!important;margin
 .groupby-bar .gb-pill{min-height:30px!important;padding:0 11px!important;border-radius:999px!important;border:1px solid var(--line,#dfe3e6)!important;background:var(--card,#fff)!important;color:var(--ink,#18212b)!important;font-size:12px!important;font-weight:600!important}
 .groupby-bar .gb-pill[aria-pressed="true"]{background:#0891b2!important;border-color:#0891b2!important;color:#fff!important}
 .gb-dot{display:inline-block;width:10px;height:10px;border-radius:999px;flex:0 0 10px}
-.days-range,#week-bar input[type="range"]{display:block!important;width:100%!important;box-sizing:border-box!important;margin:2px 0!important;padding:0!important}
-.days-ticks{display:flex!important;width:100%!important;box-sizing:border-box!important;justify-content:space-between!important;gap:2px!important;overflow:hidden!important}
-.days-tick{flex:1 1 0!important;min-width:0!important;padding:3px 1px!important;font-size:11px!important;text-align:center!important;white-space:nowrap!important;overflow:hidden!important}
-#week-bar .ticks{width:100%!important;box-sizing:border-box!important}
-#week-bar .slider-inner{padding:0 2px;box-sizing:border-box}
 /* Overview map floating toolbar: right-align when it fits, scroll cleanly from left without clipping when narrow */
 .map-bar,.map-tools,.map-ctrls,.gl-map-bar,#map-bar,.map-top-bar{left:6px!important;right:6px!important;width:auto!important;max-width:calc(100vw - 12px)!important;top:26px!important;padding:0!important;gap:4px!important;box-sizing:border-box!important;display:flex!important;flex-wrap:nowrap!important;align-items:center!important;justify-content:flex-start!important;overflow-x:auto!important;-webkit-overflow-scrolling:touch;scrollbar-width:none}
 .map-ctrls>*:first-child{margin-left:auto!important}

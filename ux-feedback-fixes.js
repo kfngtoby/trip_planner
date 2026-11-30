@@ -1,12 +1,15 @@
 'use strict';
-/* Community UX feedback polish (98-community-ux-feedback):
+/* Community UX feedback polish + display audit fixes (99-display-audit-fixes):
    1. Invert Light/Normal map button label to show the target style you switch TO.
    2. Center Overview map cleanly when clicking any day on the slider (asymmetric padding + resize).
    3. Overview tab Group by switcher (Category / Day / Location — 類別 / 日子 / 地區).
-   4. Days tab: move Expand all & Collapse all below D1 D2... pills; insert "+ Day after" (append in middle);
-      inline click-to-edit on stop time slots. */
+   4. Days tab (#panel-days and .view-days): move Expand all & Collapse all below D1 D2... pills;
+      insert "+ Day after" (+ 後插一天) in every day; robust inline click-to-edit on stop time slots.
+   5. Re-entrancy-guarded MutationObserver on #app + hashchange so every control renders on first paint
+      and across cached persistent tab switches. */
 (function () {
   const isZh = () => typeof language !== 'undefined' && language === 'zh';
+  let applying = false;
 
   /* 1. Invert Light / Normal Map button label so it says what clicking switches TO */
   function syncInvertedMapStyleBtn() {
@@ -21,8 +24,10 @@
     const nextLabel = cur === 'light'
       ? (isZh() ? '一般地圖' : 'Normal Map')
       : (isZh() ? '淺色地圖' : 'Light Map');
-    btn.textContent = nextLabel;
-    btn.setAttribute('aria-label', isZh() ? `切換至${nextLabel}` : `Switch to ${nextLabel}`);
+    if (btn.textContent !== nextLabel) {
+      btn.textContent = nextLabel;
+      btn.setAttribute('aria-label', isZh() ? `切換至${nextLabel}` : `Switch to ${nextLabel}`);
+    }
   }
 
   document.addEventListener('click', e => {
@@ -72,7 +77,7 @@
     };
   }
 
-  /* 3. Overview tab Group by switcher (Category / Day / Location) */
+  /* 3. Overview tab Group by switcher (Category / Day / Location — 類別 / 日子 / 地區) */
   let overviewGroupBy = 'cat';
   try {
     const saved = localStorage.getItem('trips.groupby');
@@ -81,7 +86,7 @@
 
   function renderGroupByBar() {
     const list = document.getElementById('place-list');
-    if (!list) return;
+    if (!list || !list.parentNode) return;
     let bar = document.getElementById('overview-groupby');
     if (!bar) {
       bar = document.createElement('div');
@@ -94,7 +99,9 @@
         if (!b) return;
         overviewGroupBy = b.dataset.groupby;
         try { localStorage.setItem('trips.groupby', overviewGroupBy); } catch {}
+        delete list.dataset.gbRendered;
         if (typeof refreshPlaces === 'function') refreshPlaces(false);
+        else runAllEnhancements();
       });
     }
     const zh = isZh();
@@ -103,18 +110,27 @@
       ['day', zh ? '日子' : 'Day'],
       ['loc', zh ? '地區' : 'Location']
     ];
-    bar.innerHTML = `<span class="gb-lbl">${zh ? '分組' : 'Group by'}</span>` +
+    const html = `<span class="gb-lbl">${zh ? '分組' : 'Group by'}</span>` +
       opts.map(([k, lbl]) => `<button type="button" class="gb-pill" data-groupby="${k}" aria-pressed="${overviewGroupBy === k}">${lbl}</button>`).join('');
+    if (bar.innerHTML !== html) bar.innerHTML = html;
   }
 
   function renderGroupedPlaceList() {
     renderGroupByBar();
-    if (overviewGroupBy === 'cat') return;
     const list = document.getElementById('place-list');
+    if (!list) return;
+    if (overviewGroupBy === 'cat') {
+      list.dataset.gbRendered = 'cat';
+      return;
+    }
     const tr = typeof trip === 'function' ? trip() : null;
-    if (!list || !tr || typeof filteredSpots !== 'function') return;
+    if (!tr || typeof filteredSpots !== 'function') return;
     const spots = filteredSpots(tr);
     if (!spots.length) return;
+    const sig = `${overviewGroupBy}:${isZh() ? 'zh' : 'en'}:${spots.map(s => s.id).join(',')}`;
+    if (list.dataset.gbRendered === sig) return;
+    list.dataset.gbRendered = sig;
+
     const detail = typeof activeCats !== 'undefined' && activeCats.size > 0;
     const zh = isZh();
     const groups = [];
@@ -152,14 +168,15 @@
   if (typeof window.refreshPlaces === 'function') {
     const origRefresh = window.refreshPlaces;
     window.refreshPlaces = function () {
+      const list = document.getElementById('place-list');
+      if (list) delete list.dataset.gbRendered;
       const res = origRefresh.apply(this, arguments);
-      renderGroupedPlaceList();
-      syncInvertedMapStyleBtn();
+      runAllEnhancements();
       return res;
     };
   }
 
-  /* 4. Days tab: move Expand/Collapse below D1 D2..., insert "+ Day after" in each day, inline edit time */
+  /* 4. Days tab: move Expand/Collapse below D1 D2..., insert "+ Day after" in each day, robust inline edit time */
   function insertDayAfter(dayId) {
     const tr = typeof trip === 'function' ? trip() : null;
     if (!tr) return;
@@ -168,7 +185,6 @@
     const snap = typeof snapshot === 'function' ? snapshot(tr) : null;
     const baseDate = tr.days[idx].date;
     const newD = { id: uid('d'), date: addDays(baseDate, 1), title: '', place: '', items: [] };
-    // Shift subsequent days forward by +1 day so dates stay consecutive
     for (let i = idx + 1; i < tr.days.length; i++) {
       tr.days[i].date = addDays(tr.days[i].date, 1);
     }
@@ -183,34 +199,41 @@
   }
 
   function enhanceDaysTab() {
-    const view = document.getElementById('view');
-    if (!view || !view.classList.contains('view-days')) return;
+    const daysRoots = document.querySelectorAll('#panel-days, #view.view-days, .view-days');
+    if (!daysRoots.length) return;
 
-    // Move Expand all & Collapse all right below the D1 D2... bar
-    const expBtn = document.getElementById('expand-all');
-    const colBtn = document.getElementById('collapse-all');
-    const dayBar = view.querySelector('.days-bar, .days-ticks, .day-slider');
-    if (expBtn && colBtn && dayBar && !view.querySelector('.exp-col-below')) {
-      const row = document.createElement('div');
-      row.className = 'exp-col-below';
-      row.appendChild(expBtn);
-      row.appendChild(colBtn);
-      const anchor = dayBar.closest('.days-bar, .day-slider') || dayBar;
-      anchor.insertAdjacentElement('afterend', row);
-    }
-
-    // Add "+ Day after" button to each day's action bar
     const zh = isZh();
-    view.querySelectorAll('section.day[id^="day-"]').forEach(sec => {
-      const dayId = sec.id.slice(4);
-      const act = sec.querySelector('.day-actions, .compact-day-actions');
-      if (!act || act.querySelector('[data-insert-day-after]')) return;
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'insert-day-btn';
-      btn.dataset.insertDayAfter = dayId;
-      btn.textContent = zh ? '+ 後插一天' : '+ Day after';
-      act.appendChild(btn);
+    const label = zh ? '+ 後插一天' : '+ Day after';
+
+    daysRoots.forEach(daysRoot => {
+      // Move Expand all & Collapse all right below the D1 D2... bar
+      const expBtn = daysRoot.querySelector('#expand-all');
+      const colBtn = daysRoot.querySelector('#collapse-all');
+      const dayBar = daysRoot.querySelector('.days-bar, .days-ticks, .day-slider, .days-scroll');
+      if (expBtn && colBtn && dayBar && !daysRoot.querySelector('.exp-col-below')) {
+        const row = document.createElement('div');
+        row.className = 'exp-col-below';
+        row.appendChild(expBtn);
+        row.appendChild(colBtn);
+        const anchor = dayBar.closest('.days-bar, .day-slider, .days-scroll') || dayBar;
+        anchor.insertAdjacentElement('afterend', row);
+      }
+
+      // Add "+ Day after" (+ 後插一天) button to each day's action bar
+      daysRoot.querySelectorAll('section.day[id^="day-"]').forEach(sec => {
+        const dayId = sec.id.slice(4);
+        const act = sec.querySelector('.day-actions, .compact-day-actions');
+        if (!act) return;
+        let btn = act.querySelector('[data-insert-day-after]');
+        if (!btn) {
+          btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'insert-day-btn';
+          btn.dataset.insertDayAfter = dayId;
+          act.appendChild(btn);
+        }
+        if (btn.textContent !== label) btn.textContent = label;
+      });
     });
   }
 
@@ -218,9 +241,59 @@
     const origRenderDays = window.renderDaysTab;
     window.renderDaysTab = function () {
       const res = origRenderDays.apply(this, arguments);
-      setTimeout(enhanceDaysTab, 0);
+      runAllEnhancements();
       return res;
     };
+  }
+
+  function resolveStopFromTimeEl(tr, timeEl) {
+    const li = timeEl.closest('.compact-stop, .stop, [data-edit-item], [data-stop]');
+    if (!li) return null;
+    if (li.dataset.dayId && li.dataset.itemId) return [li.dataset.dayId, li.dataset.itemId];
+    const holder = li.matches('[data-stop],[data-edit-item],[data-del-item]')
+      ? li
+      : li.querySelector('[data-stop],[data-edit-item],[data-del-item]');
+    const raw = holder?.dataset.stop || holder?.dataset.editItem || holder?.dataset.delItem || '';
+    if (raw.includes('|')) return raw.split('|');
+    const dayId = li.dataset.dayId || li.closest('[id^="day-"]')?.id?.replace(/^day-/, '') || '';
+    if (dayId) {
+      const d = tr?.days?.find(x => x.id === dayId);
+      const list = li.parentElement ? [...li.parentElement.querySelectorAll(':scope > .compact-stop, :scope > .stop')] : [];
+      const idx = list.indexOf(li);
+      if (d && idx >= 0 && d.items?.[idx]) return [dayId, d.items[idx].id];
+    }
+    return null;
+  }
+
+  function runAllEnhancements() {
+    if (applying) return;
+    applying = true;
+    try {
+      syncInvertedMapStyleBtn();
+      renderGroupedPlaceList();
+      enhanceDaysTab();
+    } finally {
+      applying = false;
+    }
+  }
+
+  /* 5. Re-entrancy-guarded MutationObserver on #app so every view gets enhanced on first paint */
+  let rafId = 0;
+  function scheduleEnhance() {
+    if (applying || rafId) return;
+    rafId = requestAnimationFrame(() => {
+      rafId = 0;
+      runAllEnhancements();
+    });
+  }
+
+  function startObserver() {
+    const app = document.getElementById('app');
+    if (app && !app.dataset.uxObserved) {
+      app.dataset.uxObserved = '1';
+      new MutationObserver(() => scheduleEnhance()).observe(app, { childList: true, subtree: true });
+    }
+    runAllEnhancements();
   }
 
   // Click handler for "+ Day after" and inline click-to-edit on stop time slots
@@ -235,13 +308,11 @@
 
     const timeEl = e.target.closest?.('.stop-time, .stop-time-box');
     if (!timeEl || timeEl.querySelector('input')) return;
-    const stopWrap = timeEl.closest('[data-edit-item], [data-stop], .compact-stop');
-    const pair = stopWrap?.dataset?.editItem || stopWrap?.dataset?.stop || '';
-    const dayId = pair ? pair.split('|')[0] : stopWrap?.dataset?.dayId;
-    const itemId = pair ? pair.split('|')[1] : stopWrap?.dataset?.itemId;
-    if (!dayId || !itemId) return;
     const tr = typeof trip === 'function' ? trip() : null;
-    const d = tr?.days?.find(x => x.id === dayId);
+    const pair = tr ? resolveStopFromTimeEl(tr, timeEl) : null;
+    if (!pair) return;
+    const [dayId, itemId] = pair;
+    const d = tr.days?.find(x => x.id === dayId);
     const it = d?.items?.find(x => x.id === itemId);
     if (!it) return;
 
@@ -280,17 +351,11 @@
     input.addEventListener('blur', () => finish(true));
   }, true);
 
-  window.addEventListener('langchange', () => {
-    setTimeout(() => {
-      syncInvertedMapStyleBtn();
-      renderGroupedPlaceList();
-      enhanceDaysTab();
-    }, 30);
-  });
-  window.addEventListener('DOMContentLoaded', () => {
-    setTimeout(() => {
-      syncInvertedMapStyleBtn();
-      enhanceDaysTab();
-    }, 120);
-  });
+  window.addEventListener('hashchange', () => setTimeout(runAllEnhancements, 40));
+  window.addEventListener('langchange', () => setTimeout(runAllEnhancements, 20));
+  if (document.readyState === 'loading') {
+    window.addEventListener('DOMContentLoaded', startObserver);
+  } else {
+    startObserver();
+  }
 })();
