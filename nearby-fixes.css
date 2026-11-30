@@ -5,6 +5,7 @@ body.hdr-collapsed .hdr-pull-tab{position:fixed!important;top:var(--safe-t,env(s
 .hdr-pull-tab::after{content:'';position:absolute;left:-14px;right:-14px;top:0;bottom:-14px}
 /* Compact 2-row trip header: full-width title on Row 1 (no pencil icon), aqua Share + compact lang pill on Row 2 */
 .bar.trip-bar{display:flex!important;flex-wrap:wrap!important;align-items:center!important;gap:6px 8px!important;padding:8px 10px!important;overflow:visible!important}
+.bar.trip-bar .back{display:inline-flex!important;align-items:center!important;justify-content:center!important;line-height:1!important;padding:0!important;align-self:center!important}
 .bar.trip-bar>.title-wrap{flex:1 1 0!important;min-width:0!important;overflow:hidden}
 .bar.trip-bar>.title-wrap h1,.bar.trip-bar>.title-wrap .trip-title,.bar.trip-bar>.title-wrap button{white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;font-size:16px!important;line-height:1.25!important;max-width:100%!important;display:block!important}
 .bar.trip-bar .trip-title::after,.bar.trip-bar .edit-pen,.bar.trip-bar .title-pen,.bar.trip-bar .title-wrap svg{display:none!important;content:none!important}
@@ -31,8 +32,19 @@ input[type="date"]::-webkit-date-and-time-value{text-align:left!important;margin
 .pair{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;gap:10px!important}
 .pair>*,.pair label,.pair input,.pair select{min-width:0!important;max-width:100%!important;width:100%!important;box-sizing:border-box!important}
 @media (max-width:480px){.pair{grid-template-columns:1fr!important}}
-/* Days & Overview day slider: match day tick row width 1:1 with the range drag bar, and anchor offsetLeft inside #slider-track (fixes PC jump-to-end bug) */
+/* Days & Overview day slider: anchor offsetLeft inside #slider-track (fixes PC jump-to-end bug); hide redundant range bar on Days tab */
 #slider-track{position:relative!important}
+.view-days .days-range,.view-days input[type="range"]{display:none!important}
+.view-days .days-bar .slider-label,.view-days .days-slider-label,.view-days .days-bar small,.view-days .days-head-desc{color:#0e7490!important;font-weight:600!important}
+.exp-col-below{display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:4px 12px 6px}
+.inline-time-input{width:64px!important;min-height:28px!important;padding:2px 6px!important;font-size:12.5px!important;font-weight:600!important;border:1.5px solid #0891b2!important;border-radius:6px!important;background:#fff!important;color:var(--ink,#18212b)!important;box-sizing:border-box!important}
+.stop-time,.stop-time-box{cursor:pointer}
+/* Overview Group by switcher */
+.groupby-bar{display:flex;align-items:center;gap:6px;padding:6px 12px 2px;flex-wrap:wrap}
+.groupby-bar .gb-lbl{font-size:12px;font-weight:600;color:var(--muted,#5d6874);margin-right:2px}
+.groupby-bar .gb-pill{min-height:30px!important;padding:0 11px!important;border-radius:999px!important;border:1px solid var(--line,#dfe3e6)!important;background:var(--card,#fff)!important;color:var(--ink,#18212b)!important;font-size:12px!important;font-weight:600!important}
+.groupby-bar .gb-pill[aria-pressed="true"]{background:#0891b2!important;border-color:#0891b2!important;color:#fff!important}
+.gb-dot{display:inline-block;width:10px;height:10px;border-radius:999px;flex:0 0 10px}
 .days-range,#week-bar input[type="range"]{display:block!important;width:100%!important;box-sizing:border-box!important;margin:2px 0!important;padding:0!important}
 .days-ticks{display:flex!important;width:100%!important;box-sizing:border-box!important;justify-content:space-between!important;gap:2px!important;overflow:hidden!important}
 .days-tick{flex:1 1 0!important;min-width:0!important;padding:3px 1px!important;font-size:11px!important;text-align:center!important;white-space:nowrap!important;overflow:hidden!important}
