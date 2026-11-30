@@ -1,6 +1,6 @@
 'use strict';
 /* Unified Slowpoke launch splash with REAL map style, sprites, overview z=7..10 + spot z=11..14 vector-tile preloading
-   into tiles-gl-v1 + Poketan-inspired Add to Home Screen onboarding. */
+   into tiles-gl-v1 + Poketan-inspired Add to Home Screen onboarding (live EN/中文 sync on langchange). */
 (function () {
   const isStandalone = () =>
     window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
@@ -59,7 +59,6 @@
     ]);
     onProgress(30);
 
-    /* Preload MapLibre style sprite JSON + Retina @2x PNG so first paint needs zero sprite round-trips */
     const spriteUrls = [];
     if (styleRes) {
       try {
@@ -86,7 +85,6 @@
 
     const keys = new Set();
     if (spots.length && tmpl) {
-      /* 1. Low-zoom overview tiles (z=7..10) around trip bounding-box center so fitMap() paints immediately */
       let minLon = Infinity, maxLon = -Infinity, minLat = Infinity, maxLat = -Infinity;
       for (const s of spots) {
         if (s.lon < minLon) minLon = s.lon;
@@ -108,7 +106,6 @@
           }
         }
       }
-      /* 2. Spot-level tiles (z=11..14) */
       for (const s of spots) {
         for (const z of [11, 12, 13, 14]) {
           const [x, y] = lonLatToTile(s.lon, s.lat, z);
@@ -143,7 +140,6 @@
     };
     await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
 
-    /* If we launched directly onto the Overview map tab, also give MapLibre a beat to paint */
     if (typeof glMap !== 'undefined' && glMap && typeof glMap.loaded === 'function' && !glMap.loaded()) {
       await new Promise(resolve => {
         const timer = setTimeout(resolve, 900);
@@ -158,7 +154,7 @@
     onProgress(96);
   }
 
-  /* 1. Unified launch splash -> app cross-fade with real map tile + sprite preloading */
+  /* 1. Unified launch splash */
   if (!sessionStorage.getItem('trips_splash_done')) {
     sessionStorage.setItem('trips_splash_done', '1');
     const startedAt = Date.now();
@@ -207,12 +203,12 @@
     setTimeout(finishSplash, MAX_MS);
   }
 
-  /* 2. Add to Home Screen banner (only on My trips, only when not already installed) */
+  /* 2. Add to Home Screen banner (re-translates live on langchange) */
   let deferredPrompt = null;
   window.addEventListener('beforeinstallprompt', e => {
     e.preventDefault();
     deferredPrompt = e;
-    renderA2hsBanner();
+    renderA2hsBanner(true);
   });
   window.addEventListener('appinstalled', () => {
     deferredPrompt = null;
@@ -235,7 +231,7 @@
     });
   }
 
-  function renderA2hsBanner() {
+  function renderA2hsBanner(force = false) {
     const existing = document.getElementById('a2hs-banner');
     const onHome = !location.hash || location.hash === '#' || location.hash === '#/';
     if (!onHome || isStandalone() || localStorage.getItem('a2hs_dismissed') === '1') {
@@ -246,7 +242,8 @@
       existing?.remove();
       return;
     }
-    if (existing) return;
+    if (existing && !force) return;
+    existing?.remove();
     const app = document.getElementById('app');
     if (!app) return;
     const isZh = zh();
@@ -281,6 +278,7 @@
     else app.appendChild(banner);
   }
 
-  window.addEventListener('hashchange', () => setTimeout(renderA2hsBanner, 60));
-  window.addEventListener('DOMContentLoaded', () => setTimeout(renderA2hsBanner, 160));
+  window.addEventListener('hashchange', () => setTimeout(() => renderA2hsBanner(false), 60));
+  window.addEventListener('langchange', () => setTimeout(() => renderA2hsBanner(true), 20));
+  window.addEventListener('DOMContentLoaded', () => setTimeout(() => renderA2hsBanner(false), 160));
 })();

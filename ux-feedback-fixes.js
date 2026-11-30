@@ -1,10 +1,11 @@
 'use strict';
-/* Community UX feedback polish + floating full-width time editor popover (100-nearby-and-time-popover):
+/* Community UX feedback polish + floating full-width time editor popover (101-ui-edge-case-fixes):
    1. Invert Light/Normal map button label to show the target style you switch TO.
    2. Center Overview map cleanly when clicking any day on the slider (asymmetric padding + resize).
    3. Overview tab Group by switcher (Category / Day / Location — 類別 / 日子 / 地區).
    4. Days tab (#panel-days and .view-days): move Expand all & Collapse all below D1 D2... pills;
-      insert "+ Day after" (+ 後插一天) in every day; full-width floating time-editor popover on stop time click.
+      insert "+ Day after" (+ 後插一天) in every day; full-width floating time-editor popover
+      that clamps to visualViewport (keyboard-safe) and closes on scroll.
    5. Re-entrancy-guarded MutationObserver on #app + hashchange so every control renders on first paint
       and across cached persistent tab switches. */
 (function () {
@@ -263,19 +264,38 @@
     return null;
   }
 
-  /* Floating full-width time editor popover so the entire time string (e.g. 10:00–12:30) is always clearly visible */
+  /* Floating full-width time editor popover (visualViewport-aware so mobile keyboards never cover it, closes on scroll) */
   let activeTimePop = null;
+  let activeTimeAnchor = null;
+
   function closeTimePopover() {
     if (activeTimePop) {
       activeTimePop.remove();
       activeTimePop = null;
+      activeTimeAnchor = null;
     }
+  }
+
+  function positionTimePopover() {
+    if (!activeTimePop || !activeTimeAnchor) return;
+    const rect = activeTimeAnchor.getBoundingClientRect();
+    const vv = window.visualViewport;
+    const vw = vv ? vv.width : window.innerWidth;
+    const vh = vv ? vv.height : window.innerHeight;
+    const popH = activeTimePop.offsetHeight || 96;
+    const pw = Math.min(286, vw - 20);
+    const left = Math.max(10, Math.min(vw - pw - 10, rect.left));
+    const preferAbove = rect.bottom + popH + 12 > vh;
+    const top = preferAbove
+      ? Math.max(10, Math.min(vh - popH - 10, rect.top - popH - 8))
+      : Math.max(10, Math.min(vh - popH - 10, rect.bottom + 6));
+    activeTimePop.style.left = left + 'px';
+    activeTimePop.style.top = top + 'px';
   }
 
   function openTimePopover(timeEl, it) {
     closeTimePopover();
     const zh = isZh();
-    const rect = timeEl.getBoundingClientRect();
     const pop = document.createElement('div');
     pop.className = 'time-edit-pop';
     pop.setAttribute('role', 'dialog');
@@ -287,12 +307,8 @@
       </div>`;
     document.body.appendChild(pop);
     activeTimePop = pop;
-
-    const pw = Math.min(290, window.innerWidth - 20);
-    const left = Math.max(10, Math.min(window.innerWidth - pw - 10, rect.left));
-    const top = (rect.bottom + 88 < window.innerHeight) ? rect.bottom + 6 : Math.max(10, rect.top - 92);
-    pop.style.left = left + 'px';
-    pop.style.top = top + 'px';
+    activeTimeAnchor = timeEl;
+    positionTimePopover();
 
     const input = pop.querySelector('.tep-input');
     const save = () => {
@@ -318,6 +334,14 @@
     if (activeTimePop && !activeTimePop.contains(e.target) && !e.target.closest?.('.stop-time, .stop-time-box')) {
       closeTimePopover();
     }
+  });
+  document.addEventListener('scroll', e => {
+    if (activeTimePop && e.target !== activeTimePop && !activeTimePop.contains(e.target)) {
+      closeTimePopover();
+    }
+  }, true);
+  window.visualViewport?.addEventListener('resize', () => {
+    if (activeTimePop) positionTimePopover();
   });
 
   function runAllEnhancements() {
