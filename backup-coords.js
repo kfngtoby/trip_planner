@@ -25,9 +25,9 @@
     ['bookoff_kawasaki', 35.5336338, 139.717824],
     ['kitajima', 34.346702, 134.046869],
     ['tosa_okyaku', 34.3428625, 134.0523665],
-    ['tokyo_airbnb', 35.7326864, 139.8186012]
+    ['tokyo_airbnb', 35.7326864, 139.8186012],
+    ['workman_osaka', 34.6619533, 135.5027583]
   ];
-  // [id, name, jp, lat, lon, note]
   const AKIBA = [
     ['cardrush_akiba_1', 'Card Rush Akihabara 1 / 1.5', 'カードラッシュ 秋葉原 1号店・1.5号店', 35.6979495, 139.7721594, 'Hoshino Bldg 2F/3F, Sotokanda 1-15-8'],
     ['cardrush_akiba_2', 'Card Rush Akihabara 2', 'カードラッシュ 秋葉原 2号店', 35.6984735, 139.7697901, 'Omori Bldg 1F/2F, Sotokanda 1-3-13'],
@@ -79,7 +79,6 @@
     ['ships_namba', 'SHIPS Namba Parks', 'SHIPS なんばパークス店', 34.6624621, 135.501915, 'Namba Parks 2F. Japanese elegance, shirts & clean casual. Google hours 11:00–21:00'],
     ['js_namba', 'JOURNAL STANDARD Namba', 'JOURNAL STANDARD 難波店', 34.6641007, 135.5011456, 'Namba CITY B1F. Mature casual & workwear. Google hours 11:00–21:00'],
     ['freaks_namba', "FREAK'S STORE Namba Parks", "FREAK'S STORE なんばパークス店", 34.6618583, 135.5020049, 'Namba Parks 4F. American vintage & military workwear. Google hours 11:00–21:00'],
-    ['workman_namba', 'Workman Colors Namba CITY', 'Workman Colors なんばCITY店', 34.6619533, 135.5027583, 'Namba CITY South Bldg 2F. Budget functional wear & Workman Girl line. Google hours 11:00–21:00'],
     ['rageblue_hepfive', 'RAGEBLUE HEP FIVE Umeda', 'RAGEBLUE ヘップファイブ', 34.7040556, 135.500674, 'HEP FIVE 5F, Umeda. Easy-to-style affordable casual wear. Google hours 11:00–21:00'],
     ['nikoand_hepfive', 'niko and... Umeda HEP FIVE', 'ニコアンド 梅田ヘップファイブ', 34.7043338, 135.5006188, 'HEP FIVE 1F, Umeda (Namba Parks branch permanently closed). Apparel, lifestyle goods & coffee. Google hours 11:00–21:00'],
     ['beams_umeda', 'BEAMS STREET UMEDA', 'ビームス ストリート 梅田', 34.7040913, 135.5004194, 'HEP FIVE 1F, Umeda (BEAMS UMEDA also nearby in LUCUA 3F). Duty-free available. Google hours 11:00–21:00'],
@@ -102,6 +101,10 @@
       const s = tr.spots.find(x => x.id === id);
       if (s && !Number.isFinite(s.lat)) { s.lat = lat; s.lon = lon; changed = true; }
     });
+    if (tr.spots.some(x => x.id === 'workman_osaka')) {
+      const idx = tr.spots.findIndex(x => x.id === 'workman_namba' && (!x.days || !x.days.length));
+      if (idx >= 0) { tr.spots.splice(idx, 1); changed = true; }
+    }
     BATCHES.forEach(b => {
       if (tr[b.flag]) return;
       b.list.forEach(([id, name, jp, lat, lon, note]) => {

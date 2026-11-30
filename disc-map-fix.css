@@ -1,0 +1,15 @@
+/* Fix Find Nearby Leaflet numbered dot markers regardless of Leaflet CSS load order */
+.disc-map .leaflet-tooltip.disc-pin {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  color: #fff !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  line-height: 1 !important;
+  pointer-events: none !important;
+}
+.disc-map .leaflet-tooltip.disc-pin::before {
+  display: none !important;
+}
