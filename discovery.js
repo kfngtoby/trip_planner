@@ -111,16 +111,17 @@ async function discJaReverse(lat,lon,signal){
  return '';
 }
 function discover(tr, dayId, mode){
- const d=tr.days.find(x=>x.id===dayId);if(!d)return;
+ const d=(tr.days||[]).find(x=>x.id===dayId)||(tr.days||[])[0]||{id:'',date:(typeof todayIso==='function'?todayIso():''),place:tr.name||'',items:[]};
  const z=discoveryLabel, food=mode==='food', title=food?z('Find food','找美食'):z('Find Nearby','搜尋附近');
- const anchorSpots=daySpots(tr,d).filter(hasCoords), first=anchorSpots[0];
+ const anchorSpots=d.id&&typeof daySpots==='function'?daySpots(tr,d).filter(hasCoords):[];
+ const first=anchorSpots[0]||null;
  let area=first?.city||((d.place||'').match(/(?:→|➜)\s*(.+)$/)?.[1])||d.place||'', point=first||null, anchor=first?.name||area, type='any', ref='', radius=2, sort='match', rating='prefer', budget='', pool=[], batch=[], seen=[], seq=0, status='', controller=null, dmap=null, game='', tb={buf:[],page:0,end:false,ja:''};
-  if(food)status=z('Enter a location and press Search.','請輸入地點並按「搜尋」。');
+ if(food)status=z('Enter a location and press Search.','請輸入地點並按「搜尋」。');
  const sheet=$('#sheet'), body=$('#sheet-body');
  /* Keep each saved spot's own category (a Pokémon backup stays Pokémon). Spots already scheduled on any day are left out so results are new ideas. */
  const catType=p=>p.cat==='pokemon'?'tcg':p.cat==='fashion'?'clothes':p.cat==='food'?'food':p.cat==='shopping'?'budget':(p.type&&p.type!=='any'?p.type:'');
- const planned=()=>new Set(tr.days.flatMap(x=>x.items.map(it=>it.spotId).filter(Boolean)));
- const local=()=>{const used=planned();return [...discImports().filter(p=>p.mode===mode&&!p.bookmark),...tr.spots.filter(p=>!used.has(p.id)&&(food?p.cat==='food':['fashion','pokemon','shopping','food'].includes(p.cat))).map(p=>({...p,source:z('Trip','行程'),type:catType(p)})),...(!food?allCatalog().filter(p=>!used.has(p.id)).map(p=>({...p,source:p.source||z('Fashion catalog','服飾目錄'),type:p.cat?catType(p):(p.type||'clothes')})):[])];};
+ const planned=()=>new Set((tr.days||[]).flatMap(x=>(x.items||[]).map(it=>it.spotId).filter(Boolean)));
+ const local=()=>{const used=planned();return [...discImports().filter(p=>p.mode===mode&&!p.bookmark),...(tr.spots||[]).filter(p=>!used.has(p.id)&&(food?p.cat==='food':['fashion','pokemon','shopping','food'].includes(p.cat))).map(p=>({...p,source:z('Trip','行程'),type:catType(p)})),...(!food?allCatalog().filter(p=>!used.has(p.id)).map(p=>({...p,source:p.source||z('Fashion catalog','服飾目錄'),type:p.cat?catType(p):(p.type||'clothes')})):[])];};
  function ranked(){
   const source=[...pool],fix=discFixAll(),unique=[];
   for(const q0 of source){const f=fix[discId(q0)]||{};if(f.hide)continue;const p={...q0,...(f.score?{score:f.score}:{}),...(f.budget?{budget:f.budget}:{})};if(!discMatch(p,type||'any',ref))continue;const km=point&&hasCoords(p)?kmBetween(point,p):null;
@@ -137,10 +138,9 @@ function discover(tr, dayId, mode){
  const web=(q)=>'https://www.google.com/search?q='+encodeURIComponent(q);
  function render(){
   const query=`${area||anchor} ${discJP[type]||''}`.trim(),saved=discImports().filter(p=>p.mode===mode&&p.bookmark);
-  body.innerHTML=`<div class="discover"><label>${z('Search area or query','地區或搜尋詞')}<input id="disc-area" value="${esc(area)}" placeholder="Himeji / 姫路駅"></label>
+  body.innerHTML=`<div class="discover"><label>${z('Search area or query','地區或搜尋詞')}<input id="disc-area" value="${esc(area)}" placeholder="Osaka / 新宿 / 姫路駅"></label>
    <div class="disc-row">${discBtn('gps',z('Near me','我的位置'))}${discBtn('find',z('Search','搜尋'))}</div>
-   ${anchorSpots.length>1?`<label>${z('Near a stop','靠近行程地點')}<select id="disc-stop">${anchorSpots.some(s=>s.id===point?.id)?'':'<option value="">—</option>'}${discOptions(anchorSpots.map(s=>[s.id,s.name]),point?.id)}</select></label>`:''}
-   <small>${esc(anchor)} · ${radius} km</small>
+   <small>${esc(anchor||area||z('Enter any area','輸入地區'))} · ${radius} km</small>
    <div class="disc-chips">${discoveryTypes[mode].map(([id,en,zh])=>`<button type="button" data-disc="type:${id}" aria-pressed="${id===type}">${esc(z(en,zh))}</button>`).join('')}</div>
    ${type==='tcg'?`<div class="disc-chips">${discGames.map(([id,en,zh])=>`<button type="button" data-disc="game:${esc(id)}" aria-pressed="${id===game}">${esc(z(en,zh))}</button>`).join('')}</div>`:''}
    <p role="status">${esc(status)}</p><div id="disc-map" class="disc-map" hidden></div>
@@ -177,7 +177,7 @@ function discover(tr, dayId, mode){
     catch(err){if(!hit||!valid())throw err;rows=hit.rows;stale=true;}
    }
    rows=rows.map(r=>({...r,city:area}));
-   pool=[...local(),...rows];next(true);if(batch.length<3&&radius<6){radius+=2;return search();}status=batch.length?(stale?z('Offline or busy: showing results saved earlier + saved places','離線或伺服器忙碌：顯示較早儲存的結果＋已儲存地點'):z('OpenStreetMap + saved places','OpenStreetMap ＋ 已儲存地點')):z('No matches. Try a wider area or import a place.','沒有結果，可擴大範圍或匯入地點。');render();
+   pool=[...local(),...rows];next(true);if(batch.length<3&&radius===2){radius=5;return search(false);}status=batch.length?(stale?z('Offline or busy: showing results saved earlier + saved places','離線或伺服器忙碌：顯示較早儲存的結果＋已儲存地點'):z('OpenStreetMap + saved places','OpenStreetMap ＋ 已儲存地點')):z('No matches. Try a wider area or import a place.','沒有結果，可擴大範圍或匯入地點。');render();
   }catch(e){if(!valid())return;status=!area&&!point?z('Enter an area or use Near me.','請輸入地區或使用我的位置。'):z('Live search unavailable. Showing local matches only.','即時搜尋暫不可用，只顯示本機結果。');render();}finally{clearTimeout(timer);}
  }
  /* Find food: build a Tabelog search for the user to open. Nothing is fetched from Tabelog.
@@ -204,7 +204,7 @@ function discover(tr, dayId, mode){
    body.querySelectorAll('[data-tbtype]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tbtype===ftype)));
    body.querySelectorAll('[data-tbmin]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tbmin===minR)));
   };
-  const lookup=()=>{const m=++n;discJaArea(area).then(r=>{if(m===n&&sheet.open&&sheetHandlers===handlers){ja=r;sync();}});}; // "Himeji" / 姬路 -> 姫路 (Nominatim), not Tabelog
+  const lookup=()=>{const m=++n;discJaArea(area).then(r=>{if(m===n&&sheet.open&&sheetHandlers===handlers){ja=r;sync();}});};
   body.oninput=e=>{
    if(e.target.id==='tb-area'){area=e.target.value.trim();ja=/[\u3040-\u30ff]/.test(area)?area:'';n++;}
    else if(e.target.id==='tb-key')key=e.target.value.trim();else return;
@@ -221,53 +221,28 @@ function discover(tr, dayId, mode){
   if(area&&!ja)lookup();
  }
  const handlers={title,body:'',submit:null,onOpen:()=>{if(food){tbBuilder();return;}render();if(!food)setTimeout(()=>search(),0);body.onchange=e=>{
-   const v=e.target.value;switch(e.target.id){case 'disc-stop':{const s=anchorSpots.find(p=>p.id===v);if(!s)return;point=s;anchor=s.name;area=s.city||d.place||'';radius=2;if(food){tbReset();status=z('Press Search.','請按「搜尋」。');render();}else search();return;}case 'disc-type':type=v;ref='';radius=2;if(!pool.length||status===z('Looking for nearby places…','搜尋附近地點…')){search();return;}break;case 'disc-ref':ref=v;break;case 'disc-sort':sort=v;break;case 'disc-rating':rating=v;break;case 'disc-budget':budget=v;break;default:return;}
+   const v=e.target.value;switch(e.target.id){case 'disc-type':type=v;ref='';radius=2;if(!pool.length||status===z('Looking for nearby places…','搜尋附近地點…')){search();return;}break;case 'disc-ref':ref=v;break;case 'disc-sort':sort=v;break;case 'disc-rating':rating=v;break;case 'disc-budget':budget=v;break;default:return;}
    next(true);status=batch.length?'':z('No matches for these filters.','沒有符合篩選條件的地點。');render();
   };body.onclick=e=>{const b=e.target.closest('[data-disc]');if(!b)return;const action=b.dataset.disc;
-   if(action==='find'){const q=body.querySelector('#disc-area').value.trim();const found=discoveryTypes[mode].slice(1).find(([id])=>new RegExp(discTerms[id],'i').test(q));const clean=found?q.replace(new RegExp(discTerms[found[0]],'ig'),'').trim():q.replace(/\b(food|shopping)\b/ig,'').trim();if(found)type=found[0];const changed=clean!==area;if(changed){area=clean;point=null;anchor=area;}radius=2;search(changed);}
+   if(action==='find'){const q=body.querySelector('#disc-area').value.trim();const found=discoveryTypes[mode].slice(1).find(([id])=>new RegExp(discTerms[id],'i').test(q));const clean=found?q.replace(new RegExp(discTerms[found[0]],'ig'),'').trim():q.replace(/\b(food|shopping)\b/ig,'').trim();if(found)type=found[0];const needResolve=clean!==anchor||!point;area=clean;if(needResolve){point=null;anchor=area;}radius=2;search(needResolve);}
    if(action.startsWith('type:')){type=action.slice(5);ref='';radius=2;if(food){tbReset();status=z('Press Search.','請按「搜尋」。');render();}else search();}
    if(action.startsWith('game:')){game=action.slice(5);next(true);render();}
    if(action==='widen'&&!food){radius=Math.min(12,radius+2);search();}
    if(action==='more'){next();status=batch.length?'':z('No unseen matches. Widen the area or import a place.','沒有新結果，可擴大範圍或匯入地點。');render();}
-   if(action==='gps'){if(!navigator.geolocation){status=z('Location unavailable. Enter a station instead.','無法定位，請輸入車站。');render();return;}const n=++seq;radius=2;controller?.abort();status=z('Getting your location…','正在定位…');render();navigator.geolocation.getCurrentPosition(p=>{if(n!==seq||!sheet.open||sheetHandlers!==handlers)return;point={lat:p.coords.latitude,lon:p.coords.longitude};anchor=z('Near me','我的位置');if(food){const here=point;discJaReverse(here.lat,here.lon,controller?.signal).then(a=>{if(n!==seq||!sheet.open||sheetHandlers!==handlers)return;area=a||cityOfPoint(here.lat,here.lon)||'';tbReset();status=area?z('Location set. Press Search.','已定位，請按「搜尋」。'):z('Could not name this place. Type a station.','無法辨識地點，請輸入車站。');render();});return;}area=cityOfPoint(point.lat,point.lon)||'';search();},err=>{if(n!==seq||!sheet.open||sheetHandlers!==handlers)return;status=({1:z('Location denied. Choose a station or stop.','定位權限遭拒，請選擇車站或行程地點。'),3:z('Location timed out. Try again or choose a station.','定位逾時，請重試或選擇車站。')})[err.code]||z('Location unavailable. Choose a station.','無法定位，請選擇車站。');render();},{timeout:10000,maximumAge:0});}
-   if(action==='xhs'||action==='xhsapp'){const kw=`${area||anchor} ${discJP[type]||''} ${ref}`.trim();
-    if(action==='xhsapp'){try{navigator.clipboard?.writeText(kw);}catch{}location.href='xhsdiscover://search/result?keyword='+encodeURIComponent(kw);return;}
-    const row=b.closest('.disc-row'),old=row.nextElementSibling;if(old?.dataset.xhsRow){old.remove();return;}
-    const mobile=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent),W=typeof xhsWeb!=='undefined'?xhsWeb:{google:k=>web('site:xiaohongshu.com '+k)};
-    row.insertAdjacentHTML('afterend',`<div class="disc-row" data-xhs-row="1">${mobile?discBtn('xhsapp',z('Open in 小紅書 app','在小紅書 App 打開')):''}${Object.entries({bing:'Bing',google:'Google',baidu:'百度'}).filter(([k])=>W[k]).map(([k,n])=>discLink(W[k](kw),n)).join('')}</div>`);}if(action==='copy'){const q=`${area||anchor} ${discJP[type]||''} ${ref}`.trim();navigator.clipboard?.writeText(q).then(()=>toast(z('Query copied','已複製搜尋詞'))).catch(()=>toast(q));}
-   if(action==='import'){controller?.abort();discImport(tr,dayId,mode,area,type);}
-   if(action.startsWith('hide:')||action.startsWith('score:')){const p=batch[Number(action.split(':')[1])];if(p){if(action[0]==='h'){discFixPut(p,{hide:1});if(food)batch.splice(Number(action.split(':')[1]),1);toast(z('Hidden','已隱藏'));}else{const v=prompt(z('Tabelog score (0–5)','食べログ評分 (0–5)'),p.score||''),n=Number(v);if(!(v&&n>0&&n<=5))return;discFixPut(p,{score:n});if(food)p.score=n;}if(!food)next(true);status=food?status:'';render();}}
-   if(action.startsWith('pick:')){const p=batch[Number(action.split(':')[1])];if(p){controller?.abort();discPick(tr,dayId,mode,{...p,type:p.type||(type==='any'?'':type)});}}
-  };}};
+   if(action==='gps'){if(!navigator.geolocation){status=z('Location unavailable. Enter a station instead.','無法定位，請輸入車站。');render();return;}const n=++seq;radius=2;controller?.abort();status=z('Getting your location…','正在定位…');render();navigator.geolocation.getCurrentPosition(p=>{if(n!==seq||!sheet.open||sheetHandlers!==handlers)return;point={lat:p.coords.latitude,lon:p.coords.longitude};anchor=z('Near me','我的位置');if(food){const here=point;discJaReverse(here.lat,here.lon,controller?.signal).then(a=>{if(n!==seq||!sheet.open||sheetHandlers!==handlers)return;area=a||cityOfPoint(here.lat,here.lon)||'';tbReset();status=area?z('Location set. Press Search.','已定位，請按「搜尋」。'):z('Could not name this place. Type a station.','無法辨識地點，請輸入車站。');render();});return;}area=cityOfPoint(point.lat,point.lon)||'';search();},err=>{if(n!==seq||!sheet.open||sheetHandlers!==handlers)return;status=({1:z('Location denied. Enter a station or district.','定位權限遭拒，請輸入車站或地區。'),3:z('Location timed out. Try again or enter a station.','定位逾時，請再試或輸入車站。')})[err.code]||z('Location unavailable. Enter a station instead.','無法定位，請輸入車站。');render();},{enableHighAccuracy:true,timeout:10000,maximumAge:60000});}
+   if(action==='xhs'){const q=`${area||anchor} ${food?(discJP[type]||'美食 推薦'):(discJP[type]||'購物 探店')}`.trim();navigator.clipboard?.writeText(q).catch(()=>{});window.open('https://www.xiaohongshu.com/search_result?keyword='+encodeURIComponent(q),'_blank','noopener');toast(z('Copied search & opened 小紅書','已複製搜尋詞並開啟小紅書'));}
+   if(action==='copy'){navigator.clipboard?.writeText(query).then(()=>toast(z('Copied','已複製'))).catch(()=>toast(query));}
+   if(action==='import')importDiscoveryPlace(tr,d,mode,area,type);
+   if(action.startsWith('hide:')){const p=batch[+action.slice(5)];if(!p)return;discFixPut(p,{hide:true});batch.splice(+action.slice(5),1);render();toast(z('Hidden','已隱藏'));}
+   if(action.startsWith('score:')){const p=batch[+action.slice(6)];if(!p)return;const v=prompt(z('Tabelog score (e.g. 3.6)','食べログ評分（例如 3.6）'),p.score||'');if(v===null)return;const num=parseFloat(v);if(v.trim()&&(!Number.isFinite(num)||num<1||num>5))return toast(z('Enter a score between 1 and 5','請輸入 1 到 5 的評分'));discFixPut(p,{score:v.trim()?num:null});next(true);render();}
+   if(action.startsWith('pick:')){const p=batch[+action.slice(5)];if(!p)return;const cat=food?'food':(p.type==='tcg'?'pokemon':p.type==='clothes'?'fashion':p.type==='food'?'food':'shopping');const sp={id:uid('s'),name:p.name,jp:p.jp||'',city:p.city||area,cat,lat:hasCoords(p)?p.lat:NaN,lon:hasCoords(p)?p.lon:NaN,note:[p.note,p.label,p.score?'Tabelog '+p.score:'',p.budgetText,p.source].filter(Boolean).join(' · '),hours:p.hours||'',link:p.link||'',days:d.id?[d.id]:[]};const existing=(tr.spots||[]).find(s=>discSame(s,sp));const target=existing||sp;if(!existing)tr.spots.push(sp);else if(d.id&&!target.days.includes(d.id))target.days.push(d.id);if(d.id){d.items.push({id:uid('i'),time:'',title:target.name,note:p.label||p.note||'',spotId:target.id});}saveDb();closeSheet();if(typeof renderTrip==='function')renderTrip();toast(z('Added to day','已加入行程'));}
+  };},onClose:()=>{controller?.abort();dmap?.remove();dmap=null;}};
  openSheet(handlers);
 }
-function discPick(tr,dayId,mode,p){
+function importDiscoveryPlace(tr,d,mode,area,type){
  const z=discoveryLabel;
- openSheet({title:p.name,submit:z('Add to day','加入行程'),body:`<div class="discover"><label>${z('Itinerary day','行程日期')}<select name="day">${discOptions(tr.days.map((d,i)=>[d.id,`Day ${i+1} · ${d.date} · ${d.place||d.title||''}`]),dayId)}</select></label><small>${esc(p.city||'')} ${z('Check that the place fits the selected day.','請確認地點適合所選日期。')}</small></div>`,onSubmit:f=>{
-  const d=tr.days.find(x=>x.id===f.get('day'));if(!d)return false;
-  let existing=tr.spots.find(q=>discSame(p,q));if(existing&&d.items.some(it=>it.spotId===existing.id))return sheetError(z('Already on this day.','已在當天行程中。'));
-  const snap=snapshot(tr);let s=existing;
-  if(!s){s={id:uid('p'),osmId:p.osmId||'',name:p.name,jp:p.jp||'',city:p.city||'',cat:(mode==='food'||p.type==='food')?'food':(p.type==='tcg'||discMatch(p,'tcg'))?'pokemon':(p.type==='clothes'||discMatch(p,'clothes'))?'fashion':'shopping',lat:hasCoords(p)?p.lat:null,lon:hasCoords(p)?p.lon:null,note:p.note||'',hours:p.hours||'',link:p.link||'',gmaps:'',days:[],score:p.score||null,budget:p.budget||'',type:p.type||'',source:p.source||''};tr.spots.push(s);}
-  if(!s.days.includes(d.id))s.days.push(d.id);
-  d.items.push({id:uid('i'),title:p.name,spotId:s.id,time:'',note:''});
-  openSet().add(d.id);saveDb();closeSheet();renderDaysTab();undoToast(z('Place added','已加入地點'),snap);
- }});
-}
-function discParse(t){
- const s=String(t||''),o={},u=s.match(/https?:\/\/[^\s"'<>，。）)]+/);if(u)o.link=u[0];
- const sc=s.match(/(?:食べログ|tabelog|評分|评分|rating)\D{0,6}([1-4]\.\d{1,2})/i)||s.match(/\b([34]\.\d{2})\b/);if(sc)o.score=sc[1];
- const y=[...s.matchAll(/[¥￥]\s?([\d,]{3,6})|([\d,]{3,6})\s?円/g)].map(m=>Number((m[1]||m[2]).replace(/,/g,''))).filter(n=>n>=300&&n<=100000);
- if(y.length){const v=Math.round((Math.min(...y)+Math.max(...y))/2);o.budget=v<1500?'low':v<3000?'mid':'high';}
- const br=s.match(/[【「《]([^】」》\n]{2,40})[】」》]/),ln=s.replace(/https?:\/\/\S+/g,'').split('\n').map(x=>x.trim()).find(x=>x.length>1),nm=(br?.[1]||ln||'').replace(/^[#\s]+/,'').slice(0,60);if(nm)o.name=nm;
- return o;
-}
-function discImport(tr,dayId,mode,area,type){
- const z=discoveryLabel,title=z('Import a place','匯入地點');
- const h={title,submit:z('Review and save','確認並儲存'),body:`<div class="discover"><label>${z('Name','名稱')}<input name="name" maxlength="120"></label><label>${z('City','城市')}<input name="city" value="${esc(area)}" maxlength="100"></label><label>${z('Source link (optional)','來源連結（選填）')}<input name="link" type="url"></label><label>${z('Paste notes or keywords','貼上筆記或關鍵詞')}<textarea name="note" maxlength="800"></textarea></label><label>${z('Read a screenshot (optional)','讀取截圖（選填）')}<input id="disc-shot" type="file" accept="image/*"></label><p id="disc-ocr" role="status"></p>${mode==='food'?`<label>${z('Tabelog score you checked','自行查閱的食べログ評分')}<input name="score" type="number" min="0" max="5" step="0.1"></label><label>${z('Budget','預算')}<select name="budget">${discOptions([['','Unknown','未知'],['low','Under ¥1,500'],['mid','¥1,500–2,999'],['high','¥3,000+']],'')}</select></label>`:''}</div>`,onOpen:body=>{const set=(n,v)=>{const el=body.querySelector(`[name=${n}]`);if(el&&v&&!el.value)el.value=v;},fill=t=>{const x=discParse(t);set('name',x.name);set('link',x.link);set('score',x.score);set('budget',x.budget);body.querySelector('#disc-ocr').textContent=z('Filled what I could find. Please review before saving.','已填入可辨識內容，儲存前請檢查。');};['paste','change'].forEach(ev=>body.querySelector('[name=note]').addEventListener(ev,e=>setTimeout(()=>fill(e.target.value),0)));body.querySelector('#disc-shot').onchange=async e=>{const file=e.target.files[0],p=body.querySelector('#disc-ocr');if(!file)return;p.textContent=z('Reading screenshot…','讀取截圖…');try{const T=await lcLoadT();const result=await T.recognize(await lcShrink(file,1500),'chi_tra+jpn+eng');body.querySelector('[name=note]').value=result.data.text.slice(0,800);fill(result.data.text);p.textContent=z('Check the extracted text and enter the shop name.','請檢查文字並輸入店名。');}catch{p.textContent=z('Could not read screenshot. Enter details manually.','無法讀取截圖，請手動輸入。');}};},onSubmit:f=>{
-  const name=f.get('name').trim(),city=f.get('city').trim(),raw=f.get('link').trim();if(!name&&!raw)return sheetError(z('Enter a name or source link.','請輸入名稱或來源連結。'));
-  let link='';if(raw){try{const u=new URL(raw);if(!['https:','http:'].includes(u.protocol))throw Error();link=u.href;}catch{return sheetError(z('Enter a valid web link.','請輸入有效網址。'));}}
-  const score=f.get('score');if(score&&!(Number(score)>0&&Number(score)<=5))return sheetError(z('Use a score above 0 and at most 5.','分數須大於 0，最高為 5。'));
-  const p={id:uid('disc'),name:name||link,bookmark:!name,city,link,mode,type:type||'any',note:f.get('note').trim(),score:score?Number(score):null,budget:f.get('budget')||'',source:z('User import','用戶匯入')};
-  const prev=discImports().filter(x=>!discSame(x,p));try{localStorage.setItem('trip-discovery-v1',JSON.stringify([p,...prev]));}catch{return sheetError(z('Could not save to this device.','無法儲存到本機。'));}closeSheet();if(name)discPick(tr,dayId,mode,p);else discover(tr,dayId,mode);
- }};openSheet(h);
+ openSheet({title:z('Import a place','匯入地點'),submit:z('Save','儲存'),body:`<label>${z('Place name','地點名稱')}<input name="name" required placeholder="e.g. Ramen Shop"></label>
+  <label>${z('Link (optional)','連結（選填）')}<input name="link" type="url" placeholder="https://..."></label>
+  <label>${z('Note (optional)','備註（選填）')}<input name="note" placeholder="${z('Station, specialty, etc.','車站、特色等')}"></label>`,
+  onSubmit:f=>{const name=f.get('name').trim(),link=f.get('link').trim(),note=f.get('note').trim();if(!name)return sheetError(z('Enter a name.','請輸入名稱。'));const arr=discImports();arr.unshift({id:uid('imp'),mode,name,city:area,type:type||'any',link,note,source:z('Saved','已儲存')});try{localStorage.setItem('trip-discovery-v1',JSON.stringify(arr.slice(0,100)));}catch{}closeSheet();discover(tr,d.id,mode);toast(z('Saved','已儲存'));}});
 }

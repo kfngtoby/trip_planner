@@ -1,10 +1,10 @@
 'use strict';
-/* Community UX feedback polish + display audit fixes (99-display-audit-fixes):
+/* Community UX feedback polish + floating full-width time editor popover (100-nearby-and-time-popover):
    1. Invert Light/Normal map button label to show the target style you switch TO.
    2. Center Overview map cleanly when clicking any day on the slider (asymmetric padding + resize).
    3. Overview tab Group by switcher (Category / Day / Location — 類別 / 日子 / 地區).
    4. Days tab (#panel-days and .view-days): move Expand all & Collapse all below D1 D2... pills;
-      insert "+ Day after" (+ 後插一天) in every day; robust inline click-to-edit on stop time slots.
+      insert "+ Day after" (+ 後插一天) in every day; full-width floating time-editor popover on stop time click.
    5. Re-entrancy-guarded MutationObserver on #app + hashchange so every control renders on first paint
       and across cached persistent tab switches. */
 (function () {
@@ -176,7 +176,7 @@
     };
   }
 
-  /* 4. Days tab: move Expand/Collapse below D1 D2..., insert "+ Day after" in each day, robust inline edit time */
+  /* 4. Days tab: move Expand/Collapse below D1 D2..., insert "+ Day after", full-width floating time popover */
   function insertDayAfter(dayId) {
     const tr = typeof trip === 'function' ? trip() : null;
     if (!tr) return;
@@ -206,7 +206,6 @@
     const label = zh ? '+ 後插一天' : '+ Day after';
 
     daysRoots.forEach(daysRoot => {
-      // Move Expand all & Collapse all right below the D1 D2... bar
       const expBtn = daysRoot.querySelector('#expand-all');
       const colBtn = daysRoot.querySelector('#collapse-all');
       const dayBar = daysRoot.querySelector('.days-bar, .days-ticks, .day-slider, .days-scroll');
@@ -219,7 +218,6 @@
         anchor.insertAdjacentElement('afterend', row);
       }
 
-      // Add "+ Day after" (+ 後插一天) button to each day's action bar
       daysRoot.querySelectorAll('section.day[id^="day-"]').forEach(sec => {
         const dayId = sec.id.slice(4);
         const act = sec.querySelector('.day-actions, .compact-day-actions');
@@ -265,6 +263,63 @@
     return null;
   }
 
+  /* Floating full-width time editor popover so the entire time string (e.g. 10:00–12:30) is always clearly visible */
+  let activeTimePop = null;
+  function closeTimePopover() {
+    if (activeTimePop) {
+      activeTimePop.remove();
+      activeTimePop = null;
+    }
+  }
+
+  function openTimePopover(timeEl, it) {
+    closeTimePopover();
+    const zh = isZh();
+    const rect = timeEl.getBoundingClientRect();
+    const pop = document.createElement('div');
+    pop.className = 'time-edit-pop';
+    pop.setAttribute('role', 'dialog');
+    pop.innerHTML = `
+      <div class="tep-head"><strong>${zh ? '編輯時間' : 'Edit time'}</strong><button type="button" class="tep-x" aria-label="${zh ? '取消' : 'Cancel'}">✕</button></div>
+      <div class="tep-row">
+        <input type="text" class="tep-input" maxlength="30" placeholder="09:00–11:30" value="${esc(it.time || '')}">
+        <button type="button" class="tep-save">${zh ? '儲存' : 'Save'}</button>
+      </div>`;
+    document.body.appendChild(pop);
+    activeTimePop = pop;
+
+    const pw = Math.min(290, window.innerWidth - 20);
+    const left = Math.max(10, Math.min(window.innerWidth - pw - 10, rect.left));
+    const top = (rect.bottom + 88 < window.innerHeight) ? rect.bottom + 6 : Math.max(10, rect.top - 92);
+    pop.style.left = left + 'px';
+    pop.style.top = top + 'px';
+
+    const input = pop.querySelector('.tep-input');
+    const save = () => {
+      const val = input.value.trim();
+      closeTimePopover();
+      if (val !== (it.time || '')) {
+        it.time = val;
+        saveDb();
+        if (typeof renderDaysTab === 'function') renderDaysTab();
+      }
+    };
+    pop.querySelector('.tep-save').addEventListener('click', save);
+    pop.querySelector('.tep-x').addEventListener('click', closeTimePopover);
+    input.addEventListener('keydown', ev => {
+      if (ev.key === 'Enter') { ev.preventDefault(); save(); }
+      if (ev.key === 'Escape') { ev.preventDefault(); closeTimePopover(); }
+    });
+    input.focus();
+    input.select();
+  }
+
+  document.addEventListener('pointerdown', e => {
+    if (activeTimePop && !activeTimePop.contains(e.target) && !e.target.closest?.('.stop-time, .stop-time-box')) {
+      closeTimePopover();
+    }
+  });
+
   function runAllEnhancements() {
     if (applying) return;
     applying = true;
@@ -296,7 +351,6 @@
     runAllEnhancements();
   }
 
-  // Click handler for "+ Day after" and inline click-to-edit on stop time slots
   document.addEventListener('click', e => {
     const ins = e.target.closest?.('[data-insert-day-after]');
     if (ins) {
@@ -307,7 +361,7 @@
     }
 
     const timeEl = e.target.closest?.('.stop-time, .stop-time-box');
-    if (!timeEl || timeEl.querySelector('input')) return;
+    if (!timeEl) return;
     const tr = typeof trip === 'function' ? trip() : null;
     const pair = tr ? resolveStopFromTimeEl(tr, timeEl) : null;
     if (!pair) return;
@@ -318,41 +372,11 @@
 
     e.preventDefault();
     e.stopImmediatePropagation();
-
-    const origText = it.time || '';
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.className = 'inline-time-input';
-    input.value = origText;
-    input.placeholder = '09:00';
-    input.maxLength = 20;
-    timeEl.textContent = '';
-    timeEl.appendChild(input);
-    input.focus();
-    input.select();
-
-    let done = false;
-    const finish = save => {
-      if (done) return;
-      done = true;
-      const val = input.value.trim();
-      if (save && val !== origText) {
-        it.time = val;
-        saveDb();
-        if (typeof renderDaysTab === 'function') renderDaysTab();
-      } else {
-        timeEl.textContent = origText || '—';
-      }
-    };
-    input.addEventListener('keydown', ev => {
-      if (ev.key === 'Enter') { ev.preventDefault(); finish(true); }
-      if (ev.key === 'Escape') { ev.preventDefault(); finish(false); }
-    });
-    input.addEventListener('blur', () => finish(true));
+    openTimePopover(timeEl, it);
   }, true);
 
-  window.addEventListener('hashchange', () => setTimeout(runAllEnhancements, 40));
-  window.addEventListener('langchange', () => setTimeout(runAllEnhancements, 20));
+  window.addEventListener('hashchange', () => { closeTimePopover(); setTimeout(runAllEnhancements, 40); });
+  window.addEventListener('langchange', () => { closeTimePopover(); setTimeout(runAllEnhancements, 20); });
   if (document.readyState === 'loading') {
     window.addEventListener('DOMContentLoaded', startObserver);
   } else {
