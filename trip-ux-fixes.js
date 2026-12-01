@@ -1,8 +1,8 @@
 'use strict';
 /* New/Import trip UX fixes, searchable currency combobox (Trip & Expense with Tab/Arrow support),
    live Hong Kong Traditional Chinese translation for user-entered .user-text events,
-   prominent Add member button, aqua Share button in a clean 2-row trip header, docked pull-tab,
-   minimalistic pin-anchored Overview callout, 1-2-3 route travel modes (By car / By public transport / By walk),
+   prominent Add member button, aqua Share button in a clean 2-row trip header (even when sync is off),
+   docked pull-tab, minimalistic pin-anchored Overview callout, 1-2-3 route travel modes,
    and clean trip-switch state resets. */
 (function () {
   const FALLBACK_CURRENCIES = ['HKD', 'JPY', 'USD', 'EUR', 'GBP', 'TWD', 'KRW', 'CNY', 'SGD', 'AUD', 'CAD', 'THB', 'CHF', 'NZD', 'MYR'];
@@ -121,8 +121,7 @@
     });
   }
 
-  /* Searchable currency combobox: upgrades any <select name="currency"> or <select name="billCur">
-     while keeping the underlying <select> synced so form submit & live FX onchange listeners work natively. */
+  /* Searchable currency combobox */
   function upgradeCurrencySelects(root) {
     if (!root) return;
     root.querySelectorAll('select[name="currency"], select[name="billCur"]').forEach(sel => {
@@ -236,7 +235,6 @@
     });
   }
 
-  /* Observe #sheet-body so both New/Edit Trip and Add/Edit Expense currency selects are upgraded automatically */
   function watchSheetForCurrency() {
     const body = document.getElementById('sheet-body');
     if (!body || body.dataset.curWatched) return;
@@ -259,8 +257,6 @@
     } catch {}
   }
 
-  /* Glue .hdr-pull-tab inside .bar.trip-bar when expanded so it scrolls WITH the header;
-     move it to document.body only when collapsed so it stays reachable at the top edge. */
   function dockPullTab() {
     const tab = document.querySelector('.hdr-pull-tab');
     const bar = document.querySelector('.bar.trip-bar');
@@ -273,7 +269,6 @@
     }
   }
 
-  /* 1-2-3 Numbered Route travel modes: By car / By public transport / By walk */
   function updateRouteModesUI() {
     const box = document.querySelector('#route-panel .rp-modes');
     if (!box) return;
@@ -299,7 +294,7 @@
     };
   }
 
-  /* Pin-anchored minimalistic Overview callout (sticks to clicked icon, no address shown) */
+  /* Pin-anchored minimalistic Overview callout */
   let pinMoveHandler = null;
   let pinAnchoredSpot = null;
   let spotCardObserver = null;
@@ -359,7 +354,6 @@
     clearPinAnchor();
     card.classList.remove('gl-dock-card');
     card.classList.add('pin-mini-card');
-    /* Minimalistic: strip address/city subtitle; keep only compact Day label if assigned */
     const sub = card.querySelector('.spot-head small');
     if (sub) {
       const tr = typeof trip === 'function' ? trip() : null;
@@ -420,7 +414,9 @@
 
   function decorateTripHeaderAndCards() {
     const zh = typeof language !== 'undefined' && language === 'zh';
-    if (typeof syncEnabled === 'function' && syncEnabled()) {
+    const canSync = typeof syncEnabled === 'function' && syncEnabled();
+
+    if (canSync) {
       document.querySelectorAll('.trip-row').forEach(row => {
         const menuBtn = row.querySelector('[data-trip-menu]');
         const id = menuBtn?.dataset.tripMenu;
@@ -440,16 +436,24 @@
         }
         sb.textContent = tr?.shareId ? (zh ? `分享 (${tr.shareId})` : `Share · ${tr.shareId}`) : (zh ? '分享' : 'Share');
       });
-      const bar = document.querySelector('.bar.trip-bar');
-      const menuBtn = bar?.querySelector('[data-trip-menu]');
+    }
+
+    /* Always build 2-row .trip-bar-sub so header height matches .view-days CSS even when sync is off */
+    const bar = document.querySelector('.bar.trip-bar');
+    if (bar) {
+      const menuBtn = bar.querySelector('[data-trip-menu]');
       const tid = menuBtn?.dataset.tripMenu;
-      if (bar && menuBtn && tid) {
-        const tr = typeof getTrip === 'function' ? getTrip(tid) : null;
-        let sub = bar.querySelector('.trip-bar-sub');
-        if (!sub) {
-          sub = document.createElement('div');
-          sub.className = 'trip-bar-sub';
-          const sb = document.createElement('button');
+      const tr = tid && typeof getTrip === 'function' ? getTrip(tid) : null;
+      let sub = bar.querySelector('.trip-bar-sub');
+      if (!sub) {
+        sub = document.createElement('div');
+        sub.className = 'trip-bar-sub';
+        bar.appendChild(sub);
+      }
+      if (canSync && tid) {
+        let sb = sub.querySelector('.share-aqua-bar');
+        if (!sb) {
+          sb = document.createElement('button');
           sb.type = 'button';
           sb.className = 'share-aqua-btn share-aqua-bar user-text';
           sb.addEventListener('click', e => {
@@ -457,15 +461,21 @@
             e.stopPropagation();
             if (typeof shareTripSheet === 'function') shareTripSheet(tid);
           });
-          sub.appendChild(sb);
-          const lang = bar.querySelector('.lang-toggle, .lang-pill, [data-lang-toggle], #lang-toggle, .language');
-          if (lang) sub.appendChild(lang);
-          bar.appendChild(sub);
+          sub.insertBefore(sb, sub.firstChild);
         }
-        const sb = sub.querySelector('.share-aqua-bar');
-        if (sb) sb.textContent = tr?.shareId ? (zh ? `分享 · ${tr.shareId}` : `Share · ${tr.shareId}`) : (zh ? '分享行程' : 'Share trip');
+        sb.textContent = tr?.shareId ? (zh ? `分享 · ${tr.shareId}` : `Share · ${tr.shareId}`) : (zh ? '分享行程' : 'Share trip');
+      } else {
+        let spacer = sub.querySelector('.trip-bar-spacer');
+        if (!spacer && !sub.querySelector('.share-aqua-bar')) {
+          spacer = document.createElement('span');
+          spacer.className = 'trip-bar-spacer';
+          sub.insertBefore(spacer, sub.firstChild);
+        }
       }
+      const lang = bar.querySelector('.lang-toggle, .lang-pill, [data-lang-toggle], #lang-toggle, .language');
+      if (lang && lang.parentNode !== sub) sub.appendChild(lang);
     }
+
     dockPullTab();
     watchSpotCard();
     watchSheetForCurrency();
