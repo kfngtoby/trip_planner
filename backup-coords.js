@@ -1,7 +1,8 @@
 'use strict';
-/* Confirmed coordinates (Google Maps Places, checked Nov 2026).
+/* Confirmed coordinates (Google Maps Places, checked Nov–Dec 2026).
    FIX: fills missing lat/lon on existing spots (never overwrites a pin the user set); safe to run on every load.
    BATCHES: adds extra card & fashion shops as backup spots, once per trip per batch flag.
+   kobeAkashiSumaV1: adds Akashi, Suma & Harborland Mosaic spots and updates Dec 25 (d25) Kobe itinerary.
    Hours and stock are NOT confirmed for the trip dates: check before going. */
 (function () {
   const FIX = [
@@ -87,6 +88,50 @@
     ['uniqlo_shinsaibashi', 'UNIQLO Shinsaibashisuji', 'ユニクロ 心斎橋筋店', 34.6712541, 135.5015885, 'Shinsaibashisuji 2-1-17 (1F–2F below GU; larger flagship also at 1-2-17). Google hours 11:00–21:00'],
     ['urbanresearch_namba', 'URBAN RESEARCH Namba CITY', 'URBAN RESEARCH なんばCITY店', 34.6637216, 135.5013906, 'Namba CITY Main Bldg B1F. Clean silhouettes & versatile colors. Google hours 11:00–21:00']
   ];
+  const KOBE_AKASHI_SUMA_SPOTS = [
+    {
+      id: 'akashi_uonotana', name: 'Akashi Uonotana Shopping Street', jp: '魚の棚商店街（明石）', city: 'Akashi', cat: 'sights',
+      lat: 34.6471039, lon: 134.9923455, days: ['d25'],
+      hours: '10:00–17:00',
+      note: '1-1-16 Honmachi, Akashi (~3 min from JR Akashi Station). Historic covered market street (note: skip octopus/dashi Akashiyaki for seafood allergy; check Dec 25 hours).',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Uonotana%20Shopping%20Street%20Akashi'
+    },
+    {
+      id: 'akashi_park', name: 'Akashi Park & Akashi Castle Ruins', jp: '明石公園・明石城跡', city: 'Akashi', cat: 'sights',
+      lat: 34.6541753, lon: 134.9921911, days: ['d25'],
+      hours: 'Open 24h',
+      note: '1-27 Akashikoen, Akashi (~5 min north of JR Akashi Station). Twin castle turrets, moat & peaceful park.',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Akashi%20Park%20Akashi%20Hyogo'
+    },
+    {
+      id: 'suma_beach', name: 'Suma Beach & Waterfront', jp: '須磨海岸', city: 'Kobe', cat: 'sights',
+      lat: 34.6425461, lon: 135.1219031, days: ['d25'],
+      hours: 'Open 24h',
+      note: '2-4 Sumauradori, Suma Ward, Kobe (right outside JR Suma Station). Sandy waterfront promenade toward Suma Sea World.',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Suma%20Beach%20Kobe'
+    },
+    {
+      id: 'suma_seaworld', name: 'Kobe Suma Sea World', jp: '神戸須磨シーワールド', city: 'Kobe', cat: 'sights',
+      lat: 34.6441384, lon: 135.1282411, days: ['d25'],
+      hours: '10:00–18:00 (check Dec 25)',
+      note: '1-3-5 Wakamiyacho, Suma Ward, Kobe (~5 min from JR Suma-Kaihinkoen). Orca & dolphin stadium right on Suma waterfront.',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Kobe%20Suma%20Sea%20World'
+    },
+    {
+      id: 'sumaura_park', name: 'Sumaura Sanjo Amusement Park & Ropeway', jp: '須磨浦山上遊園', city: 'Kobe', cat: 'sights',
+      lat: 34.6427896, lon: 135.0933962, days: [], backup: true,
+      hours: '10:00–17:00 (Closed Tue)',
+      note: '5-3-2 Ichinotanicho, Suma Ward, Kobe (at Sanyo Sumaura-koen Station). Retro ropeway & 360° revolving observatory over Akashi-Kaikyo Bridge.',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Sumaura%20Sanjo%20Amusement%20Park%20Kobe'
+    },
+    {
+      id: 'harborland_mosaic', name: 'Kobe Harborland umie Mosaic', jp: '神戸ハーバーランド umie モザイク', city: 'Kobe', cat: 'food',
+      lat: 34.6799788, lon: 135.1846182, days: ['d25'],
+      hours: 'Shops 10:00–20:00 · Dining to ~22:00',
+      note: '1-7-2 Higashikawasakicho, Chuo Ward, Kobe (right beside Meriken Park). Harbor-view Christmas dinner (yoshoku, grill, ramen — plenty of seafood-free options).',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Kobe%20Harborland%20umie%20Mosaic'
+    }
+  ];
   const BATCHES = [
     { flag: 'coordsV1', city: 'Tokyo', cat: 'pokemon', list: AKIBA },
     { flag: 'coordsV2', city: 'Osaka', cat: 'pokemon', list: OSAKA },
@@ -115,6 +160,27 @@
       tr[b.flag] = true;
       changed = true;
     });
+    if (!tr.kobeAkashiSumaV1) {
+      KOBE_AKASHI_SUMA_SPOTS.forEach(sp => {
+        if (!tr.spots.some(x => x.id === sp.id)) tr.spots.push({ ...sp, days: [...sp.days] });
+      });
+      const d25 = Array.isArray(tr.days) ? tr.days.find(d => d.id === 'd25') : null;
+      if (d25) {
+        d25.title = 'Akashi, Suma, Kobe Beef & Kitano Ijinkan';
+        d25.place = 'Akashi → Suma → Kobe';
+        d25.items = [
+          { id: 'i25-1', time: '08:30–10:15', title: 'Akashi: Akashi Park & Uonotana (明石)', note: 'JR Special Rapid Himeji → Akashi (~25 min) · Akashi Castle Park & Uonotana covered street (skip octopus/dashi Akashiyaki for seafood allergy)', spotId: 'akashi_uonotana' },
+          { id: 'i25-2', time: '10:30–12:15', title: 'Suma: Suma Beach / Suma Sea World (須磨)', note: 'JR Kobe Line Akashi → Suma (~12 min) · Suma Beach promenade, Kobe Suma Sea World, or Sumaura Sanjo Park ropeway', spotId: 'suma_beach' },
+          { id: 'i25-3', time: '12:30–14:15', title: 'Christmas Kobe Beef Lunch (神戶牛 · Ishida / Mouriya)', note: 'JR Suma → Sannomiya (~12 min) · Kobe Beef Ishida Honten or Mouriya Sannomiya (lunch sets ¥8,000–15,000)', spotId: 'ishida' },
+          { id: 'i25-4', time: '14:15–16:15', title: 'Kitano Ijinkan-gai (北野異人館街)', note: 'Walk uphill from Sannomiya through historic Western residences · optional Nunobiki Herb Garden ropeway if time permits', spotId: 'kitano' },
+          { id: 'i25-5', time: '16:15–17:15', title: 'Sannomiya shopping & Pokémon cards', note: 'Sannomiya Center-gai · Hareruya2 Sannomiya', spotId: 'hareruya' },
+          { id: 'i25-6', time: '17:30–19:00', title: 'Meriken Park Christmas Market & 18:00 drone show', note: 'Christmas Market & 18:00 drone show against Port Tower · quick TOTTEI waterfront walk', spotId: 'meriken' },
+          { id: 'i25-7', time: '19:15–20:45', title: 'Christmas Dinner at Harborland umie Mosaic & return', note: 'Waterfront dinner (yoshoku / grill / ramen, seafood-free options) right beside Meriken Park · JR Special Rapid from JR Kobe/Sannomiya back to Himeji', spotId: 'harborland_mosaic' }
+        ];
+      }
+      tr.kobeAkashiSumaV1 = true;
+      changed = true;
+    }
     return changed;
   };
 })();
