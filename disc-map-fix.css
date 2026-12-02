@@ -13,3 +13,27 @@
 .disc-map .leaflet-tooltip.disc-pin::before {
   display: none !important;
 }
+/* Prevent iOS Safari <dialog> compositing from hiding Leaflet tiles during zoom */
+.disc-map .leaflet-tile-pane,
+.disc-map .leaflet-tile {
+  -webkit-transform: translateZ(0);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+/* Searchable preference pins dropdown in Find Nearby */
+.disc-pref-wrap {
+  position: relative;
+  width: 100%;
+}
+.disc-pref-wrap #disc-area {
+  width: 100% !important;
+  padding-right: 30px !important;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted, #5d6874) 50%), linear-gradient(135deg, var(--muted, #5d6874) 50%, transparent 50%) !important;
+  background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50% !important;
+  background-size: 5px 5px, 5px 5px !important;
+  background-repeat: no-repeat !important;
+}
+.disc-pref-dropdown {
+  z-index: 1100 !important;
+  max-height: 240px !important;
+}
