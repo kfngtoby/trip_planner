@@ -1,7 +1,7 @@
 'use strict';
 /* Find Nearby fixes: improved categories, Enter key runs the search, localized Expand/Collapse toggle,
    integer-step one-handed double-tap-and-drag zoom (fixes tile blanking on zoom),
-   and bilingual (EN / ZH) searchable preference pins dropdown on #disc-area. */
+   and 2-tier bilingual (EN / ZH) whole-Japan searchable preference pins dropdown with latency readout. */
 (function () {
   const isZh = () => typeof language !== 'undefined' && language === 'zh';
 
@@ -28,6 +28,129 @@
     ['Asakusa Tokyo', 'Tokyo Asakusa / Skytree (Sumida)', '東京・淺草／晴空塔（墨田）', 'tokyo asakusa skytree sumida 淺草 浅草 晴空塔 墨田'],
     ['Ueno Tokyo', 'Tokyo Ueno', '東京・上野', 'tokyo ueno 上野']
   ];
+
+  /* Whole-Japan live autocomplete cache (localStorage, 7-day TTL, max 80 queries) */
+  const JP_CACHE_KEY = 'trips_jp_geo_v1';
+  const JP_CACHE_TTL = 7 * 864e5;
+  const JP_BBOX = '122.9,24.0,153.9,45.6';
+
+  function jpCacheRead() {
+    try { return JSON.parse(localStorage.getItem(JP_CACHE_KEY) || '{}'); } catch { return {}; }
+  }
+  function jpCacheGet(key) {
+    const entry = jpCacheRead()[key];
+    return entry && (Date.now() - entry.t < JP_CACHE_TTL) ? entry.rows : null;
+  }
+  function jpCachePut(key, rows) {
+    try {
+      const c = jpCacheRead();
+      c[key] = { t: Date.now(), rows };
+      Object.keys(c).sort((a, b) => c[b].t - c[a].t).slice(80).forEach(k => delete c[k]);
+      localStorage.setItem(JP_CACHE_KEY, JSON.stringify(c));
+    } catch {}
+  }
+
+  async function fetchPhotonJP(q, lang, signal) {
+    const url = `https://photon.komoot.io/api?q=${encodeURIComponent(q)}&bbox=${JP_BBOX}&limit=6${lang === 'en' ? '&lang=en' : ''}`;
+    const r = await fetch(url, { signal });
+    if (!r.ok) throw Error('photon ' + r.status);
+    const j = await r.json();
+    const seen = new Set();
+    return (j.features || []).flatMap(f => {
+      const p = f.properties || {};
+      const name = p.name || p.city || p.locality;
+      if (!name) return [];
+      const parts = [name, p.city && p.city !== name ? p.city : '', p.state && p.state !== p.city && p.state !== name ? p.state : ''].filter(Boolean);
+      const label = parts.join(', ');
+      const k = label.toLowerCase();
+      if (seen.has(k)) return [];
+      seen.add(k);
+      return [{ query: parts.slice(0, 2).join(' '), label: '🗾 ' + label, hay: k, isLive: true }];
+    });
+  }
+
+  async function fetchNominatimJP(q, zh, signal) {
+    const accept = zh ? 'zh-HK,zh-TW,ja' : 'en,ja';
+    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=jp&accept-language=${encodeURIComponent(accept)}&limit=6&q=${encodeURIComponent(q)}`;
+    const r = await fetch(url, { signal });
+    if (!r.ok) throw Error('nominatim ' + r.status);
+    const arr = await r.json();
+    const seen = new Set();
+    return (arr || []).flatMap(h => {
+      const raw = String(h.display_name || h.name || '').split(',').map(s => s.trim()).filter(Boolean);
+      const trimmed = raw.filter(s => !/^(日本|Japan|\d{3}-?\d{4})$/i.test(s)).slice(0, 3);
+      const label = trimmed.join(zh ? '・' : ', ');
+      if (!label) return [];
+      const k = label.toLowerCase();
+      if (seen.has(k)) return [];
+      seen.add(k);
+      return [{ query: trimmed.slice(0, 2).join(' '), label: '🗾 ' + label, hay: k, isLive: true }];
+    });
+  }
+
+  async function searchAllJapan(q, zh, signal) {
+    const t0 = performance.now();
+    const key = (zh ? 'zh|' : 'en|') + q.trim().toLowerCase();
+    const cached = jpCacheGet(key);
+    if (cached) return { rows: cached, source: 'Cached', ms: Math.max(1, Math.round(performance.now() - t0)) };
+
+    let rows = [];
+    let source = '';
+    if (zh) {
+      try {
+        rows = await fetchNominatimJP(q, true, signal);
+        source = 'Nominatim';
+      } catch (e) {
+        if (signal?.aborted) throw e;
+      }
+      if (!rows.length) {
+        try {
+          rows = await fetchPhotonJP(q, 'default', signal);
+          source = 'Photon';
+        } catch (e) {
+          if (signal?.aborted) throw e;
+        }
+      }
+    } else {
+      try {
+        rows = await fetchPhotonJP(q, 'en', signal);
+        source = 'Photon';
+      } catch (e) {
+        if (signal?.aborted) throw e;
+      }
+      if (!rows.length) {
+        try {
+          rows = await fetchNominatimJP(q, false, signal);
+          source = 'Nominatim';
+        } catch (e) {
+          if (signal?.aborted) throw e;
+        }
+      }
+    }
+    const ms = Math.round(performance.now() - t0);
+    if (rows.length) jpCachePut(key, rows);
+    return { rows, source: source || 'Offline', ms };
+  }
+
+  /* DevTools latency benchmark helper: run testJapanSearchLatency() in browser console */
+  window.testJapanSearchLatency = async function (enQ = 'Kyoto', zhQ = '京都') {
+    const run = async (label, fn) => {
+      const t0 = performance.now();
+      try {
+        const res = await fn();
+        return { api: label, ok: true, count: res.length, ms: Math.round(performance.now() - t0) };
+      } catch (e) {
+        return { api: label, ok: false, error: String(e.message || e), ms: Math.round(performance.now() - t0) };
+      }
+    };
+    const results = [
+      await run(`Photon EN (${enQ})`, () => fetchPhotonJP(enQ, 'en')),
+      await run(`Nominatim ZH (${zhQ})`, () => fetchNominatimJP(zhQ, true)),
+      await run(`Nominatim EN (${enQ})`, () => fetchNominatimJP(enQ, false))
+    ];
+    console.table(results);
+    return results;
+  };
 
   try {
     if (typeof discoveryTypes !== 'undefined' && typeof discTerms !== 'undefined' && typeof discOsmSpec !== 'undefined') {
@@ -239,7 +362,7 @@
           seen.add(label.toLowerCase());
           items.push({
             query: s.jp || s.name,
-            label: (zh ? '📍 ' : '📍 ') + label,
+            label: '📍 ' + label,
             hay: [s.name, s.jp, s.city].filter(Boolean).join(' ').toLowerCase(),
             isTrip: true
           });
@@ -249,13 +372,13 @@
     return items;
   }
 
-  /* Upgrade #disc-area into a searchable bilingual preference dropdown */
+  /* Upgrade #disc-area into a 2-tier searchable bilingual preference + whole-Japan live dropdown */
   function enhanceAreaInput() {
     const input = document.getElementById('disc-area');
     if (!input || input.dataset.prefEnhanced) return;
     input.dataset.prefEnhanced = '1';
     input.setAttribute('autocomplete', 'off');
-    input.placeholder = isZh() ? '搜尋或選擇偏好地點（如 神戶・三宮、秋葉原）' : 'Search or pick a preference pin (e.g. Kobe, Akihabara)';
+    input.placeholder = isZh() ? '搜尋全日本或選擇偏好地點（如 京都、神戶）' : 'Search all Japan or pick a pin (e.g. Kyoto, Kobe)';
 
     const wrap = document.createElement('div');
     wrap.className = 'disc-pref-wrap';
@@ -269,6 +392,9 @@
 
     let activeIdx = -1;
     let currentMatches = [];
+    let debounceTimer = null;
+    let liveController = null;
+    let liveSeq = 0;
 
     function highlight(idx) {
       const btns = [...list.querySelectorAll('.cur-opt')];
@@ -278,40 +404,72 @@
       btns[activeIdx]?.scrollIntoView({ block: 'nearest' });
     }
 
-    function renderList(filterText) {
+    function drawDropdown(matches, metaText) {
       const zh = isZh();
-      const q = (filterText || '').trim().toLowerCase();
-      const all = getPrefItems();
-      currentMatches = q ? all.filter(it => it.hay.includes(q)) : all;
-      if (!currentMatches.length) {
-        list.innerHTML = `<li class="cur-empty">${zh ? '按「搜尋」以查詢此自訂地點' : 'Press Search to look up this custom place'}</li>`;
-        activeIdx = -1;
-      } else {
-        list.innerHTML = currentMatches.map((it, i) =>
-          `<li><button type="button" class="cur-opt" data-pref-i="${i}">${esc(it.label)}</button></li>`
-        ).join('');
-        activeIdx = q ? 0 : -1;
-        if (activeIdx >= 0) highlight(activeIdx);
-      }
+      currentMatches = matches;
+      const rowsHtml = matches.length
+        ? matches.map((it, i) => `<li><button type="button" class="cur-opt" data-pref-i="${i}">${esc(it.label)}</button></li>`).join('')
+        : `<li class="cur-empty">${zh ? '按「搜尋」以查詢此自訂地點' : 'Press Search to look up this custom place'}</li>`;
+      const metaHtml = metaText ? `<li class="disc-pref-meta">${esc(metaText)}</li>` : '';
+      list.innerHTML = rowsHtml + metaHtml;
+      activeIdx = matches.length && input.value.trim() ? 0 : -1;
+      if (activeIdx >= 0) highlight(activeIdx);
       list.hidden = false;
+    }
+
+    function renderList(filterText, allowLive = true) {
+      const zh = isZh();
+      const q = (filterText || '').trim();
+      const ql = q.toLowerCase();
+      const all = getPrefItems();
+      const localMatches = ql ? all.filter(it => it.hay.includes(ql)) : all;
+
+      clearTimeout(debounceTimer);
+      liveController?.abort();
+
+      if (!allowLive || q.length < 2) {
+        drawDropdown(localMatches, '');
+        return;
+      }
+
+      drawDropdown(localMatches, zh ? '正在搜尋全日本…' : 'Searching all Japan…');
+      const seq = ++liveSeq;
+      debounceTimer = setTimeout(async () => {
+        liveController = new AbortController();
+        try {
+          const res = await searchAllJapan(q, zh, liveController.signal);
+          if (seq !== liveSeq || list.hidden || input.value.trim() !== q) return;
+          const seen = new Set(localMatches.map(x => x.query.toLowerCase()));
+          const merged = [...localMatches, ...res.rows.filter(r => !seen.has(r.query.toLowerCase()))];
+          const meta = res.rows.length
+            ? (zh ? `全日本 · ${res.source} · ${res.ms} ms` : `All Japan · ${res.source} · ${res.ms} ms`)
+            : (zh ? `本機結果 · ${res.ms} ms` : `Local matches · ${res.ms} ms`);
+          drawDropdown(merged, meta);
+        } catch (e) {
+          if (e?.name === 'AbortError' || seq !== liveSeq) return;
+          drawDropdown(localMatches, zh ? '離線：只顯示本機地點' : 'Offline: local pins only');
+        }
+      }, 380);
     }
 
     function pickItem(item) {
       if (!item) return;
+      clearTimeout(debounceTimer);
+      liveController?.abort();
       input.value = item.query;
       list.hidden = true;
       document.querySelector('#sheet-body [data-disc="find"]')?.click();
     }
 
-    input.addEventListener('focus', () => renderList(''));
-    input.addEventListener('click', () => { if (list.hidden) renderList(input.value); });
-    input.addEventListener('input', () => renderList(input.value));
+    input.addEventListener('focus', () => renderList('', false));
+    input.addEventListener('click', () => { if (list.hidden) renderList(input.value, input.value.trim().length >= 2); });
+    input.addEventListener('input', () => renderList(input.value, true));
     input.addEventListener('keydown', e => {
       if (e.key === 'Escape') {
         list.hidden = true;
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
-        if (list.hidden) renderList(input.value);
+        if (list.hidden) renderList(input.value, false);
         else highlight(activeIdx + 1);
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
@@ -333,7 +491,7 @@
       pickItem(currentMatches[Number(btn.dataset.prefI)]);
     });
     input.addEventListener('blur', () => {
-      setTimeout(() => { list.hidden = true; }, 140);
+      setTimeout(() => { list.hidden = true; }, 150);
     });
   }
 

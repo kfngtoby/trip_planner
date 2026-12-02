@@ -20,7 +20,7 @@
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
 }
-/* Searchable preference pins dropdown in Find Nearby */
+/* Searchable preference pins + whole-Japan live dropdown in Find Nearby */
 .disc-pref-wrap {
   position: relative;
   width: 100%;
@@ -36,4 +36,11 @@
 .disc-pref-dropdown {
   z-index: 1100 !important;
   max-height: 240px !important;
+}
+.disc-pref-meta {
+  padding: 5px 10px;
+  font-size: 11px;
+  color: var(--muted, #5d6874);
+  border-top: 1px solid var(--line, #dfe3e6);
+  text-align: right;
 }
