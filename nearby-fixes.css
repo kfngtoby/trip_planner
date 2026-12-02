@@ -37,7 +37,9 @@ input[type="date"]::-webkit-date-and-time-value{text-align:left!important;margin
 #week-bar .slider-inner{padding:0 12px!important;box-sizing:border-box!important}
 #week-bar input[type="range"]{display:block!important;width:100%!important;box-sizing:border-box!important;margin:2px 0!important;padding:0!important}
 .days-ticks,#week-bar .ticks{display:flex!important;width:100%!important;box-sizing:border-box!important;justify-content:space-between!important;align-items:center!important;padding:0 10px!important;gap:0!important;overflow:visible!important}
-.days-tick,#week-bar .ticks>*{flex:0 0 0px!important;width:0!important;min-width:0!important;padding:3px 0!important;font-size:11px!important;display:inline-flex!important;justify-content:center!important;align-items:center!important;text-align:center!important;white-space:nowrap!important;overflow:visible!important}
+.days-tick,#week-bar .ticks>*{flex:0 0 0px!important;width:0!important;min-width:0!important;padding:3px 0!important;font-size:11px!important;display:inline-flex!important;flex-direction:column!important;justify-content:center!important;align-items:center!important;text-align:center!important;white-space:nowrap!important;overflow:visible!important;background:transparent!important}
+.days-tick.on,.days-tick[aria-pressed="true"],#week-bar .ticks>*.on,#week-bar .ticks>*[aria-pressed="true"],#week-bar .ticks>*.active{background:transparent!important;color:#0e7490!important;font-weight:800!important}
+.days-tick.on *,.days-tick[aria-pressed="true"] *,#week-bar .ticks>*.on *,#week-bar .ticks>*[aria-pressed="true"] *,#week-bar .ticks>*.active *{color:#0e7490!important;font-weight:800!important}
 /* Days tab (#panel-days and .view-days): hide redundant range bar, sharpen top-right day description color, style moved Expand/Collapse & + Day after */
 #panel-days .days-range,#panel-days input[type="range"],.view-days .days-range,.view-days input[type="range"]{display:none!important}
 #panel-days .days-bar .slider-label,#panel-days .days-slider-label,#panel-days .days-bar small,#panel-days .days-head-desc,#panel-days .days-scroll-label,#panel-days .days-bar-label,.view-days .days-bar .slider-label,.view-days .days-slider-label,.view-days .days-bar small,.view-days .days-head-desc,.view-days .days-scroll-label,.view-days .days-bar-label{color:#0e7490!important;font-weight:600!important}
@@ -120,8 +122,8 @@ nav.tabs,.tab-bar,.bottom-nav{z-index:40!important}
 .a2hs-step strong{display:block;font-size:14px;color:var(--ink,#18212b);margin-bottom:2px}
 .a2hs-step small{display:block;font-size:12px;color:var(--muted,#5d6874);line-height:1.35}
 /* Find Nearby: bigger map with expand toggle */
-.disc-map{position:relative;height:36dvh!important;min-height:260px;max-height:380px;border-radius:12px;overflow:hidden}
-.disc-map.disc-map-big{height:56dvh!important;max-height:none}
+.disc-map{position:relative;height:42dvh!important;min-height:260px;max-height:440px;border-radius:12px;overflow:hidden}
+.disc-map.disc-map-big{height:62dvh!important;max-height:none}
 .disc-map-toggle{position:absolute;top:8px;right:8px;z-index:1000;min-height:36px;padding:0 12px;border-radius:999px;box-shadow:0 1px 5px #0003}
 /* Already-visited toggle: 26px visual circle with 44px touch area */
 .visit-chk{position:relative;flex:0 0 26px!important;width:26px!important;height:26px!important;min-width:26px!important;min-height:26px!important;padding:0!important;margin:0 0 0 8px;border-radius:999px!important;border:1.8px solid #9aa3ad!important;background:#fff!important;color:#fff!important;font-size:13px!important;font-weight:700;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation;align-self:center}

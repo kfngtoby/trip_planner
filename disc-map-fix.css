@@ -44,3 +44,33 @@
   border-top: 1px solid var(--line, #dfe3e6);
   text-align: right;
 }
+/* Highlighted Find Nearby card pinned right below the map */
+.discover article.disc-on {
+  border: 2px solid #0891b2 !important;
+  background: #f0fdfa !important;
+  box-shadow: 0 4px 14px rgba(8, 145, 178, 0.14) !important;
+}
+/* Maximize iPhone / mobile screen space when Find Nearby sheet is open */
+#sheet:has(.discover) {
+  width: 100vw !important;
+  max-width: 100vw !important;
+  height: 96dvh !important;
+  max-height: 96dvh !important;
+  margin: auto 0 0 0 !important;
+  border-radius: 14px 14px 0 0 !important;
+}
+#sheet:has(.discover) #sheet-form {
+  height: 100% !important;
+  max-height: 100% !important;
+}
+#sheet:has(.discover) .sheet-head {
+  padding: 8px 12px 6px !important;
+}
+#sheet:has(.discover) #sheet-body {
+  padding: 6px 10px calc(16px + env(safe-area-inset-bottom, 0px)) !important;
+  flex: 1 1 0 !important;
+  max-height: none !important;
+}
+#sheet:has(.discover) .sheet-foot {
+  display: none !important;
+}

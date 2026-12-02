@@ -1,7 +1,8 @@
 'use strict';
 /* Find Nearby fixes: improved categories, Enter key runs the search, localized Expand/Collapse toggle,
    integer-step one-handed double-tap-and-drag zoom (fixes tile blanking on zoom),
-   and 2-tier bilingual (EN / ZH) whole-Japan searchable preference pins dropdown with exact coordinate pass-through. */
+   2-tier bilingual (EN / ZH) whole-Japan searchable preference pins dropdown with exact coordinate pass-through,
+   and auto-pinning clicked map dot's card right below #disc-map. */
 (function () {
   const isZh = () => typeof language !== 'undefined' && language === 'zh';
 
@@ -240,6 +241,17 @@
         prevDiscover(tr, dayId, mode);
       }
     };
+  }
+
+  /* Move the clicked Find Nearby map pin's card (article.disc-on) directly below #disc-map */
+  function pinActiveCardBelowMap() {
+    const map = document.getElementById('disc-map');
+    const active = document.querySelector('#sheet-body .discover article.disc-on');
+    if (!map || !active) return;
+    if (map.nextElementSibling !== active) {
+      map.insertAdjacentElement('afterend', active);
+      active.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
   }
 
   /* One-handed double-tap-and-drag zoom using integer zoom steps (+1 / -1) so OSM tiles never blank out */
@@ -540,6 +552,7 @@
   function addControls() {
     hookLeaflet();
     enhanceAreaInput();
+    pinActiveCardBelowMap();
     const map = document.getElementById('disc-map');
     if (!map || map.hidden) return;
     attachDoubleTapDragZoom(map);
@@ -569,6 +582,13 @@
 
   window.addEventListener('DOMContentLoaded', () => {
     const el = body();
-    if (el) new MutationObserver(addControls).observe(el, { childList: true, subtree: true });
+    if (el) {
+      new MutationObserver(addControls).observe(el, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['class']
+      });
+    }
   });
 })();
