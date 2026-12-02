@@ -1,6 +1,6 @@
 'use strict';
 /* New/Import trip UX fixes, searchable currency combobox (Trip & Expense with Tab/Arrow support),
-   live Hong Kong Traditional Chinese translation for user-entered .user-text events,
+   live Hong Kong Traditional Chinese translation for all user-entered itinerary & pin text,
    prominent Add member button, aqua Share button in a clean 2-row trip header (even when sync is off),
    docked pull-tab, minimalistic pin-anchored Overview callout, 1-2-3 route travel modes,
    and clean trip-switch state resets. */
@@ -14,7 +14,7 @@
     return list.map(c => `<option value="${esc(c)}" ${c === cur ? 'selected' : ''}>${esc(c)}</option>`).join('');
   }
 
-  /* Live Hong Kong Traditional Chinese translation for manually-entered .user-text elements */
+  /* Live Hong Kong Traditional Chinese translation for user-entered itinerary items & map pins */
   const HK_CACHE_KEY = 'trips_zh_hk_cache_v1';
   const HK_GLOSSARY = [
     [/飯店/g, '酒店'], [/計程車/g, '的士'], [/公車/g, '巴士'], [/捷運/g, '地鐵'],
@@ -22,6 +22,13 @@
     [/伴手禮/g, '手信'], [/逛街/g, '行街'], [/宵夜/g, '消夜'], [/早午餐/g, 'Brunch'],
     [/拉麵店/g, '拉麵店'], [/美術館/g, '美術館'], [/車站/g, '車站']
   ];
+  const TRANSLATE_SEL = [
+    '.user-text', '.stop-title', '.stop-name', '.stop-note',
+    '.day-head h3', '.day-head small', '.day-title', '.day-place',
+    '.place-text strong', '.place-text small', '.pi-name',
+    '.spot-head strong', '.cat-group li strong', '.cat-group li small',
+    '.trip-row strong'
+  ].join(', ');
   let hkCache = (() => {
     try { return JSON.parse(localStorage.getItem(HK_CACHE_KEY) || '{}'); } catch { return {}; }
   })();
@@ -30,7 +37,7 @@
   function saveHkCache() {
     try {
       const keys = Object.keys(hkCache);
-      if (keys.length > 400) keys.slice(0, keys.length - 350).forEach(k => delete hkCache[k]);
+      if (keys.length > 500) keys.slice(0, keys.length - 420).forEach(k => delete hkCache[k]);
       localStorage.setItem(HK_CACHE_KEY, JSON.stringify(hkCache));
     } catch {}
   }
@@ -43,9 +50,10 @@
 
   function needsZhTranslation(text) {
     const s = (text || '').trim();
-    if (!s || s.length < 2 || s.length > 300) return false;
+    if (!s || s.length < 2 || s.length > 320) return false;
     if (!/[A-Za-z]{2,}/.test(s)) return false;
-    if (/^(HKD|JPY|USD|EUR|GBP|TWD|KRW|CNY|SGD|AUD|CAD|THB|CHF|NZD|MYR|Day\s*\d+|W\d+)$/i.test(s)) return false;
+    if (/^(HKD|JPY|USD|EUR|GBP|TWD|KRW|CNY|SGD|AUD|CAD|THB|CHF|NZD|MYR|Day\s*\d+|D\d+|W\d+|JR|OK|EN|KM)$/i.test(s)) return false;
+    if (/^https?:\/\//i.test(s)) return false;
     return true;
   }
 
@@ -84,12 +92,18 @@
     try { return await p; } finally { hkInFlight.delete(text); }
   }
 
+  let transTimer = null;
+  function scheduleTranslation() {
+    clearTimeout(transTimer);
+    transTimer = setTimeout(applyLiveUserTextTranslation, 120);
+  }
+
   function applyLiveUserTextTranslation() {
     const isZh = typeof language !== 'undefined' && language === 'zh';
-    const nodes = document.querySelectorAll('.user-text');
+    const nodes = document.querySelectorAll(TRANSLATE_SEL);
     const pending = [];
     nodes.forEach(el => {
-      if (el.closest('input, textarea, select, [contenteditable="true"], .share-aqua-btn, .members-cta, .rp-mode-pill')) return;
+      if (el.closest('input, textarea, select, [contenteditable="true"], .share-aqua-btn, .members-cta, .rp-mode-pill, .disc-pref-dropdown, .cur-dropdown')) return;
       if (el.children.length > 0) return;
       if (!isZh) {
         if (el.dataset.origText !== undefined) {
@@ -102,13 +116,13 @@
       if (!needsZhTranslation(orig)) return;
       el.dataset.origText = orig;
       if (hkCache[orig]) {
-        el.textContent = hkCache[orig];
+        if (el.textContent !== hkCache[orig]) el.textContent = hkCache[orig];
       } else {
         pending.push({ el, orig });
       }
     });
     if (!isZh || !pending.length) return;
-    const unique = [...new Set(pending.map(x => x.orig))].slice(0, 35);
+    const unique = [...new Set(pending.map(x => x.orig))].slice(0, 80);
     unique.forEach(text => {
       translateToHk(text).then(zhText => {
         if (typeof language === 'undefined' || language !== 'zh') return;
@@ -119,6 +133,15 @@
         });
       });
     });
+  }
+
+  function watchAppForTranslation() {
+    const appEl = document.getElementById('app');
+    if (!appEl || appEl.dataset.zhWatched) return;
+    appEl.dataset.zhWatched = '1';
+    new MutationObserver(() => {
+      if (typeof language !== 'undefined' && language === 'zh') scheduleTranslation();
+    }).observe(appEl, { childList: true, subtree: true });
   }
 
   /* Searchable currency combobox */
@@ -479,6 +502,7 @@
     dockPullTab();
     watchSpotCard();
     watchSheetForCurrency();
+    watchAppForTranslation();
     updateRouteModesUI();
     applyLiveUserTextTranslation();
   }
