@@ -1,6 +1,6 @@
 // Caches the app so it opens without signal (e.g. on a train in Japan).
-// Deploy: bump V here AND the ?v= ids in index.html (same value), e.g. with: sed -i 's/108-japan-live-autocomplete/NEW/g' sw.js index.html
-const V = '108-japan-live-autocomplete';
+// Deploy: bump V here AND the ?v= ids in index.html (same value), e.g. with: sed -i 's/109-exact-pin-coords-and-slider/NEW/g' sw.js index.html
+const V = '109-exact-pin-coords-and-slider';
 const VERSION = 'trips-v' + V;
 const q = f => f + '?v=' + V;
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', q('style.css'), q('ios.css'), q('nearby-fixes.css'), q('disc-map-fix.css'),

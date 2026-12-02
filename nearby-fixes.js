@@ -1,36 +1,54 @@
 'use strict';
 /* Find Nearby fixes: improved categories, Enter key runs the search, localized Expand/Collapse toggle,
    integer-step one-handed double-tap-and-drag zoom (fixes tile blanking on zoom),
-   and 2-tier bilingual (EN / ZH) whole-Japan searchable preference pins dropdown with latency readout. */
+   and 2-tier bilingual (EN / ZH) whole-Japan searchable preference pins dropdown with exact coordinate pass-through. */
 (function () {
   const isZh = () => typeof language !== 'undefined' && language === 'zh';
 
-  /* Predefined preference area pins: [queryForGeocode, enLabel, zhLabel, extraKeywords] */
+  /* Predefined preference area pins: [query, enLabel, zhLabel, extraKeywords, lat, lon] */
   const PREF_PINS = [
-    ['Himeji Station', 'Himeji Station', '姬路・姬路站', 'himeji 姫路 姬路'],
-    ['Sannomiya Kobe', 'Kobe Sannomiya', '神戶・三宮', 'kobe sannomiya 神戸 三宮 神戶'],
-    ['Kitano Ijinkan Kobe', 'Kobe Kitano Ijinkan', '神戶・北野異人館', 'kitano ijinkan 北野 異人館'],
-    ['Meriken Park Kobe', 'Kobe Meriken Park / Harborland', '神戶・美利堅公園／Harborland', 'meriken harborland mosaic メリケン ハーバーランド'],
-    ['Akashi Station Hyogo', 'Akashi (Park & Uonotana)', '明石（明石公園・魚の棚）', 'akashi uonotana 明石 魚の棚'],
-    ['Suma Station Kobe', 'Suma (Beach & Sea World)', '須磨（須磨海岸・シーワールド）', 'suma seaworld 須磨'],
-    ['Umeda Osaka', 'Osaka Umeda', '大阪・梅田', 'osaka umeda 大阪 梅田'],
-    ['Namba Osaka', 'Osaka Namba / Shinsaibashi', '大阪・難波／心齋橋', 'osaka namba shinsaibashi 難波 心齋橋 心斎橋'],
-    ['Nipponbashi Osaka', 'Osaka Nipponbashi (Card Shops)', '大阪・日本橋（卡牌街）', 'nipponbashi otaroad pokemon 日本橋 卡牌'],
-    ['Tottori Station', 'Tottori Station', '鳥取・鳥取站', 'tottori 鳥取'],
-    ['Takamatsu Station', 'Takamatsu (Station / Kawaramachi)', '高松（高松站・瓦町）', 'takamatsu kagawa 高松 瓦町'],
-    ['Akihabara Tokyo', 'Tokyo Akihabara', '東京・秋葉原', 'tokyo akihabara akiba 秋葉原'],
-    ['Shibuya Tokyo', 'Tokyo Shibuya', '東京・涉谷', 'tokyo shibuya 渋谷 涉谷'],
-    ['Harajuku Tokyo', 'Tokyo Harajuku / Omotesando', '東京・原宿／表參道', 'tokyo harajuku omotesando 原宿 表參道 表参道'],
-    ['Shinjuku Tokyo', 'Tokyo Shinjuku', '東京・新宿', 'tokyo shinjuku 新宿'],
-    ['Ikebukuro Tokyo', 'Tokyo Ikebukuro', '東京・池袋', 'tokyo ikebukuro 池袋'],
-    ['Nakano Broadway Tokyo', 'Tokyo Nakano Broadway', '東京・中野百老匯', 'tokyo nakano broadway 中野'],
-    ['Ginza Tokyo', 'Tokyo Ginza', '東京・銀座', 'tokyo ginza 銀座'],
-    ['Asakusa Tokyo', 'Tokyo Asakusa / Skytree (Sumida)', '東京・淺草／晴空塔（墨田）', 'tokyo asakusa skytree sumida 淺草 浅草 晴空塔 墨田'],
-    ['Ueno Tokyo', 'Tokyo Ueno', '東京・上野', 'tokyo ueno 上野']
+    ['姫路駅', 'Himeji Station', '姬路・姬路站', 'himeji 姫路 姬路', 34.8271, 134.6907],
+    ['三宮駅', 'Kobe Sannomiya', '神戶・三宮', 'kobe sannomiya 神戸 三宮 神戶', 34.6942, 135.1950],
+    ['北野異人館街', 'Kobe Kitano Ijinkan', '神戶・北野異人館', 'kitano ijinkan 北野 異人館 kobe', 34.7010, 135.1913],
+    ['メリケンパーク', 'Kobe Meriken Park / Harborland', '神戶・美利堅公園／Harborland', 'meriken harborland mosaic メリケン ハーバーランド kobe', 34.6820, 135.1880],
+    ['明石駅', 'Akashi (Park & Uonotana)', '明石（明石公園・魚の棚）', 'akashi uonotana 明石 魚の棚', 34.6490, 134.9923],
+    ['須磨駅', 'Suma (Beach & Sea World)', '須磨（須磨海岸・シーワールド）', 'suma seaworld 須磨 kobe', 34.6435, 135.1250],
+    ['梅田駅', 'Osaka Umeda', '大阪・梅田', 'osaka umeda 大阪 梅田', 34.7025, 135.4959],
+    ['難波駅', 'Osaka Namba / Shinsaibashi', '大阪・難波／心齋橋', 'osaka namba shinsaibashi 難波 心齋橋 心斎橋', 34.6660, 135.5013],
+    ['日本橋オタロード', 'Osaka Nipponbashi (Otaroad)', '大阪・日本橋（卡牌街）', 'nipponbashi otaroad pokemon 日本橋 卡牌 osaka', 34.6617, 135.5050],
+    ['鳥取駅', 'Tottori Station', '鳥取・鳥取站', 'tottori 鳥取', 35.4937, 134.2262],
+    ['高松駅', 'Takamatsu (Station / Kawaramachi)', '高松（高松站・瓦町）', 'takamatsu kagawa 高松 瓦町', 34.3507, 134.0466],
+    ['秋葉原駅', 'Tokyo Akihabara', '東京・秋葉原', 'tokyo akihabara akiba 秋葉原', 35.6984, 139.7731],
+    ['渋谷駅', 'Tokyo Shibuya', '東京・涉谷', 'tokyo shibuya 渋谷 涉谷', 35.6580, 139.7016],
+    ['原宿駅', 'Tokyo Harajuku / Omotesando', '東京・原宿／表參道', 'tokyo harajuku omotesando 原宿 表參道 表参道', 35.6702, 139.7027],
+    ['新宿駅', 'Tokyo Shinjuku', '東京・新宿', 'tokyo shinjuku 新宿', 35.6896, 139.7006],
+    ['池袋駅', 'Tokyo Ikebukuro', '東京・池袋', 'tokyo ikebukuro 池袋', 35.7295, 139.7109],
+    ['中野ブロードウェイ', 'Tokyo Nakano Broadway', '東京・中野百老匯', 'tokyo nakano broadway 中野', 35.7091, 139.6657],
+    ['銀座駅', 'Tokyo Ginza', '東京・銀座', 'tokyo ginza 銀座', 35.6717, 139.7649],
+    ['東京スカイツリー', 'Tokyo Asakusa / Skytree (Sumida)', '東京・淺草／晴空塔（墨田）', 'tokyo asakusa skytree sumida 淺草 浅草 晴空塔 墨田', 35.7101, 139.8107],
+    ['上野駅', 'Tokyo Ueno', '東京・上野', 'tokyo ueno 上野', 35.7141, 139.7774]
   ];
 
+  /* Exact coordinate pass-through for discovery.js's Nominatim geocode call (prevents rate-limit / wrong-area fallback) */
+  let pendingPin = null;
+  if (typeof window.fetch === 'function' && !window.fetch._discPinWrapped) {
+    const origFetch = window.fetch.bind(window);
+    const wrappedFetch = function (resource, init) {
+      const url = typeof resource === 'string' ? resource : (resource && resource.url) || '';
+      if (pendingPin && Date.now() < pendingPin.expires && url.includes('nominatim.openstreetmap.org/search') && url.includes('limit=1')) {
+        const hit = pendingPin;
+        pendingPin = null;
+        const payload = JSON.stringify([{ lat: String(hit.lat), lon: String(hit.lon), name: hit.name }]);
+        return Promise.resolve(new Response(payload, { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      }
+      return origFetch(resource, init);
+    };
+    wrappedFetch._discPinWrapped = true;
+    window.fetch = wrappedFetch;
+  }
+
   /* Whole-Japan live autocomplete cache (localStorage, 7-day TTL, max 80 queries) */
-  const JP_CACHE_KEY = 'trips_jp_geo_v1';
+  const JP_CACHE_KEY = 'trips_jp_geo_v2';
   const JP_CACHE_TTL = 7 * 864e5;
   const JP_BBOX = '122.9,24.0,153.9,45.6';
 
@@ -58,14 +76,17 @@
     const seen = new Set();
     return (j.features || []).flatMap(f => {
       const p = f.properties || {};
+      const coords = f.geometry?.coordinates;
+      const lon = Array.isArray(coords) ? Number(coords[0]) : NaN;
+      const lat = Array.isArray(coords) ? Number(coords[1]) : NaN;
       const name = p.name || p.city || p.locality;
-      if (!name) return [];
+      if (!name || !Number.isFinite(lat) || !Number.isFinite(lon)) return [];
       const parts = [name, p.city && p.city !== name ? p.city : '', p.state && p.state !== p.city && p.state !== name ? p.state : ''].filter(Boolean);
       const label = parts.join(', ');
       const k = label.toLowerCase();
       if (seen.has(k)) return [];
       seen.add(k);
-      return [{ query: parts.slice(0, 2).join(' '), label: '🗾 ' + label, hay: k, isLive: true }];
+      return [{ query: parts.slice(0, 2).join(' '), label: '🗾 ' + label, hay: k, lat, lon, isLive: true }];
     });
   }
 
@@ -77,6 +98,9 @@
     const arr = await r.json();
     const seen = new Set();
     return (arr || []).flatMap(h => {
+      const lat = Number(h.lat);
+      const lon = Number(h.lon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return [];
       const raw = String(h.display_name || h.name || '').split(',').map(s => s.trim()).filter(Boolean);
       const trimmed = raw.filter(s => !/^(日本|Japan|\d{3}-?\d{4})$/i.test(s)).slice(0, 3);
       const label = trimmed.join(zh ? '・' : ', ');
@@ -84,7 +108,7 @@
       const k = label.toLowerCase();
       if (seen.has(k)) return [];
       seen.add(k);
-      return [{ query: trimmed.slice(0, 2).join(' '), label: '🗾 ' + label, hay: k, isLive: true }];
+      return [{ query: trimmed.slice(0, 2).join(' '), label: '🗾 ' + label, hay: k, lat, lon, isLive: true }];
     });
   }
 
@@ -341,13 +365,15 @@
     }, { passive: true });
   }
 
-  /* Build bilingual preference list: predefined hubs + current trip's pinned spots */
+  /* Build bilingual preference list: predefined hubs + current trip's pinned spots (all with exact lat/lon) */
   function getPrefItems() {
     const zh = isZh();
-    const items = PREF_PINS.map(([q, en, zhL, kw]) => ({
+    const items = PREF_PINS.map(([q, en, zhL, kw, lat, lon]) => ({
       query: q,
       label: zh ? zhL : en,
       hay: (q + ' ' + en + ' ' + zhL + ' ' + kw).toLowerCase(),
+      lat,
+      lon,
       isTrip: false
     }));
     const seen = new Set(items.map(x => x.label.toLowerCase()));
@@ -364,6 +390,8 @@
             query: s.jp || s.name,
             label: '📍 ' + label,
             hay: [s.name, s.jp, s.city].filter(Boolean).join(' ').toLowerCase(),
+            lat: s.lat,
+            lon: s.lon,
             isTrip: true
           });
         });
@@ -456,7 +484,13 @@
       if (!item) return;
       clearTimeout(debounceTimer);
       liveController?.abort();
-      input.value = item.query;
+      const cleanName = item.label.replace(/^[📍🗾]\s*/, '');
+      if (Number.isFinite(item.lat) && Number.isFinite(item.lon)) {
+        pendingPin = { lat: item.lat, lon: item.lon, name: cleanName, expires: Date.now() + 8000 };
+      } else {
+        pendingPin = null;
+      }
+      input.value = cleanName;
       list.hidden = true;
       document.querySelector('#sheet-body [data-disc="find"]')?.click();
     }

@@ -32,13 +32,12 @@ input[type="date"]::-webkit-date-and-time-value{text-align:left!important;margin
 .pair{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;gap:10px!important}
 .pair>*,.pair label,.pair input,.pair select{min-width:0!important;max-width:100%!important;width:100%!important;box-sizing:border-box!important}
 @media (max-width:480px){.pair{grid-template-columns:1fr!important}}
-/* Overview day slider: anchor offsetLeft inside #slider-track (fixes PC jump-to-end bug) */
+/* Overview day slider: pixel-perfect alignment between range thumb center (10px..100%-10px) and day ticks below */
 #slider-track{position:relative!important}
+#week-bar .slider-inner{padding:0 12px!important;box-sizing:border-box!important}
 #week-bar input[type="range"]{display:block!important;width:100%!important;box-sizing:border-box!important;margin:2px 0!important;padding:0!important}
-.days-ticks{display:flex!important;width:100%!important;box-sizing:border-box!important;justify-content:space-between!important;gap:2px!important;overflow:hidden!important}
-.days-tick{flex:1 1 0!important;min-width:0!important;padding:3px 1px!important;font-size:11px!important;text-align:center!important;white-space:nowrap!important;overflow:hidden!important}
-#week-bar .ticks{width:100%!important;box-sizing:border-box!important}
-#week-bar .slider-inner{padding:0 2px;box-sizing:border-box}
+.days-ticks,#week-bar .ticks{display:flex!important;width:100%!important;box-sizing:border-box!important;justify-content:space-between!important;align-items:center!important;padding:0 10px!important;gap:0!important;overflow:visible!important}
+.days-tick,#week-bar .ticks>*{flex:0 0 0px!important;width:0!important;min-width:0!important;padding:3px 0!important;font-size:11px!important;display:inline-flex!important;justify-content:center!important;align-items:center!important;text-align:center!important;white-space:nowrap!important;overflow:visible!important}
 /* Days tab (#panel-days and .view-days): hide redundant range bar, sharpen top-right day description color, style moved Expand/Collapse & + Day after */
 #panel-days .days-range,#panel-days input[type="range"],.view-days .days-range,.view-days input[type="range"]{display:none!important}
 #panel-days .days-bar .slider-label,#panel-days .days-slider-label,#panel-days .days-bar small,#panel-days .days-head-desc,#panel-days .days-scroll-label,#panel-days .days-bar-label,.view-days .days-bar .slider-label,.view-days .days-slider-label,.view-days .days-bar small,.view-days .days-head-desc,.view-days .days-scroll-label,.view-days .days-bar-label{color:#0e7490!important;font-weight:600!important}
