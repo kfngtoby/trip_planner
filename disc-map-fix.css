@@ -44,6 +44,28 @@
   border-top: 1px solid var(--line, #dfe3e6);
   text-align: right;
 }
+/* Compact 1-row swipeable category pills in Find Nearby (saves ~100px on iPhone) */
+.discover .disc-chips {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  overflow-x: auto !important;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  gap: 6px !important;
+  padding: 2px 0 4px !important;
+  margin: 2px 0 !important;
+}
+.discover .disc-chips::-webkit-scrollbar {
+  display: none;
+}
+.discover .disc-chips button {
+  flex: 0 0 auto !important;
+  min-height: 30px !important;
+  padding: 0 10px !important;
+  font-size: 12px !important;
+  white-space: nowrap !important;
+  border-radius: 999px !important;
+}
 /* Highlighted Find Nearby card pinned right below the map */
 .discover article.disc-on {
   border: 2px solid #0891b2 !important;

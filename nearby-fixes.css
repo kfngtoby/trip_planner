@@ -60,11 +60,12 @@ input[type="date"]::-webkit-date-and-time-value{text-align:left!important;margin
 .groupby-bar .gb-pill{min-height:30px!important;padding:0 11px!important;border-radius:999px!important;border:1px solid var(--line,#dfe3e6)!important;background:var(--card,#fff)!important;color:var(--ink,#18212b)!important;font-size:12px!important;font-weight:600!important}
 .groupby-bar .gb-pill[aria-pressed="true"]{background:#0891b2!important;border-color:#0891b2!important;color:#fff!important}
 .gb-dot{display:inline-block;width:10px;height:10px;border-radius:999px;flex:0 0 10px}
-/* Overview map floating toolbar: right-align when it fits, scroll cleanly from left without clipping when narrow */
+/* Overview map floating toolbar: clear collapsed pull-tab and never clip Find Nearby on narrow screens */
 .map-bar,.map-tools,.map-ctrls,.gl-map-bar,#map-bar,.map-top-bar{left:6px!important;right:6px!important;width:auto!important;max-width:calc(100vw - 12px)!important;top:26px!important;padding:0!important;gap:4px!important;box-sizing:border-box!important;display:flex!important;flex-wrap:nowrap!important;align-items:center!important;justify-content:flex-start!important;overflow-x:auto!important;-webkit-overflow-scrolling:touch;scrollbar-width:none}
 .map-ctrls>*:first-child{margin-left:auto!important}
+@media (max-width:640px){.map-ctrls>*:first-child{margin-left:0!important}}
 .map-ctrls::-webkit-scrollbar{display:none}
-body.hdr-collapsed .map-bar,body.hdr-collapsed .map-tools,body.hdr-collapsed .map-ctrls,body.hdr-collapsed .gl-map-bar,body.hdr-collapsed #map-bar,body.hdr-collapsed .map-top-bar{top:calc(var(--safe-t,env(safe-area-inset-top,0px)) + 26px)!important}
+body.hdr-collapsed .map-bar,body.hdr-collapsed .map-tools,body.hdr-collapsed .map-ctrls,body.hdr-collapsed .gl-map-bar,body.hdr-collapsed #map-bar,body.hdr-collapsed .map-top-bar{top:calc(var(--safe-t,env(safe-area-inset-top,0px)) + 38px)!important}
 .map-ctrls .map-btn{flex:0 0 auto!important;padding:0 8px!important;font-size:12px!important;white-space:nowrap!important}
 /* 1-2-3 Numbered Route panel & mode pills: clear bottom-right zoom buttons and wrap cleanly */
 .route-panel{right:52px!important;max-height:46%!important;overflow-y:auto!important;-webkit-overflow-scrolling:touch}
@@ -75,7 +76,7 @@ body.hdr-collapsed .map-bar,body.hdr-collapsed .map-tools,body.hdr-collapsed .ma
 .cat-toggle .find-nearby,.cat-toggle [data-cat-none]{grid-column:1 / -1!important;width:100%!important;min-height:42px!important;justify-content:center!important}
 /* Overview .map-status banner: sit cleanly below .map-ctrls so route/pin hints never overlap Find Nearby */
 .map-status{top:72px!important;left:8px!important;right:8px!important;margin-right:0!important}
-body.hdr-collapsed .map-status{top:calc(var(--safe-t,env(safe-area-inset-top,0px)) + 72px)!important}
+body.hdr-collapsed .map-status{top:calc(var(--safe-t,env(safe-area-inset-top,0px)) + 84px)!important}
 .map-wrap,#map-wrap,.map-stage{overflow:hidden!important}
 nav.tabs,.tab-bar,.bottom-nav{z-index:40!important}
 /* Minimalistic pin-anchored Overview spot callout (sticks to clicked icon, no address or long note) */
