@@ -1,7 +1,8 @@
 'use strict';
 /* Offline Curated Japan Chains Pack (0 ms, works offline, auto-deduplicated with OSM & trip spots via discSame).
    Wraps allCatalog() so discovery.js automatically includes these chains in Find Nearby across all categories.
-   Also exposes window.JAPAN_CHAINS_API for future Firebase Cloud Function / Google Places Pro integration. */
+   Also exposes window.JAPAN_CHAINS_API for future Firebase Cloud Function / Google Places Pro integration,
+   and applies the Dec 28–30 Tokyo itinerary reorganization (Shinjuku/Shimokitazawa/Shibuya, Sunshine City, Chiyoda). */
 (function () {
   const C = (id, name, jp, city, lat, lon, type, label, tags = '') => ({
     id: 'jc_' + id,
@@ -100,4 +101,199 @@
     freeMonthlyLimit: 15,
     guestVisitLimit: 5
   };
+
+  /* Dec 28–30 Tokyo reorganization:
+     - d28 (Dec 28): Shinjuku + Shimokitazawa + Shibuya (Okadaya 8F Slowpoke Patch, LUMINE EST, SHIBUYA109)
+     - d29 (Dec 29): Ikebukuro Sunshine City All-in-One (Observatory, Pokémon Center, Gashapon, Ichiban Kuji, Card Stores)
+     - d30 (Dec 30): Chiyoda Day (Kanda Myojin / Imperial Palace, Akihabara Slowpoke hunt, Workman Ginza, Marunouchi lights) */
+  const NEW_SPOTS = [
+    {
+      id: 'meiji_jingu',
+      name: 'Meiji Jingu Shrine',
+      jp: '明治神宮',
+      city: 'Tokyo',
+      cat: 'sights',
+      lat: 35.6764,
+      lon: 139.6993,
+      note: '1-1 Yoyogikamizonocho, Shibuya · peaceful forested shrine walk & iconic torii photo spot.',
+      hours: 'Sunrise–Sunset',
+      link: 'https://www.meijijingu.or.jp/en/',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Meiji%20Jingu%20Shrine%20Tokyo',
+      days: ['d28']
+    },
+    {
+      id: 'shimokitazawa',
+      name: 'Shimokitazawa Vintage & Flipper\'s',
+      jp: '下北沢（古著街・Flipper\'s）',
+      city: 'Tokyo',
+      cat: 'fashion',
+      lat: 35.6617,
+      lon: 139.6681,
+      note: '4 min from Shibuya · vintage/thrift alleys (2nd Street, Flamingo, Bonus Track photo spot) + Flipper\'s soufflé pancakes.',
+      hours: '11:00–20:00',
+      link: '',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Shimokitazawa%20Station%20Tokyo',
+      days: ['d28']
+    },
+    {
+      id: 'shibuya_109',
+      name: 'SHIBUYA109',
+      jp: 'SHIBUYA109 渋谷',
+      city: 'Tokyo',
+      cat: 'fashion',
+      lat: 35.6595,
+      lon: 139.6987,
+      note: '2-29-1 Dogenzaka, Shibuya · iconic Japanese youth fashion mall.',
+      hours: '10:00–21:00',
+      link: 'https://www.shibuya109.jp/',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=SHIBUYA109%202-29-1%20Dogenzaka%20Shibuya%20Tokyo',
+      days: ['d28']
+    },
+    {
+      id: 'okadaya_shinjuku',
+      name: 'Okadaya Shinjuku Main Store 8F (Slowpoke Patch)',
+      jp: '新宿オカダヤ本店 8F',
+      city: 'Tokyo',
+      cat: 'slowpoke',
+      lat: 35.6915,
+      lon: 139.7016,
+      note: 'Slowpoke Seal/Iron-on Patch POS020 (JAN 4949038876262, ¥495) · 3-23-17 Shinjuku TF Bldg 8F · Closed Dec 31–Jan 2.',
+      hours: '10:30–20:30 (Closed Dec 31–Jan 2)',
+      link: 'https://www.okadaya.co.jp/shop/g/g4949038876262/',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Okadaya%20Shinjuku%20Main%20Store%203-23-17%20Shinjuku%20Tokyo',
+      days: ['d28']
+    },
+    {
+      id: 'lumine_est_shinjuku',
+      name: 'LUMINE EST Shinjuku',
+      jp: 'ルミネエスト新宿',
+      city: 'Tokyo',
+      cat: 'fashion',
+      lat: 35.6907,
+      lon: 139.7013,
+      note: '3-38-1 Shinjuku · directly above JR Shinjuku East Exit, 2 min from Okadaya · trendy fashion & cafés.',
+      hours: '11:00–21:00',
+      link: 'https://www.lumine.ne.jp/est/',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=LUMINE%20EST%20Shinjuku%203-38-1%20Shinjuku%20Tokyo',
+      days: ['d28']
+    },
+    {
+      id: 'sunshine_city',
+      name: 'Sunshine City & Tenbou-Park 60F',
+      jp: 'サンシャインシティ（展望パーク）',
+      city: 'Tokyo',
+      cat: 'sights',
+      lat: 35.7295,
+      lon: 139.7186,
+      note: '3-1 Higashi-Ikebukuro, Toshima-ku · Sunshine 60 Observatory 60F skyline/Mt. Fuji photo spot + shopping hub.',
+      hours: '10:00–21:00',
+      link: 'https://sunshinecity.jp/en/',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Sunshine%20City%203-1%20Higashi-Ikebukuro%20Toshima%20Tokyo',
+      days: ['d29']
+    },
+    {
+      id: 'gashapon_ichiban_ikebukuro',
+      name: 'Gashapon Dept Store & Ichiban Kuji Official Shop',
+      jp: 'ガシャポンのデパート・一番くじ公式ショップ 池袋総本店',
+      city: 'Tokyo',
+      cat: 'pokemon',
+      lat: 35.7292,
+      lon: 139.7192,
+      note: 'Sunshine City World Import Mart 3F · world\'s largest gacha hall (3,000+ machines) & Ichiban Kuji Official Shop.',
+      hours: '10:00–21:00',
+      link: 'https://bandainamco-am.co.jp/others/capsule-toy-store/',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Gashapon%20Department%20Store%20Ikebukuro%20Sunshine%20City',
+      days: ['d29']
+    },
+    {
+      id: 'ikebukuro_cards',
+      name: 'Ikebukuro Card Stores & Animate Flagship',
+      jp: '池袋カードショップ・アニメイト本店',
+      city: 'Tokyo',
+      cat: 'pokemon',
+      lat: 35.7305,
+      lon: 139.7155,
+      note: 'Card Labo, Fullcomp, Dragon Star, Animate Ikebukuro Flagship & BOOKOFF Sunshine along Sunshine 60-dori.',
+      hours: '11:00–21:00',
+      link: '',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Animate%20Ikebukuro%20Main%20Store%20Tokyo',
+      days: ['d29']
+    },
+    {
+      id: 'kanda_myojin',
+      name: 'Kanda Myojin Shrine & Imperial Palace',
+      jp: '神田明神・皇居二重橋',
+      city: 'Tokyo',
+      cat: 'sights',
+      lat: 35.7020,
+      lon: 139.7679,
+      note: 'Chiyoda daylight sightseeing & photo spot: Kanda Myojin vermilion gate (5 min from Akihabara) or Imperial Palace Nijubashi Bridge.',
+      hours: 'Open daytime',
+      link: 'https://www.kandamyoujin.or.jp/',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Kanda%20Myojin%20Shrine%20Chiyoda%20Tokyo',
+      days: ['d30']
+    }
+  ];
+
+  const NEW_DAYS = {
+    d28: {
+      title: 'Shinjuku, Shimokitazawa & Shibuya',
+      place: 'Shinjuku / Shimokitazawa / Shibuya',
+      items: [
+        { id: 'i28-1', time: '09:30–11:00', title: 'Meiji Jingu Shrine', note: 'Daylight sightseeing & forested torii photo spot', spotId: 'meiji_jingu' },
+        { id: 'i28-2', time: '11:15–13:30', title: 'Shimokitazawa vintage & Flipper\'s pancakes', note: '4 min from Shibuya · vintage alleys, Bonus Track photo spot & soufflé pancakes', spotId: 'shimokitazawa' },
+        { id: 'i28-3', time: '13:45–16:45', title: 'SHIBUYA109 & Pokémon Center Shibuya', note: 'SHIBUYA109 fashion + PARCO 6F Pokémon Center + Miyashita Park photo spot', spotId: 'shibuya_109' },
+        { id: 'i28-4', time: '17:15–18:15', title: 'Okadaya Shinjuku 8F · Slowpoke Patch', note: 'POS020 ヤドン シールワッペン (JAN 4949038876262 · ¥495) · Open until 20:30 (Closed Dec 31–Jan 2)', spotId: 'okadaya_shinjuku' },
+        { id: 'i28-5', time: '18:15–19:30', title: 'LUMINE EST Shinjuku', note: '2 min walk from Okadaya · JR Shinjuku East Exit fashion & dinner', spotId: 'lumine_est_shinjuku' },
+        { id: 'i28-6', time: '20:00–21:30', title: 'Roppongi Keyakizaka illuminations', note: 'Blue-and-white LED avenue framing Tokyo Tower — top winter night photo spot', spotId: 'roppongi_illum' }
+      ]
+    },
+    d29: {
+      title: 'Ikebukuro Sunshine City All-in-One',
+      place: 'Ikebukuro Sunshine City',
+      items: [
+        { id: 'i29-1', time: '10:00–11:15', title: 'Sunshine 60 Observatory Tenbou-Park', note: '東京都豊島区東池袋3丁目1 · 60F daylight skyline & Mt. Fuji photo spot', spotId: 'sunshine_city' },
+        { id: 'i29-2', time: '11:15–13:30', title: 'Pokémon Center Mega Tokyo', note: 'Sunshine City Alpa 2F · Pikachu Sweets & Pokémon Card Station', spotId: 'pokecen_mega' },
+        { id: 'i29-3', time: '13:30–15:00', title: 'Gashapon Dept Store & Ichiban Kuji', note: 'World Import Mart 3F · 3,000+ gacha machines & Ichiban Kuji Official Shop', spotId: 'gashapon_ichiban_ikebukuro' },
+        { id: 'i29-4', time: '15:00–17:30', title: 'Ikebukuro card stores, Animate & BOOKOFF', note: 'Card Labo, Fullcomp, Dragon Star, Animate Flagship & BOOKOFF Sunshine nearby', spotId: 'ikebukuro_cards' },
+        { id: 'i29-5', time: '18:30–20:30', title: 'Tokyo Skytree Town illuminations', note: 'After-sunset winter lights & dinner near Sumida Airbnb', spotId: 'skytree_solamachi' }
+      ]
+    },
+    d30: {
+      title: 'Chiyoda, Akihabara & Ginza',
+      place: 'Chiyoda / Akihabara / Ginza',
+      items: [
+        { id: 'i30-1', time: '09:30–11:00', title: 'Kanda Myojin Shrine & Imperial Palace', note: 'Chiyoda daylight sightseeing & photo spot (vermilion gate / Nijubashi Bridge)', spotId: 'kanda_myojin' },
+        { id: 'i30-2', time: '11:00–14:30', title: 'Akihabara Slowpoke card hunt', note: 'Hareruya2 Akihabara · Card Rush · Radio Kaikan — Slowpoke, Slowbro & Slowking singles', spotId: 'hareruya_akiba' },
+        { id: 'i30-3', time: '15:00–16:45', title: 'Workman Colors Ginza (Exitmelsa)', note: 'Exitmelsa 5F · affordable Japanese outdoor & winterwear', spotId: 'workman_tokyo' },
+        { id: 'i30-4', time: '17:00–19:30', title: 'Marunouchi illuminations & Tokyo Station', note: 'Champagne-gold Naka-dori winter lights + Tokyo Station brick facade night photo spot', spotId: 'marunouchi_illum' }
+      ]
+    }
+  };
+
+  function applyTokyoReorg(tr) {
+    if (!tr || !Array.isArray(tr.days) || !Array.isArray(tr.spots)) return false;
+    if (tr._tokyoReorg114) return false;
+    NEW_SPOTS.forEach(sp => {
+      if (!tr.spots.some(s => s.id === sp.id)) tr.spots.push({ ...sp });
+    });
+    ['d28', 'd29', 'd30'].forEach(did => {
+      const day = tr.days.find(d => d.id === did);
+      if (day && NEW_DAYS[did]) {
+        day.title = NEW_DAYS[did].title;
+        day.place = NEW_DAYS[did].place;
+        day.items = NEW_DAYS[did].items.map(x => ({ ...x }));
+      }
+    });
+    tr._tokyoReorg114 = true;
+    return true;
+  }
+
+  try {
+    if (typeof SEED_TRIP !== 'undefined') applyTokyoReorg(SEED_TRIP);
+    if (typeof db !== 'undefined' && Array.isArray(db.trips)) {
+      const tr = db.trips.find(t => t.id === 'trip-setouchi');
+      if (tr && applyTokyoReorg(tr) && typeof saveDb === 'function') saveDb();
+    }
+  } catch {}
 })();
