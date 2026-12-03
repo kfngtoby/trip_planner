@@ -1,10 +1,10 @@
 // Caches the app so it opens without signal (e.g. on a train in Japan).
-// Deploy: bump V here AND the ?v= ids in index.html (same value), e.g. with: sed -i 's/112-nearby-ux-and-chains/NEW/g' sw.js index.html
-const V = '112-nearby-ux-and-chains';
+// Deploy: bump V here AND the ?v= ids in index.html (same value), e.g. with: sed -i 's/113-chains-load-order/NEW/g' sw.js index.html
+const V = '113-chains-load-order';
 const VERSION = 'trips-v' + V;
 const q = f => f + '?v=' + V;
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', q('style.css'), q('ios.css'), q('nearby-fixes.css'), q('disc-map-fix.css'),
-  ...['locale', 'seed', 'seed-research', 'store', 'fashion-catalog', 'japan-chains', 'places', 'reco', 'fx', 'receipt', 'receipt-ocr-fixes', 'locate', 'splitter',
+  ...['locale', 'seed', 'seed-research', 'store', 'fashion-catalog', 'places', 'japan-chains', 'reco', 'fx', 'receipt', 'receipt-ocr-fixes', 'locate', 'splitter',
     'firebase-config', 'sync', 'ai', 'discovery', 'csv', 'xlsx', 'xlsx-v2', 'map-enhancements', 'backup-coords', 'app', 'slowpoke', 'nearby-fixes', 'visited', 'trip-ux-fixes', 'ux-feedback-fixes', 'pwa-onboarding'].map(n => q(n + '.js'))];
 const OPTIONAL = ['icons/slowpoke.png', 'slowpoke.png', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
   'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js',
