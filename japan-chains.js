@@ -2,7 +2,7 @@
 /* Offline Curated Japan Chains Pack (0 ms, works offline, auto-deduplicated with OSM & trip spots via discSame).
    Wraps allCatalog() so discovery.js automatically includes these chains in Find Nearby across all categories.
    Also exposes window.JAPAN_CHAINS_API for future Firebase Cloud Function / Google Places Pro integration,
-   and hooks into applySeedPatches() so loadDb() applies the Dec 24 Okayama & Dec 28–30 Tokyo updates to saved trips. */
+   and hooks into applySeedPatches() so loadDb() applies the Dec 24 Okayama, Dec 28–30 Tokyo & Tottori Snow Backup updates. */
 (function () {
   const C = (id, name, jp, city, lat, lon, type, label, tags = '') => ({
     id: 'jc_' + id,
@@ -268,7 +268,7 @@
     }
   };
 
-  /* Dec 24 (d24) Okayama & Kurashiki (Kiki & May + BEAMS/Nigel Cabourn/FORTY FIVE/Outlet + JR Pass transit) */
+  /* Dec 24 (d24) Okayama & Kurashiki */
   const OKAYAMA_SPOTS = [
     {
       id: 'okayama_korakuen',
@@ -399,6 +399,52 @@
     ]
   };
 
+  /* Backup Day: Tottori (If Snows on Dec 24) */
+  const TOTTORI_BACKUP_SPOTS = [
+    {
+      id: 'yakiniku_gyuoh',
+      name: 'Yakiniku Gyuoh (Tottori Wagyu)',
+      jp: '鳥取和牛 焼肉 牛王',
+      city: 'Tottori',
+      cat: 'food',
+      lat: 35.4938,
+      lon: 134.2268,
+      note: '111-1 Higashihonjicho, Tottori (steps from Tottori Station) · local Tottori Wagyu yakiniku & curry sets (¥1,000–6,000).',
+      hours: '11:00–22:00',
+      link: 'https://yakiniku-gyuoh.com/',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Yakiniku%20Gyuoh%20Tottori',
+      days: ['d24_tottori_backup']
+    },
+    {
+      id: 'takahama_cafe',
+      name: 'Takahama Café (Tottori Sand Dunes)',
+      jp: 'タカハマカフェ 鳥取砂丘',
+      city: 'Tottori',
+      cat: 'food',
+      lat: 35.5434,
+      lon: 134.2373,
+      note: '2164 Fukubecho Yuyama, Tottori · wooden Kengo Kuma café overlooking the Sand Dunes.',
+      hours: '10:00–17:00',
+      link: 'https://takahama-cafe.com/',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Takahama%20Cafe%20Tottori%20Sand%20Dunes',
+      days: ['d24_tottori_backup']
+    }
+  ];
+
+  const TOTTORI_BACKUP_DAY = {
+    id: 'd24_tottori_backup',
+    date: '',
+    title: 'Backup: Tottori (If Snows)',
+    place: 'Tottori (Snow Backup)',
+    items: [
+      { id: 'ibk-1', time: '08:00–09:30', title: 'Himeji → Tottori (Super Hakuto)', note: 'Super Hakuto limited express (FREE with JR Kansai WIDE Pass) — swap in if Dec 24 forecast shows snow!', spotId: 'sand_dunes' },
+      { id: 'ibk-2', time: '09:45–12:45', title: 'Tottori 3h Sightseeing Taxi · Route 2 (¥6,000)', note: 'Walk-in at Tottori Station Tourist Center (9:00–17:00) · Hakuto Shrine → Sand Dunes + Chairlift & Sand Museum → Tottori Castle Ruins (+¥500 cash parking)', spotId: 'sand_dunes' },
+      { id: 'ibk-3', time: '13:00–14:15', title: 'Yakiniku Gyuoh (Tottori Wagyu) / Takahama Café', note: 'Local Tottori Wagyu beef sets near Tottori Station (or Takahama Café at the dunes) · seafood-allergy-friendly', spotId: 'yakiniku_gyuoh' },
+      { id: 'ibk-4', time: '14:30–16:00', title: 'Sandshrew manhole & Card Kingdom', note: 'Hamasaka Sandshrew manhole + Card Kingdom Tottori Ekimae', spotId: 'cardkingdom' },
+      { id: 'ibk-5', time: 'Evening', title: 'Super Hakuto back to Himeji', note: 'Return to Himeji (JR Pass FREE) · Otemae Park Christmas Market & castle lights', spotId: 'himeji_castle' }
+    ]
+  };
+
   function applyTokyoReorg(tr) {
     if (!tr || !Array.isArray(tr.days) || !Array.isArray(tr.spots)) return false;
     if (tr._tokyoReorg114) return false;
@@ -438,11 +484,27 @@
     return true;
   }
 
+  function applyTottoriBackup(tr) {
+    if (!tr || !Array.isArray(tr.days) || !Array.isArray(tr.spots)) return false;
+    if (tr._tottoriBackup117) return false;
+    const isTarget = tr.id === 'trip-setouchi' || tr.days.some(d => d.date === '2026-12-24');
+    if (!isTarget) return false;
+    TOTTORI_BACKUP_SPOTS.forEach(sp => {
+      if (!tr.spots.some(s => s.id === sp.id)) tr.spots.push({ ...sp });
+    });
+    if (!tr.days.some(d => d.id === TOTTORI_BACKUP_DAY.id)) {
+      tr.days.push({ ...TOTTORI_BACKUP_DAY, items: TOTTORI_BACKUP_DAY.items.map(x => ({ ...x })) });
+    }
+    tr._tottoriBackup117 = true;
+    return true;
+  }
+
   /* Patch SEED_TRIP immediately */
   try {
     if (typeof SEED_TRIP !== 'undefined') {
       applyTokyoReorg(SEED_TRIP);
       applyOkayamaDec24(SEED_TRIP);
+      applyTottoriBackup(SEED_TRIP);
     }
   } catch {}
 
@@ -456,6 +518,7 @@
     try {
       if (applyTokyoReorg(tr)) changed = true;
       if (applyOkayamaDec24(tr)) changed = true;
+      if (applyTottoriBackup(tr)) changed = true;
     } catch {}
     return changed;
   };
