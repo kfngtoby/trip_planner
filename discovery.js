@@ -16,7 +16,7 @@ const discTerms={
  izakaya:'izakaya|居酒屋|pub|yakitori|焼き鳥',
  okonomi:'okonomiyaki|お好み焼|大阪燒|もんじゃ|takoyaki|たこ焼き',
  clothes:'clothes|fashion|boutique|vintage|thrift|furugi|second.?hand|2nd.?street|セカンドストリート|bookoff|ブックオフ|uniqlo|ユニクロ|\\bgu\\b|ジーユー|beams|outlet|アウトレット|mall|department_store|select|shoes|bags|hats|jewelry|denim|streetwear|古着|服飾|衣料|ファッション|セレクト',
- tcg:'trading.?cards|card.?shop|トレカ|カードショップ|ポケカ|卡牌|pokemon|pokémon|ポケモン|slowpoke|ヤドン|sandshrew|カードラボ|card.?labo|晴れる屋|hareruya|ドラゴンスター|dragon.?star|カードキングダム|card.?kingdom|card.?rush|カードラッシュ|ポケモンセンター|pokemon.?center|animate|アニメイト|mandarake|まんだらけ|yodobashi|ヨドバシ|bic.?camera|ビックカメラ|gashapon|ガシャポン|ichiban|一番くじ|furuichi|ふるいち|radio.?kaikan|ラジオ会館|bookoff|ブックオフ|hobby|toys|anime|collector|ホビー',
+ tcg:'trading.?cards|card.?shop|トレカ|カードショップ|ポケカ|卡牌|pokemon|pokémon|ポケモン|slowpoke|ヤドン|sandshrew|カードラボ|card.?labo|晴れる屋|hareruya|ドラゴンスター|dragon.?star|カードキングダム|card.?kingdom|card.?rush|カードラッシュ|card.?box|カードボックス|girafull|ジラフル|mint|ミント|ポケモンセンター|pokemon.?center|animate|アニメイト|mandarake|まんだらけ|yodobashi|ヨドバシ|bic.?camera|ビックカメラ|gashapon|ガシャポン|ichiban|一番くじ|furuichi|ふるいち|radio.?kaikan|ラジオ会館|bookoff|ブックオフ|hobby|toys|anime|collector|ホビー',
  budget:'100円|100.?yen|daiso|ダイソー|seria|セリア|cando|キャンドゥ|discount|budget.?store|variety_store|ディスカウント|don.?quijote|donki|ドン・キホーテ|loft|ロフト|hands|ハンズ|second.?hand|中古|平價|thrift|bookoff|ブックオフ|2nd.?street|aeon|イオン|department_store',
  beauty:'cosmetics|chemist|drugstore|pharmacy|beauty|perfumery|skincare|makeup|matsumoto|マツモトキヨシ|cosme|薬局|ドラッグ|美妝|コスメ',
  hobby:'hobby|collectibles|toys|anime|model|ホビー|中古玩具|アニメイト|まんだらけ',
@@ -45,7 +45,7 @@ const discBtn=(act,text)=>`<button type="button" data-disc="${act}">${esc(text)}
 const discOptions=(rows,value)=>rows.map(([id,en,zh])=>`<option value="${esc(id)}" ${id===value?'selected':''}>${esc(zh?discoveryLabel(en,zh):en)}</option>`).join('');
 const discArea=s=>discNorm(s).replaceAll('姫路','himeji').replaceAll('姬路','himeji');
 /* Spots with no coordinates (lat/lon NaN) still match by city, district name or note text, so they are not silently dropped. */
-const discDistrict={sannomiya:'kobe',三宮:'kobe',motomachi:'kobe',元町:'kobe',kitano:'kobe',北野:'kobe',神戸:'kobe',akihabara:'tokyo',秋葉原:'tokyo',nakano:'tokyo',中野:'tokyo',shibuya:'tokyo',渋谷:'tokyo',harajuku:'tokyo',原宿:'tokyo',ikebukuro:'tokyo',池袋:'tokyo',shinjuku:'tokyo',新宿:'tokyo',asakusa:'tokyo',浅草:'tokyo',kinshicho:'tokyo',錦糸町:'tokyo',machida:'tokyo',町田:'tokyo',kichijoji:'tokyo',吉祥寺:'tokyo',東京:'tokyo',姫路:'himeji',高松:'takamatsu',岡山:'okayama',倉敷:'kurashiki',鳥取:'tottori'};
+const discDistrict={sannomiya:'kobe',三宮:'kobe',motomachi:'kobe',元町:'kobe',kitano:'kobe',北野:'kobe',神戸:'kobe',akihabara:'tokyo',秋葉原:'tokyo',nakano:'tokyo',中野:'tokyo',shibuya:'tokyo',渋谷:'tokyo',harajuku:'tokyo',原宿:'tokyo',ikebukuro:'tokyo',池袋:'tokyo',shinjuku:'tokyo',新宿:'tokyo',asakusa:'tokyo',浅草:'tokyo',kinshicho:'tokyo',錦糸町:'tokyo',machida:'tokyo',町田:'tokyo',kichijoji:'tokyo',吉祥寺:'tokyo',東京:'tokyo',姫路:'himeji',高松:'takamatsu',岡山:'okayama',倉敷:'kurashiki',鳥取:'tottori',大阪:'osaka',難波:'osaka',心斎橋:'osaka',梅田:'osaka',日本橋:'osaka'};
 const discUnpinned=(p,area)=>{
  const ar=discArea(area);if(!ar)return false;
  const cc=discArea(p.city),hay=discArea([p.city,p.name,p.jp,p.note].join(' '));
@@ -141,8 +141,11 @@ function discover(tr, dayId, mode){
  const d=(tr.days||[]).find(x=>x.id===dayId)||(tr.days||[])[0]||{id:'',date:(typeof todayIso==='function'?todayIso():''),place:tr.name||'',items:[]};
  const z=discoveryLabel, food=mode==='food', title=food?z('Find food','找美食'):z('Find Nearby','搜尋附近');
  const anchorSpots=d.id&&typeof daySpots==='function'?daySpots(tr,d).filter(hasCoords):[];
- const first=anchorSpots[0]||null;
- let area=first?.city||((d.place||'').match(/(?:→|➜)\s*(.+)$/)?.[1])||d.place||'', point=first||null, anchor=first?.name||area, type='any', ref='', radius=2, sort='match', rating='prefer', budget='', pool=[], batch=[], seen=[], seq=0, status='', controller=null, dmap=null, game='', tb={buf:[],page:0,end:false,ja:''};
+ const destPlace=((d.place||'').match(/(?:→|➜)\s*(.+)$/)?.[1])||d.place||'';
+ const destKey=discArea(destPlace);
+ const nonTransit=anchorSpots.filter(s=>s.cat!=='train'&&s.cat!=='flight');
+ const first=(destKey&&nonTransit.find(s=>s.city&&destKey.includes(discArea(s.city))))||nonTransit[0]||anchorSpots[0]||null;
+ let area=first?.city||destPlace||'', point=first||null, anchor=first?.name||area, type='any', ref='', radius=2, sort='match', rating='prefer', budget='', pool=[], batch=[], seen=[], seq=0, status='', controller=null, dmap=null, game='', tb={buf:[],page:0,end:false,ja:''};
  if(food)status=z('Enter a location and press Search.','請輸入地點並按「搜尋」。');
  const sheet=$('#sheet'), body=$('#sheet-body');
  /* Keep each saved spot's own category (a Pokémon backup stays Pokémon). Spots already scheduled on any day are left out so results are new ideas. */
@@ -212,7 +215,7 @@ function discover(tr, dayId, mode){
     catch(err){if(!hit||!valid())throw err;rows=hit.rows;stale=true;}
    }
    rows=rows.map(r=>({...r,city:area}));
-   pool=[...local(),...rows];next(true);if(batch.length<3&&radius===2){radius=5;return search(false);}status=batch.length?(stale?z('Offline or busy: showing results saved earlier + saved places','離線或伺服器忙碌：顯示較早儲存的結果＋已儲存地點'):z('OpenStreetMap + saved places','OpenStreetMap ＋ 已儲存地點')):z('No matches. Try a wider area or import a place.','沒有結果，可擴大範圍或匯入地點。');render();
+   pool=[...local(),...rows];next(true);if(batch.length<3&&radius===2){radius=5;return search(false);}if(batch.length<3&&radius===5){radius=8;return search(false);}status=batch.length?(stale?z('Offline or busy: showing results saved earlier + saved places','離線或伺服器忙碌：顯示較早儲存的結果＋已儲存地點'):z('OpenStreetMap + saved places','OpenStreetMap ＋ 已儲存地點')):z('No matches. Try a wider area or import a place.','沒有結果，可擴大範圍或匯入地點。');render();
   }catch(e){if(!valid())return;status=!area&&!point?z('Enter an area or use Near me.','請輸入地區或使用我的位置。'):z('Live search unavailable. Showing local matches only.','即時搜尋暫不可用，只顯示本機結果。');render();}finally{clearTimeout(timer);}
  }
  /* Find food: build a Tabelog search for the user to open. Nothing is fetched from Tabelog.
