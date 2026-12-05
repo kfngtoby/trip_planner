@@ -655,5 +655,49 @@
     };
   }
 
-  window.addEventListener('DOMContentLoaded', () => setTimeout(decorateTripHeaderAndCards, 80));
+  /* Patch Jan 1 (d01) with Mitsui Outlet Park Kisarazu CASIO Fukubukuro battle plan */
+  function patchJan1Kisarazu() {
+    const KEY = 'trip_patch_kisarazu_d01_v1';
+    try {
+      if (localStorage.getItem(KEY) || typeof db === 'undefined' || !Array.isArray(db.trips)) return;
+      const tr = db.trips.find(t => t.id === 'trip-setouchi') || db.trips[0];
+      if (!tr || !Array.isArray(tr.days) || !Array.isArray(tr.spots)) return;
+      if (!tr.spots.some(s => s.id === 'casio_kisarazu')) {
+        tr.spots.push({
+          id: 'casio_kisarazu',
+          name: 'CASIO WATCH OUTLET · 三井 Outlet Park 木更津',
+          jp: 'CASIO WATCH OUTLET 三井アウトレットパーク 木更津',
+          city: 'Kisarazu',
+          cat: 'shopping',
+          lat: 35.4357,
+          lon: 139.9347,
+          hours: '元旦 07:00/07:30 先行開門 · 09:00–20:00',
+          link: 'https://mitsui-shopping-park.com/mop/kisarazu/shop/1145323.html',
+          gmaps: 'https://www.google.com/maps/search/?api=1&query=CASIO%20WATCH%20OUTLET%20Mitsui%20Outlet%20Park%20Kisarazu',
+          note: 'North Zone 8100 · 15萬(含稅16.5萬)/30萬(含稅33萬)官方福袋 · 支援Tax-Free（機場退稅制，帶實體護照＋信用卡）',
+          days: ['d01']
+        });
+      }
+      const d01 = tr.days.find(d => d.id === 'd01' || d.date === '2027-01-01');
+      if (d01) {
+        d01.title = '元旦木更津 CASIO 福袋 & 精品';
+        d01.place = 'Akihabara → Kisarazu → Tokyo';
+        d01.items = [
+          { id: 'i01-k1', time: '03:00–05:30', title: '秋葉原通宵車 → 千葉 → 袖ケ浦駅', note: 'JR中央・總武線終夜運転(秋葉原→千葉約50分) → 首班內房線(千葉→袖ケ浦約35分) · 到站先去洗手間', spotId: 'casio_kisarazu' },
+          { id: 'i01-k2', time: '05:30–06:10', title: '袖ケ浦駅北口步行 → 木更津 Outlet', note: '平路 3.4 km（約35–40分）零的士最快到場 · 直奔 North 1 或 North 4「先行ゲート」排隊', spotId: 'casio_kisarazu' },
+          { id: 'i01-k3', time: '07:00–08:45', title: '開門分頭衝：CASIO 整理券 ＋ 女生福袋', note: '你：直衝 North Zone 8100 領 15萬/30萬整理券（領券後勿離隊）\n女生：直衝 gelato pique / COACH / kate spade', spotId: 'casio_kisarazu' },
+          { id: 'i01-k4', time: '09:00–12:30', title: '開店結帳辦免稅 ＋ 逛精品區', note: '刷信用卡結帳＋出示實體護照辦 Tax-Free（機場退稅） · 順逛 LOEWE / CELINE / Lindt · 結束搭直達高速巴士(45分)回東京站', spotId: 'casio_kisarazu' },
+          { id: 'i01-k5', time: '17:00–20:00', title: '回墨田補眠 ＋ 晚間點燈晚餐', note: '晴空塔 Solamachi 或丸之內冬季點燈與晚餐', spotId: 'skytree_solamachi' }
+        ];
+        if (typeof saveDb === 'function') saveDb();
+        localStorage.setItem(KEY, '1');
+        if (typeof route === 'function') setTimeout(() => route(), 0);
+      }
+    } catch {}
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    setTimeout(patchJan1Kisarazu, 40);
+    setTimeout(decorateTripHeaderAndCards, 80);
+  });
 })();
