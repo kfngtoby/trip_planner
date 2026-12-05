@@ -2,7 +2,7 @@
 /* Offline Curated Japan Chains Pack (0 ms, works offline, auto-deduplicated with OSM & trip spots via discSame).
    Wraps allCatalog() so discovery.js automatically includes these chains in Find Nearby across all categories.
    Also exposes window.JAPAN_CHAINS_API for future Firebase Cloud Function / Google Places Pro integration,
-   applies the Dec 28–30 Tokyo reorganization, and updates Dec 24 (d24) to Okayama & Kurashiki. */
+   and hooks into applySeedPatches() so loadDb() applies the Dec 24 Okayama & Dec 28–30 Tokyo updates to saved trips. */
 (function () {
   const C = (id, name, jp, city, lat, lon, type, label, tags = '') => ({
     id: 'jc_' + id,
@@ -402,11 +402,14 @@
   function applyTokyoReorg(tr) {
     if (!tr || !Array.isArray(tr.days) || !Array.isArray(tr.spots)) return false;
     if (tr._tokyoReorg114) return false;
+    const isTarget = tr.id === 'trip-setouchi' || tr.days.some(d => d.date === '2026-12-28');
+    if (!isTarget) return false;
     NEW_SPOTS.forEach(sp => {
       if (!tr.spots.some(s => s.id === sp.id)) tr.spots.push({ ...sp });
     });
-    ['d28', 'd29', 'd30'].forEach(did => {
-      const day = tr.days.find(d => d.id === did);
+    ['d28', 'd29', 'd30'].forEach((did, idx) => {
+      const iso = ['2026-12-28', '2026-12-29', '2026-12-30'][idx];
+      const day = tr.days.find(d => d.id === did || d.date === iso);
       if (day && NEW_DAYS[did]) {
         day.title = NEW_DAYS[did].title;
         day.place = NEW_DAYS[did].place;
@@ -420,6 +423,8 @@
   function applyOkayamaDec24(tr) {
     if (!tr || !Array.isArray(tr.days) || !Array.isArray(tr.spots)) return false;
     if (tr._okayamaDec24_115) return false;
+    const isTarget = tr.id === 'trip-setouchi' || tr.days.some(d => d.date === '2026-12-24');
+    if (!isTarget) return false;
     OKAYAMA_SPOTS.forEach(sp => {
       if (!tr.spots.some(s => s.id === sp.id)) tr.spots.push({ ...sp });
     });
@@ -433,18 +438,25 @@
     return true;
   }
 
+  /* Patch SEED_TRIP immediately */
   try {
     if (typeof SEED_TRIP !== 'undefined') {
       applyTokyoReorg(SEED_TRIP);
       applyOkayamaDec24(SEED_TRIP);
     }
-    if (typeof db !== 'undefined' && Array.isArray(db.trips)) {
-      const tr = db.trips.find(t => t.id === 'trip-setouchi');
-      if (tr) {
-        const c1 = applyTokyoReorg(tr);
-        const c2 = applyOkayamaDec24(tr);
-        if ((c1 || c2) && typeof saveDb === 'function') saveDb();
-      }
-    }
   } catch {}
+
+  /* Hook into applySeedPatches() so loadDb() updates saved localStorage trips on startup */
+  const prevApplySeedPatches = typeof window.applySeedPatches === 'function' ? window.applySeedPatches : null;
+  window.applySeedPatches = function (tr) {
+    let changed = false;
+    if (prevApplySeedPatches) {
+      try { if (prevApplySeedPatches(tr)) changed = true; } catch {}
+    }
+    try {
+      if (applyTokyoReorg(tr)) changed = true;
+      if (applyOkayamaDec24(tr)) changed = true;
+    } catch {}
+    return changed;
+  };
 })();
