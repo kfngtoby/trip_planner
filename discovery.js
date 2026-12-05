@@ -4,7 +4,24 @@ const discoveryTypes = {
  food:[['any','Any','不限'],['ramen','Ramen','拉麵'],['sushi','Sushi','壽司'],['dessert','Café','咖啡甜品'],['udon','Udon','烏冬'],['yakiniku','Yakiniku','燒肉']],
  shop:[['any','All','全部'],['clothes','Fashion & vintage','時裝・古著'],['tcg','Pokémon & cards','寶可夢・卡牌'],['budget','100-yen & discount','百円・折扣'],['beauty','Beauty & drugstores','美妝藥妝'],['arcade','Arcade','遊樂場'],['food','Food & café','美食・咖啡']]
 };
-const discTerms={ramen:'ramen|ラーメン|拉麵|拉面|中華そば',sushi:'sushi|寿司|鮨|壽司',dessert:'dessert|cafe|café|coffee|スイーツ|喫茶|カフェ|甜品',local:'おでん|郷土料理|姫路グルメ',italian:'italian|pizza|pasta|イタリアン|ピザ|意大利',udon:'udon|うどん|烏冬',arcade:'arcade|game.cent|ゲームセンター|ゲーセン|アミューズメント|遊樂|電玩',yakiniku:'yakiniku|焼肉|焼き肉|燒肉',izakaya:'izakaya|居酒屋',okonomi:'okonomiyaki|お好み焼|大阪燒|もんじゃ',clothes:'clothes|fashion|boutique|古着|服飾|衣料|streetwear',tcg:'trading.cards|card.shop|トレカ|カードショップ|ポケカ|卡牌|pokemon|カードラボ|card.labo|晴れる屋|hareruya|ドラゴンスター|カードキングダム|card.kingdom|ポケモンセンター|pokemon.center|ホビー',budget:'100円|100.yen|daiso|ダイソー|セリア|cando|discount|budget store|ディスカウント|secondhand|中古|平價',beauty:'cosmetics|chemist|drugstore|pharmacy|薬局|ドラッグ|美妝',hobby:'hobby|collectibles|toys|ホビー|中古玩具',food:'restaurant|izakaya|食堂|レストラン|居酒屋|美食'};
+const discTerms={
+ ramen:'ramen|ラーメン|らーめん|拉麵|拉面|中華そば|つけ麺',
+ sushi:'sushi|寿司|鮨|壽司|回転寿司',
+ dessert:'dessert|cafe|café|coffee|bakery|pastry|ice.?cream|sweets|parfait|pancake|スイーツ|喫茶|カフェ|甜品|パンケーキ|パフェ',
+ local:'おでん|郷土料理|姫路グルメ',
+ italian:'italian|pizza|pasta|イタリアン|ピザ|パスタ|意大利',
+ udon:'udon|うどん|饂飩|烏冬',
+ arcade:'arcade|game.?cent|amusement_arcade|gigo|round1|taito|namco|sega|ゲームセンター|ゲーセン|アミューズメント|遊樂|電玩|ラウンドワン',
+ yakiniku:'yakiniku|焼肉|焼き肉|燒肉|wagyu|和牛|steak|ステーキ',
+ izakaya:'izakaya|居酒屋|pub|yakitori|焼き鳥',
+ okonomi:'okonomiyaki|お好み焼|大阪燒|もんじゃ|takoyaki|たこ焼き',
+ clothes:'clothes|fashion|boutique|vintage|thrift|furugi|second.?hand|2nd.?street|セカンドストリート|bookoff|ブックオフ|uniqlo|ユニクロ|\\bgu\\b|ジーユー|beams|outlet|アウトレット|mall|department_store|select|shoes|bags|hats|jewelry|denim|streetwear|古着|服飾|衣料|ファッション|セレクト',
+ tcg:'trading.?cards|card.?shop|トレカ|カードショップ|ポケカ|卡牌|pokemon|pokémon|ポケモン|slowpoke|ヤドン|sandshrew|カードラボ|card.?labo|晴れる屋|hareruya|ドラゴンスター|dragon.?star|カードキングダム|card.?kingdom|card.?rush|カードラッシュ|ポケモンセンター|pokemon.?center|animate|アニメイト|mandarake|まんだらけ|yodobashi|ヨドバシ|bic.?camera|ビックカメラ|gashapon|ガシャポン|ichiban|一番くじ|furuichi|ふるいち|radio.?kaikan|ラジオ会館|bookoff|ブックオフ|hobby|toys|anime|collector|ホビー',
+ budget:'100円|100.?yen|daiso|ダイソー|seria|セリア|cando|キャンドゥ|discount|budget.?store|variety_store|ディスカウント|don.?quijote|donki|ドン・キホーテ|loft|ロフト|hands|ハンズ|second.?hand|中古|平價|thrift|bookoff|ブックオフ|2nd.?street|aeon|イオン|department_store',
+ beauty:'cosmetics|chemist|drugstore|pharmacy|beauty|perfumery|skincare|makeup|matsumoto|マツモトキヨシ|cosme|薬局|ドラッグ|美妝|コスメ',
+ hobby:'hobby|collectibles|toys|anime|model|ホビー|中古玩具|アニメイト|まんだらけ',
+ food:'restaurant|fast_food|cafe|café|coffee|bakery|pastry|ice.?cream|pub|izakaya|ramen|udon|sushi|yakiniku|pizza|pasta|pancake|parfait|dessert|sweets|curry|tonkatsu|tempura|soba|食堂|レストラン|居酒屋|美食|カフェ|喫茶|スイーツ|ラーメン|うどん|寿司|焼肉|ピザ|和牛'
+};
 const discRef = {tcg:[['ポケカ シングル','Pokémon singles'],['ポケカ','Pokémon'],['ワンピースカード','One Piece'],['遊戯王','Yu-Gi-Oh!'],['MTG','MTG'],['シングル','Singles'],['未開封','Sealed']],clothes:[['古着','Vintage / second-hand'],['ストリート','Streetwear'],['ベーシック','Basics']],budget:[['100円','100-yen'],['discount','Discount'],['中古','Second-hand']]};
 const discJP={any:'',ramen:'ラーメン',sushi:'寿司',dessert:'カフェ スイーツ',local:'郷土料理',italian:'イタリアン',udon:'うどん',arcade:'ゲームセンター',yakiniku:'焼肉',izakaya:'居酒屋',okonomi:'お好み焼き',clothes:'古着 ファッション',tcg:'トレカ カードショップ',budget:'100円ショップ',beauty:'ドラッグストア',hobby:'ホビーショップ',food:'グルメ レストラン'};
 const discFixAll=()=>{try{return JSON.parse(localStorage.getItem('trip-disc-fix-v1'))||{}}catch{return {}}};
@@ -17,8 +34,9 @@ const discSame=(a,b)=>{
  return names(a).some(n=>names(b).includes(n)) && (hasCoords(a)&&hasCoords(b)?kmBetween(a,b)<.12:discArea(a.city)===discArea(b.city));
 };
 const discMatch=(p,type,ref='')=>{
- const text=[p.name,p.jp,p.tags,p.note,...(p.subs||[])].join(' ');
- if(type!=='any' && p.type!==type && !new RegExp(discTerms[type]||'(?!)','i').test(text)) return false;
+ const text=[p.name,p.jp,p.tags,p.label,p.note,...(p.subs||[])].join(' ');
+ const pType=p.type==='thrift'?'clothes':p.type==='hobby'?'tcg':p.type;
+ if(type!=='any' && pType!==type && !new RegExp(discTerms[type]||'(?!)','i').test(text)) return false;
  const aliases={'ポケカ シングル':'(?=.*(?:ポケカ|ポケモン|pok[eé]mon|寶可夢))(?=.*(?:シングル|singles))','ポケカ':'ポケカ|ポケモン|pok[eé]mon|寶可夢','ワンピースカード':'one piece|ワンピース','遊戯王':'遊戯王|yu.gi.oh','シングル':'シングル|singles','未開封':'未開封|sealed','古着':'古着|vintage|thrift|furugi|secondhand','中古':'中古|second.hand|thrift|furugi','discount':'discount|ディスカウント','100円':'100円|100.yen|daiso|ダイソー|セリア','ストリート':'streetwear|ストリート','ベーシック':'basics|ベーシック'};
  return !ref || new RegExp(aliases[ref]||ref,'i').test(text);
 };
@@ -27,7 +45,7 @@ const discBtn=(act,text)=>`<button type="button" data-disc="${act}">${esc(text)}
 const discOptions=(rows,value)=>rows.map(([id,en,zh])=>`<option value="${esc(id)}" ${id===value?'selected':''}>${esc(zh?discoveryLabel(en,zh):en)}</option>`).join('');
 const discArea=s=>discNorm(s).replaceAll('姫路','himeji').replaceAll('姬路','himeji');
 /* Spots with no coordinates (lat/lon NaN) still match by city, district name or note text, so they are not silently dropped. */
-const discDistrict={sannomiya:'kobe',三宮:'kobe',motomachi:'kobe',元町:'kobe',kitano:'kobe',北野:'kobe',神戸:'kobe',akihabara:'tokyo',秋葉原:'tokyo',nakano:'tokyo',中野:'tokyo',shibuya:'tokyo',渋谷:'tokyo',harajuku:'tokyo',原宿:'tokyo',ikebukuro:'tokyo',池袋:'tokyo',shinjuku:'tokyo',新宿:'tokyo',asakusa:'tokyo',浅草:'tokyo',kinshicho:'tokyo',錦糸町:'tokyo',machida:'tokyo',町田:'tokyo',kichijoji:'tokyo',吉祥寺:'tokyo',東京:'tokyo',姫路:'himeji',高松:'takamatsu',岡山:'okayama',鳥取:'tottori'};
+const discDistrict={sannomiya:'kobe',三宮:'kobe',motomachi:'kobe',元町:'kobe',kitano:'kobe',北野:'kobe',神戸:'kobe',akihabara:'tokyo',秋葉原:'tokyo',nakano:'tokyo',中野:'tokyo',shibuya:'tokyo',渋谷:'tokyo',harajuku:'tokyo',原宿:'tokyo',ikebukuro:'tokyo',池袋:'tokyo',shinjuku:'tokyo',新宿:'tokyo',asakusa:'tokyo',浅草:'tokyo',kinshicho:'tokyo',錦糸町:'tokyo',machida:'tokyo',町田:'tokyo',kichijoji:'tokyo',吉祥寺:'tokyo',東京:'tokyo',姫路:'himeji',高松:'takamatsu',岡山:'okayama',倉敷:'kurashiki',鳥取:'tottori'};
 const discUnpinned=(p,area)=>{
  const ar=discArea(area);if(!ar)return false;
  const cc=discArea(p.city),hay=discArea([p.city,p.name,p.jp,p.note].join(' '));
@@ -88,7 +106,16 @@ async function discOverpassFetch(q,signal){
  }
  throw last;
 }
-const discOsmRows=j=>(j.elements||[]).flatMap(e=>{const t=e.tags||{},name=t['name:en']||t.name||t['name:ja'],lat=e.lat??e.center?.lat,lon=e.lon??e.center?.lon;if(!name||!Number.isFinite(lat)||!Number.isFinite(lon))return [];return [{osmId:`osm:${e.type}:${e.id}`,name,jp:t['name:ja']||t.name,lat,lon,link:/^https?:\/\//i.test(t.website||t['contact:website']||'')?(t.website||t['contact:website']):'',hours:String(t.opening_hours||'').slice(0,120),floor:String(t['addr:floor']||'').slice(0,8),bldg:String(t['addr:housename']||t['building:name']||'').slice(0,60),label:[t.shop||t.amenity||t.leisure,t.second_hand&&t.second_hand!=='no'?'second hand':'',String(t.cuisine||'').split(';')[0]].filter(Boolean).join(' · ').replaceAll('_',' '),source:'OpenStreetMap',tags:[t.shop,t.shop==='variety_store'?'budget store':'',t.amenity,t.leisure,t.cuisine,t.description,t['name:ja'],t.second_hand].join(' ').replaceAll('_',' ')}];});
+function discInferOsmType(t){
+ if(t.leisure==='amusement_arcade'||t.amenity==='amusement_arcade')return 'arcade';
+ if(/^(restaurant|cafe|fast_food|ice_cream|pub|bar|food_court)$/.test(t.amenity||'')||/^(bakery|pastry|confectionery|chocolate)$/.test(t.shop||''))return 'food';
+ if(/^(chemist|cosmetics|beauty|perfumery)$/.test(t.shop||'')||t.amenity==='pharmacy')return 'beauty';
+ if(/^(trading_cards|collector|games|toys|hobby|anime|model)$/.test(t.shop||''))return 'tcg';
+ if(/^(variety_store|discount)$/.test(t.shop||''))return 'budget';
+ if(/^(clothes|fashion|boutique|second_hand|fashion_accessories|shoes|bag|jewelry|department_store)$/.test(t.shop||''))return 'clothes';
+ return '';
+}
+const discOsmRows=j=>(j.elements||[]).flatMap(e=>{const t=e.tags||{},name=t['name:en']||t.name||t['name:ja'],lat=e.lat??e.center?.lat,lon=e.lon??e.center?.lon;if(!name||!Number.isFinite(lat)||!Number.isFinite(lon))return [];return [{osmId:`osm:${e.type}:${e.id}`,name,jp:t['name:ja']||t.name,lat,lon,type:discInferOsmType(t),link:/^https?:\/\//i.test(t.website||t['contact:website']||'')?(t.website||t['contact:website']):'',hours:String(t.opening_hours||'').slice(0,120),floor:String(t['addr:floor']||'').slice(0,8),bldg:String(t['addr:housename']||t['building:name']||'').slice(0,60),label:[t.shop||t.amenity||t.leisure,t.second_hand&&t.second_hand!=='no'?'second hand':'',String(t.cuisine||'').split(';')[0]].filter(Boolean).join(' · ').replaceAll('_',' '),source:'OpenStreetMap',tags:[t.shop,t.shop==='variety_store'?'budget store':'',t.amenity,t.leisure,t.cuisine,t.description,t['name:ja'],t.second_hand].join(' ').replaceAll('_',' ')}];});
 const DISC_CACHE='trip-osm-v2', DISC_TTL=864e5, DISC_MAX=10;
 const discCacheKey=(mode,type,km,p)=>[mode,type,km,p.lat.toFixed(3),p.lon.toFixed(3)].join('|');
 const discCacheAll=()=>{try{return JSON.parse(localStorage.getItem(DISC_CACHE))||{}}catch{return {}}};
@@ -119,9 +146,17 @@ function discover(tr, dayId, mode){
  if(food)status=z('Enter a location and press Search.','請輸入地點並按「搜尋」。');
  const sheet=$('#sheet'), body=$('#sheet-body');
  /* Keep each saved spot's own category (a Pokémon backup stays Pokémon). Spots already scheduled on any day are left out so results are new ideas. */
- const catType=p=>p.cat==='pokemon'?'tcg':p.cat==='fashion'?'clothes':p.cat==='food'?'food':p.cat==='shopping'?'budget':(p.type&&p.type!=='any'?p.type:'');
+ const catType=p=>{
+  if(p.cat==='pokemon'||p.cat==='slowpoke')return 'tcg';
+  if(p.cat==='fashion')return 'clothes';
+  if(p.cat==='food')return 'food';
+  if(p.cat==='shopping')return 'budget';
+  if(p.type==='thrift')return 'clothes';
+  if(p.type==='hobby')return 'tcg';
+  return (p.type&&p.type!=='any'?p.type:'');
+ };
  const planned=()=>new Set((tr.days||[]).flatMap(x=>(x.items||[]).map(it=>it.spotId).filter(Boolean)));
- const local=()=>{const used=planned();return [...discImports().filter(p=>p.mode===mode&&!p.bookmark),...(tr.spots||[]).filter(p=>!used.has(p.id)&&(food?p.cat==='food':['fashion','pokemon','shopping','food'].includes(p.cat))).map(p=>({...p,source:z('Trip','行程'),type:catType(p)})),...(!food?allCatalog().filter(p=>!used.has(p.id)).map(p=>({...p,source:p.source||z('Fashion catalog','服飾目錄'),type:p.cat?catType(p):(p.type||'clothes')})):[])];};
+ const local=()=>{const used=planned();return [...discImports().filter(p=>p.mode===mode&&!p.bookmark),...(tr.spots||[]).filter(p=>!used.has(p.id)&&(food?p.cat==='food':['fashion','pokemon','slowpoke','shopping','food'].includes(p.cat))).map(p=>({...p,source:z('Trip','行程'),type:catType(p)})),...(!food?allCatalog().filter(p=>!used.has(p.id)).map(p=>({...p,source:p.source||z('Fashion catalog','服飾目錄'),type:p.cat?catType(p):(catType(p)||'clothes')})):[])];};
  function ranked(){
   const source=[...pool],fix=discFixAll(),unique=[];
   for(const q0 of source){const f=fix[discId(q0)]||{};if(f.hide)continue;const p={...q0,...(f.score?{score:f.score}:{}),...(f.budget?{budget:f.budget}:{})};if(!discMatch(p,type||'any',ref))continue;const km=point&&hasCoords(p)?kmBetween(point,p):null;
@@ -230,19 +265,13 @@ function discover(tr, dayId, mode){
    if(action==='widen'&&!food){radius=Math.min(12,radius+2);search();}
    if(action==='more'){next();status=batch.length?'':z('No unseen matches. Widen the area or import a place.','沒有新結果，可擴大範圍或匯入地點。');render();}
    if(action==='gps'){if(!navigator.geolocation){status=z('Location unavailable. Enter a station instead.','無法定位，請輸入車站。');render();return;}const n=++seq;radius=2;controller?.abort();status=z('Getting your location…','正在定位…');render();navigator.geolocation.getCurrentPosition(p=>{if(n!==seq||!sheet.open||sheetHandlers!==handlers)return;point={lat:p.coords.latitude,lon:p.coords.longitude};anchor=z('Near me','我的位置');if(food){const here=point;discJaReverse(here.lat,here.lon,controller?.signal).then(a=>{if(n!==seq||!sheet.open||sheetHandlers!==handlers)return;area=a||cityOfPoint(here.lat,here.lon)||'';tbReset();status=area?z('Location set. Press Search.','已定位，請按「搜尋」。'):z('Could not name this place. Type a station.','無法辨識地點，請輸入車站。');render();});return;}area=cityOfPoint(point.lat,point.lon)||'';search();},err=>{if(n!==seq||!sheet.open||sheetHandlers!==handlers)return;status=({1:z('Location denied. Enter a station or district.','定位權限遭拒，請輸入車站或地區。'),3:z('Location timed out. Try again or enter a station.','定位逾時，請再試或輸入車站。')})[err.code]||z('Location unavailable. Enter a station instead.','無法定位，請輸入車站。');render();},{enableHighAccuracy:true,timeout:10000,maximumAge:60000});}
-   if(action==='xhs'){const q=`${area||anchor} ${food?(discJP[type]||'美食 推薦'):(discJP[type]||'購物 探店')}`.trim();navigator.clipboard?.writeText(q).catch(()=>{});window.open('https://www.xiaohongshu.com/search_result?keyword='+encodeURIComponent(q),'_blank','noopener');toast(z('Copied search & opened 小紅書','已複製搜尋詞並開啟小紅書'));}
-   if(action==='copy'){navigator.clipboard?.writeText(query).then(()=>toast(z('Copied','已複製'))).catch(()=>toast(query));}
-   if(action==='import')importDiscoveryPlace(tr,d,mode,area,type);
-   if(action.startsWith('hide:')){const p=batch[+action.slice(5)];if(!p)return;discFixPut(p,{hide:true});batch.splice(+action.slice(5),1);render();toast(z('Hidden','已隱藏'));}
-   if(action.startsWith('score:')){const p=batch[+action.slice(6)];if(!p)return;const v=prompt(z('Tabelog score (e.g. 3.6)','食べログ評分（例如 3.6）'),p.score||'');if(v===null)return;const num=parseFloat(v);if(v.trim()&&(!Number.isFinite(num)||num<1||num>5))return toast(z('Enter a score between 1 and 5','請輸入 1 到 5 的評分'));discFixPut(p,{score:v.trim()?num:null});next(true);render();}
-   if(action.startsWith('pick:')){const p=batch[+action.slice(5)];if(!p)return;const cat=food?'food':(p.type==='tcg'?'pokemon':p.type==='clothes'?'fashion':p.type==='food'?'food':'shopping');const sp={id:uid('s'),name:p.name,jp:p.jp||'',city:p.city||area,cat,lat:hasCoords(p)?p.lat:NaN,lon:hasCoords(p)?p.lon:NaN,note:[p.note,p.label,p.score?'Tabelog '+p.score:'',p.budgetText,p.source].filter(Boolean).join(' · '),hours:p.hours||'',link:p.link||'',days:d.id?[d.id]:[]};const existing=(tr.spots||[]).find(s=>discSame(s,sp));const target=existing||sp;if(!existing)tr.spots.push(sp);else if(d.id&&!target.days.includes(d.id))target.days.push(d.id);if(d.id){d.items.push({id:uid('i'),time:'',title:target.name,note:p.label||p.note||'',spotId:target.id});}saveDb();closeSheet();if(typeof renderTrip==='function')renderTrip();toast(z('Added to day','已加入行程'));}
-  };},onClose:()=>{controller?.abort();dmap?.remove();dmap=null;}};
+   if(action==='xhs'){const q=`${area||anchor} ${food?(discJP[type]||'美食 推薦'):(discJP[type]||'購物 推薦')}`.trim();window.open('https://www.xiaohongshu.com/search_result?keyword='+encodeURIComponent(q),'_blank','noopener');}
+   if(action==='copy'){navigator.clipboard?.writeText(`${area||anchor} ${discJP[type]||''}`.trim());toast(z('Copied','已複製'));}
+   if(action==='import'){const name=prompt(z('Place name','地點名稱'));if(!name)return;const link=prompt(z('Link (optional)','連結（選填）'))||'';const rows=discImports();rows.push({id:'imp_'+Date.now(),mode,name,city:area,link,type:type==='any'?'clothes':type,source:z('Imported','已匯入')});try{localStorage.setItem('trip-discovery-v1',JSON.stringify(rows));}catch{}pool=local();next(true);render();}
+   if(action.startsWith('hide:')){const p=batch[Number(action.slice(5))];if(p){discFixPut(p,{hide:true});next(true);render();}}
+   if(action.startsWith('score:')){const p=batch[Number(action.slice(6))];if(!p)return;const s=prompt(z('Tabelog score (e.g. 3.6)','食べログ評分（例如 3.6）'),p.score||'');if(s===null)return;discFixPut(p,{score:s?Number(s):''});next(true);render();}
+   if(action.startsWith('pick:')){const p=batch[Number(action.slice(5))];if(!p)return;const spId=p.id&&tr.spots.some(s=>s.id===p.id)?p.id:'sp_'+Date.now().toString(36);if(!tr.spots.some(s=>s.id===spId)){tr.spots.push({id:spId,name:p.name,jp:p.jp||p.name,city:p.city||area,cat:p.type==='tcg'?'pokemon':p.type==='food'?'food':'fashion',lat:hasCoords(p)?p.lat:NaN,lon:hasCoords(p)?p.lon:NaN,hours:p.hours||'',link:p.link||'',note:p.note||p.label||'',days:[d.id]});}
+    d.items.push({id:'it_'+Date.now().toString(36),time:'',title:p.name,note:p.jp&&p.jp!==p.name?p.jp:(p.label||''),spotId:spId});save();sheet.close();render();toast(z('Added to day','已加入行程'));}
+  };}};
  openSheet(handlers);
-}
-function importDiscoveryPlace(tr,d,mode,area,type){
- const z=discoveryLabel;
- openSheet({title:z('Import a place','匯入地點'),submit:z('Save','儲存'),body:`<label>${z('Place name','地點名稱')}<input name="name" required placeholder="e.g. Ramen Shop"></label>
-  <label>${z('Link (optional)','連結（選填）')}<input name="link" type="url" placeholder="https://..."></label>
-  <label>${z('Note (optional)','備註（選填）')}<input name="note" placeholder="${z('Station, specialty, etc.','車站、特色等')}"></label>`,
-  onSubmit:f=>{const name=f.get('name').trim(),link=f.get('link').trim(),note=f.get('note').trim();if(!name)return sheetError(z('Enter a name.','請輸入名稱。'));const arr=discImports();arr.unshift({id:uid('imp'),mode,name,city:area,type:type||'any',link,note,source:z('Saved','已儲存')});try{localStorage.setItem('trip-discovery-v1',JSON.stringify(arr.slice(0,100)));}catch{}closeSheet();discover(tr,d.id,mode);toast(z('Saved','已儲存'));}});
 }
