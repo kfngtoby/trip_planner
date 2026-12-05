@@ -2,7 +2,7 @@
 /* Offline Curated Japan Chains Pack (0 ms, works offline, auto-deduplicated with OSM & trip spots via discSame).
    Wraps allCatalog() so discovery.js automatically includes these chains in Find Nearby across all categories.
    Also exposes window.JAPAN_CHAINS_API for future Firebase Cloud Function / Google Places Pro integration,
-   and applies the Dec 28–30 Tokyo itinerary reorganization (Shinjuku/Shimokitazawa/Shibuya, Sunshine City, Chiyoda). */
+   applies the Dec 28–30 Tokyo reorganization, and updates Dec 24 (d24) to Okayama & Kurashiki. */
 (function () {
   const C = (id, name, jp, city, lat, lon, type, label, tags = '') => ({
     id: 'jc_' + id,
@@ -102,10 +102,7 @@
     guestVisitLimit: 5
   };
 
-  /* Dec 28–30 Tokyo reorganization:
-     - d28 (Dec 28): Shinjuku + Shimokitazawa + Shibuya (Okadaya 8F Slowpoke Patch, LUMINE EST, SHIBUYA109)
-     - d29 (Dec 29): Ikebukuro Sunshine City All-in-One (Observatory, Pokémon Center, Gashapon, Ichiban Kuji, Card Stores)
-     - d30 (Dec 30): Chiyoda Day (Kanda Myojin / Imperial Palace, Akihabara Slowpoke hunt, Workman Ginza, Marunouchi lights) */
+  /* Dec 28–30 Tokyo reorganization */
   const NEW_SPOTS = [
     {
       id: 'meiji_jingu',
@@ -227,7 +224,7 @@
       cat: 'sights',
       lat: 35.7020,
       lon: 139.7679,
-      note: 'Chiyoda daylight sightseeing & photo spot: Kanda Myojin vermilion gate (5 min from Akihabara) or Imperial Palace Nijubashi Bridge.',
+      note: 'Chiyoda daylight sightseeing & photo spot: Kanda Myojin vermilion gate (5 min from Akihabara) or Imperial Palace Outer Gardens / Nijubashi Bridge (East Gardens closed Dec 28–Jan 3).',
       hours: 'Open daytime',
       link: 'https://www.kandamyoujin.or.jp/',
       gmaps: 'https://www.google.com/maps/search/?api=1&query=Kanda%20Myojin%20Shrine%20Chiyoda%20Tokyo',
@@ -271,6 +268,137 @@
     }
   };
 
+  /* Dec 24 (d24) Okayama & Kurashiki (Kiki & May + BEAMS/Nigel Cabourn/FORTY FIVE/Outlet + JR Pass transit) */
+  const OKAYAMA_SPOTS = [
+    {
+      id: 'okayama_korakuen',
+      name: 'Okayama Korakuen Garden & Okayama Castle',
+      jp: '岡山後楽園・岡山城（烏城）',
+      city: 'Okayama',
+      cat: 'sights',
+      lat: 34.6673,
+      lon: 133.9361,
+      note: '1-5 Korakuen, Kita-ku, Okayama · Tram Higashiyama Line to Shiroshita (~¥120 ICOCA) + 10 min walk. One of Japan\'s Three Great Gardens & black-walled castle.',
+      hours: '08:00–17:00 (Castle 09:00–17:30)',
+      link: 'https://okayama-korakuen.jp/english/',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Okayama%20Korakuen%20Garden%20Okayama',
+      days: ['d24']
+    },
+    {
+      id: 'beams_nigel_okayama',
+      name: 'BEAMS Okayama & Nigel Cabourn THE ARMY GYM',
+      jp: 'BEAMS岡山・Nigel Cabourn 表町',
+      city: 'Okayama',
+      cat: 'fashion',
+      lat: 34.6642,
+      lon: 133.9301,
+      note: 'CRED Okayama 1F (10:00–19:30) & Omotecho 1-3-27 (11:00–19:30, closed Tue) · 2 min apart right by Shiroshita Tram Stop.',
+      hours: '10:00–19:30 (Nigel Cabourn 11:00–19:30)',
+      link: '',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=BEAMS%20Okayama%20CRED%20Okayama',
+      days: ['d24']
+    },
+    {
+      id: 'pizza_400c_okayama',
+      name: '400°C PIZZA (Mori no Machi 2nd Store)',
+      jp: '400℃ PIZZA モリノマチ2号店',
+      city: 'Okayama',
+      cat: 'food',
+      lat: 34.6615,
+      lon: 133.9143,
+      note: 'Mori no Machi Plaza 1F, 2-10-1 Shimoishii, Kita-ku, Okayama · Japan\'s #1 wood-fired pizza (FNT blue cheese+honey & Margherita). Go early before sell-out!',
+      hours: '11:00 until sold out (Closed Mon)',
+      link: '',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=400C%20PIZZA%20Mori%20no%20Machi%20Okayama',
+      days: ['d24']
+    },
+    {
+      id: 'kurashiki_momoko',
+      name: 'Kurashiki Momoko (Chuo / Main Store)',
+      jp: 'くらしき桃子 倉敷中央店・総本店',
+      city: 'Kurashiki',
+      cat: 'food',
+      lat: 34.5955,
+      lon: 133.7717,
+      note: '4-1 Honmachi, Kurashiki · famous Okayama seasonal fruit parfaits (winter strawberry/muscat). Visit before 17:00 closing!',
+      hours: '10:00–17:00',
+      link: 'https://kurashikimomoko.jp/',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Kurashiki%20Momoko%204-1%20Honmachi%20Kurashiki',
+      days: ['d24']
+    },
+    {
+      id: 'kurashiki_bikan',
+      name: 'Kurashiki Bikan Historical Quarter & Denim Street',
+      jp: '倉敷美観地区・倉敷デニムストリート',
+      city: 'Kurashiki',
+      cat: 'sights',
+      lat: 34.5960,
+      lon: 133.7712,
+      note: '10 min walk from JR Kurashiki South Exit (17 min JR Sanyo Line from Okayama, JR Pass free). Edo canal, IVY Square, Achi Shrine, Denim Street, Miffy Kitchen & SNOOPY Chocolat.',
+      hours: 'Open daytime (shops ~10:00–17:30)',
+      link: '',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Kurashiki%20Bikan%20Historical%20Quarter%20Okayama',
+      days: ['d24']
+    },
+    {
+      id: 'mitsui_outlet_kurashiki',
+      name: 'Mitsui Outlet Park Kurashiki',
+      jp: '三井アウトレットパーク 倉敷',
+      city: 'Kurashiki',
+      cat: 'fashion',
+      lat: 34.6033,
+      lon: 133.7652,
+      note: '12-3 Kotobukicho, Kurashiki · literally 3 min walk from JR Kurashiki Station North Exit! Tax-free outlet shopping.',
+      hours: '10:00–20:00',
+      link: 'https://mitsui-shopping-park.com/mop/kurashiki/english/',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Mitsui%20Outlet%20Park%20Kurashiki',
+      days: ['d24']
+    },
+    {
+      id: 'okayama_station_shop',
+      name: 'FORTY FIVE, Bic Camera 3F & AEON Mall Okayama',
+      jp: 'FORTY FIVE・ビックカメラ岡山駅前店・イオンモール岡山',
+      city: 'Okayama',
+      cat: 'fashion',
+      lat: 34.6662,
+      lon: 133.9181,
+      note: 'FORTY FIVE select shop (Saiwaicho 6-22, 12:00–20:00), Bic Camera 3F (Pokémon/PTCG), AEON Mall Okayama (MUJI, UNIQLO, HANDS, DAISO) & Donki Ekimae.',
+      hours: '10:00–21:00 (FORTY FIVE 12:00–20:00)',
+      link: '',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=FORTY%20FIVE%206-22%20Saiwaicho%20Okayama',
+      days: ['d24']
+    },
+    {
+      id: 'shuku_oyobe',
+      name: 'Shuku Oyobe (Udon Izakaya)',
+      jp: '酒喰およべ 岡山',
+      city: 'Okayama',
+      cat: 'food',
+      lat: 34.6667,
+      lon: 133.9225,
+      note: '5 min walk from Okayama Station · popular udon izakaya (potato salad, tamagoyaki, hamburg steak). Book ahead or arrive before 19:00 on Christmas Eve!',
+      hours: '17:00–23:00',
+      link: '',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Shuku%20Oyobe%20Okayama',
+      days: ['d24']
+    }
+  ];
+
+  const OKAYAMA_D24 = {
+    title: 'Okayama, Kurashiki Outlet & Christmas Eve',
+    place: 'Okayama / Kurashiki',
+    items: [
+      { id: 'i24-1', time: '08:30–08:50', title: 'Himeji → Okayama (Shinkansen)', note: 'Sanyo Shinkansen (~20 min, FREE with JR Kansai WIDE Pass — reserved or non-reserved)', spotId: 'himeji_station' },
+      { id: 'i24-2', time: '09:05–10:45', title: 'Okayama Korakuen Garden & Okayama Castle', note: 'Tram Higashiyama Line to Shiroshita (~¥120 ICOCA) + 10 min walk · daylight photos', spotId: 'okayama_korakuen' },
+      { id: 'i24-3', time: '10:45–11:20', title: 'BEAMS Okayama & Nigel Cabourn', note: 'CRED Okayama 1F & Omotecho 1-3-27 — 2 min apart right by Shiroshita Tram Stop', spotId: 'beams_nigel_okayama' },
+      { id: 'i24-4', time: '11:30–12:20', title: '400°C PIZZA (Mori no Machi 2nd Store)', note: 'Japan\'s #1 wood-fired pizza (FNT blue cheese+honey / Margherita) · go early before sell-out', spotId: 'pizza_400c_okayama' },
+      { id: 'i24-5', time: '12:45–15:45', title: 'Kurashiki Momoko & Bikan Denim Street', note: 'JR Sanyo Line Okayama → Kurashiki (17 min, JR Pass FREE — do NOT take Shinkansen to Shin-Kurashiki) · fruit parfait before 17:00 + canal & Denim Street', spotId: 'kurashiki_momoko' },
+      { id: 'i24-6', time: '15:45–17:45', title: 'Mitsui Outlet Park Kurashiki', note: '3 min walk from JR Kurashiki North Exit · tax-free outlet shopping (open until 20:00)', spotId: 'mitsui_outlet_kurashiki' },
+      { id: 'i24-7', time: '18:10–19:15', title: 'FORTY FIVE, Bic Camera 3F & AEON Mall', note: 'JR Sanyo Line back to Okayama (17 min, JR Pass FREE) · FORTY FIVE select shop, Pokémon/PTCG & AEON Mall', spotId: 'okayama_station_shop' },
+      { id: 'i24-8', time: '19:15–20:30', title: 'Christmas Eve Dinner (Shuku Oyobe) & return', note: 'Udon izakaya 5 min from Okayama Station (book ahead for Dec 24) → 20 min Shinkansen back to Himeji (JR Pass FREE)', spotId: 'shuku_oyobe' }
+    ]
+  };
+
   function applyTokyoReorg(tr) {
     if (!tr || !Array.isArray(tr.days) || !Array.isArray(tr.spots)) return false;
     if (tr._tokyoReorg114) return false;
@@ -289,11 +417,34 @@
     return true;
   }
 
+  function applyOkayamaDec24(tr) {
+    if (!tr || !Array.isArray(tr.days) || !Array.isArray(tr.spots)) return false;
+    if (tr._okayamaDec24_115) return false;
+    OKAYAMA_SPOTS.forEach(sp => {
+      if (!tr.spots.some(s => s.id === sp.id)) tr.spots.push({ ...sp });
+    });
+    const d24 = tr.days.find(d => d.id === 'd24' || d.date === '2026-12-24');
+    if (d24) {
+      d24.title = OKAYAMA_D24.title;
+      d24.place = OKAYAMA_D24.place;
+      d24.items = OKAYAMA_D24.items.map(x => ({ ...x }));
+    }
+    tr._okayamaDec24_115 = true;
+    return true;
+  }
+
   try {
-    if (typeof SEED_TRIP !== 'undefined') applyTokyoReorg(SEED_TRIP);
+    if (typeof SEED_TRIP !== 'undefined') {
+      applyTokyoReorg(SEED_TRIP);
+      applyOkayamaDec24(SEED_TRIP);
+    }
     if (typeof db !== 'undefined' && Array.isArray(db.trips)) {
       const tr = db.trips.find(t => t.id === 'trip-setouchi');
-      if (tr && applyTokyoReorg(tr) && typeof saveDb === 'function') saveDb();
+      if (tr) {
+        const c1 = applyTokyoReorg(tr);
+        const c2 = applyOkayamaDec24(tr);
+        if ((c1 || c2) && typeof saveDb === 'function') saveDb();
+      }
     }
   } catch {}
 })();
