@@ -49,36 +49,29 @@ function sanitizeOutput(raw) {
   return { amount: Math.round(amount * 100) / 100, currency, merchant, category, date };
 }
 
+function extractJson(text) {
+  const s = String(text || '').trim();
+  const match = s.match(/\{[\s\S]*\}/);
+  if (!match) return null;
+  try { return JSON.parse(match[0]); } catch { return null; }
+}
+
 export default {
   async fetch(request, env) {
     const allowedOrigins = String(env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
     const origin = request.headers.get('Origin') || '';
     const headers = corsHeaders(origin, allowedOrigins);
 
-    if (request.method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers });
-    }
-    if (request.method !== 'POST') {
-      return Response.json({ error: 'Method not allowed' }, { status: 405, headers });
-    }
-    if (!allowedOrigins.includes(origin)) {
-      return Response.json({ error: 'Origin not allowed' }, { status: 403, headers });
-    }
-    if (!env.GEMINI_API_KEY) {
-      return Response.json({ error: 'Server vision key not configured' }, { status: 500, headers });
-    }
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+    if (request.method !== 'POST') return Response.json({ error: 'Method not allowed' }, { status: 405, headers });
+    if (!allowedOrigins.includes(origin)) return Response.json({ error: 'Origin not allowed' }, { status: 403, headers });
+    if (!env.AI) return Response.json({ error: 'Workers AI binding not configured' }, { status: 500, headers });
 
     const contentLength = Number(request.headers.get('Content-Length') || 0);
-    if (contentLength > MAX_BYTES) {
-      return Response.json({ error: 'Payload exceeds 1MB limit' }, { status: 413, headers });
-    }
+    if (contentLength > MAX_BYTES) return Response.json({ error: 'Payload exceeds 1MB limit' }, { status: 413, headers });
 
     let body;
-    try {
-      body = await request.json();
-    } catch {
-      return Response.json({ error: 'Invalid JSON body' }, { status: 400, headers });
-    }
+    try { body = await request.json(); } catch { return Response.json({ error: 'Invalid JSON body' }, { status: 400, headers }); }
 
     const mime = String(body.mimeType || '');
     const b64 = String(body.imageBase64 || '');
@@ -86,7 +79,6 @@ export default {
       return Response.json({ error: 'Unsupported or oversized image' }, { status: 400, headers });
     }
 
-    // Monetization hook: Pro token bypasses free-tier limits
     const proToken = request.headers.get('X-Pro-Token') || '';
     const isPro = Boolean(env.PRO_SHARED_SECRET && proToken === env.PRO_SHARED_SECRET);
     if (!isPro) {
@@ -105,40 +97,25 @@ export default {
       }
     }
 
-    const model = env.GEMINI_MODEL || 'gemini-2.5-flash-lite';
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`;
-    const prompt = 'Extract the final payable receipt total as strict JSON: {"amount":number,"currency":"ISO3","merchant":"short store name","category":"Food|Transport|Shopping|Stay|Tickets|Other","date":"YYYY-MM-DD or empty"}. Handle printed, handwritten, and multilingual receipts. Return JSON only.';
+    const model = env.VISION_MODEL || '@cf/qwen/qwen3.8-27b';
+    const prompt = 'Extract the final payable receipt total as strict JSON only: {"amount":number,"currency":"ISO3","merchant":"short store name","category":"Food|Transport|Shopping|Stay|Tickets|Other","date":"YYYY-MM-DD or empty"}. Handle printed, handwritten, Chinese, Japanese, and multilingual receipts.';
 
-    const upstream = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{
-          parts: [
-            { text: prompt },
-            { inline_data: { mime_type: mime, data: b64 } }
+    const aiRes = await env.AI.run(model, {
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: prompt },
+            { type: 'image_url', image_url: { url: `data:${mime};base64,${b64}` } }
           ]
-        }],
-        generationConfig: {
-          responseMimeType: 'application/json',
-          maxOutputTokens: 120,
-          temperature: 0
         }
-      })
+      ],
+      max_tokens: 120,
+      temperature: 0
     });
 
-    if (!upstream.ok) {
-      return Response.json({ error: 'Vision upstream error', status: upstream.status }, { status: 502, headers });
-    }
-
-    const data = await upstream.json();
-    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    let parsed = null;
-    try {
-      parsed = sanitizeOutput(JSON.parse(rawText));
-    } catch {
-      parsed = null;
-    }
+    const rawText = aiRes?.response || aiRes?.choices?.[0]?.message?.content || '';
+    const parsed = sanitizeOutput(extractJson(rawText));
     if (!parsed) {
       return Response.json({ error: 'Could not extract valid receipt total' }, { status: 422, headers });
     }

@@ -2,13 +2,12 @@ name = "trip-receipt-vision"
 main = "src/index.js"
 compatibility_date = "2026-10-01"
 
-# Pin Worker egress to Taiwan (gcp:asia-east1, ~15-20ms from HK)
-# Required because Gemini Developer API does not support Hong Kong (asia-east2) egress IPs.
-[placement]
-region = "gcp:asia-east1"
+# Native Cloudflare Workers AI binding: 10,000 free Neurons/day, zero external API keys, works directly from Hong Kong.
+[ai]
+binding = "AI"
 
 [vars]
 ALLOWED_ORIGINS = "https://kfngtoby.github.io,http://localhost:5173"
 FREE_DAILY_LIMIT = "3"
 FREE_MONTHLY_LIMIT = "10"
-GEMINI_MODEL = "gemini-2.5-flash-lite"
+VISION_MODEL = "@cf/qwen/qwen3.8-27b"
