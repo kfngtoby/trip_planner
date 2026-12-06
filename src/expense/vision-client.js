@@ -4,6 +4,9 @@ const DEVICE_KEY = 'tp_device_id_v1';
 const DAY_LIMIT = 3;
 const MONTH_LIMIT = 10;
 
+// Live hardened Workers AI endpoint (Cloudflare, native AI binding — no API keys, HK-compatible).
+export const VISION_WORKER_URL = 'https://trip-planner.holygoldenguard.workers.dev';
+
 function getDeviceId() {
   let id = localStorage.getItem(DEVICE_KEY);
   if (!id) {
@@ -37,11 +40,14 @@ async function blobToBase64(blob) {
   const buf = await blob.arrayBuffer();
   let bin = '';
   const bytes = new Uint8Array(buf);
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
   return btoa(bin);
 }
 
-export async function scanReceiptWithEdge(blob, endpointUrl, proToken = '') {
+export async function scanReceiptWithEdge(blob, endpointUrl = VISION_WORKER_URL, proToken = '') {
   if (!navigator.onLine) return { ok: false, offline: true, error: 'Saved locally — will scan when online.' };
   const q = getQuotaStatus();
   if (!proToken && !q.allowed) {
