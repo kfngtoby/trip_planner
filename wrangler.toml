@@ -1,8 +1,13 @@
-name = "trip-worker"
-main = "worker.js"
-compatibility_date = "2025-01-01"
+name = "trip-planner"
+main = "worker/src/index.js"
+compatibility_date = "2026-10-01"
+
+# Native Cloudflare Workers AI binding: 10,000 free Neurons/day, zero external API keys, works directly from Hong Kong.
+[ai]
+binding = "AI"
 
 [vars]
-# Your site's address exactly (no path, no trailing slash). Empty = the address written in worker.js.
-ALLOWED_ORIGIN = ""
-# Secret (not stored here): npx wrangler secret put GEMINI_API_KEY
+ALLOWED_ORIGINS = "https://kfngtoby.github.io,http://localhost:5173"
+FREE_DAILY_LIMIT = "3"
+FREE_MONTHLY_LIMIT = "10"
+VISION_MODEL = "@cf/qwen/qwen3.8-27b"
