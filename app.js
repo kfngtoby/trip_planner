@@ -59,6 +59,7 @@ function renderHome() {
 
 function tripForm(trip) {
   const editing = !!trip;
+  if (editing && typeof guardTripUnlocked === 'function' && !guardTripUnlocked(trip)) return;
   openSheet({
     title: editing ? 'Rename trip' : 'New trip',
     submit: editing ? 'Save' : 'Create trip',
@@ -87,18 +88,35 @@ function tripMenu(id) {
   openSheet({
     title: trip.name, submit: null,
     body: `<div class="menu">
+      <button data-act="toggle-lock">${trip.locked ? '🔓 Unlock editing' : '🔒 Lock editing (read-only)'}</button>
+      ${trip._vaultId ? `<button data-act="lock-vault">🔒 Lock private vault</button>` : ''}
       <button data-act="rename">Rename trip</button>
       <button data-act="duplicate">Duplicate trip</button>
       <button data-act="export">Export trip backup</button>
       <button data-act="kml">Export for Google My Maps (KML)</button>
-      <button data-act="delete" class="danger">Delete trip</button></div>`,
+      ${trip._vaultId ? '' : `<button data-act="delete" class="danger">Delete trip</button>`}</div>`,
     onOpen: root => root.onclick = e => {
       const act = e.target.closest('[data-act]')?.dataset.act; if (!act) return;
-      if (act === 'rename') tripForm(trip);
-      if (act === 'duplicate') { const c = structuredClone(trip); c.id = uid('trip'); c.name = trip.name + ' (copy)'; db.trips.push(c); saveDb(); closeSheet(); route(); }
+      if (act === 'toggle-lock') {
+        closeSheet();
+        if (window.__tpVault?.toggleEditLock) window.__tpVault.toggleEditLock(id);
+        else { trip.locked = !trip.locked; saveDb(); route(); }
+        return;
+      }
+      if (act === 'lock-vault') {
+        closeSheet();
+        window.__tpVault?.lock?.();
+        return;
+      }
+      if (act === 'rename') { if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(trip)) return; tripForm(trip); }
+      if (act === 'duplicate') { const c = structuredClone(trip); c.id = uid('trip'); delete c._vaultId; c.locked = false; c.name = trip.name + ' (copy)'; db.trips.push(c); saveDb(); closeSheet(); route(); }
       if (act === 'export') download(`${slug(trip.name)}.json`, JSON.stringify({ version: 3, trip }, null, 2));
       if (act === 'kml') exportKml(trip);
-      if (act === 'delete' && confirm(`${t('Delete trip')}: “${trip.name}”?`)) { db.trips = db.trips.filter(x => x.id !== id); if (typeof syncDeleteTrip === 'function') syncDeleteTrip(id); saveDb(); closeSheet(); go('#/'); }
+      if (act === 'delete') {
+        if (trip._vaultId) return toast('Private vault trips cannot be deleted here — use Lock private vault.');
+        if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(trip)) return;
+        if (confirm(`${t('Delete trip')}: “${trip.name}”?`)) { db.trips = db.trips.filter(x => x.id !== id); if (typeof syncDeleteTrip === 'function') syncDeleteTrip(id); saveDb(); closeSheet(); go('#/'); }
+      }
     }
   });
 }
@@ -151,6 +169,7 @@ function renderTrip() {
 
 function inlineRename() {
   const tr = trip(), wrap = $('#title-wrap');
+  if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
   wrap.innerHTML = `<input id="title-input" class="title-input" maxlength="80" aria-label="Trip name" value="${esc(tr.name)}">`;
   const input = $('#title-input'); input.focus(); input.select();
   let finished = false;
@@ -201,6 +220,7 @@ function legHtml(tr, d, ix) {
 }
 function dayAction(act, dayId, extra) {
   const tr = trip(), d = tr.days.find(x => x.id === dayId); if (!d) return;
+  if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
   const snap = snapshot(tr);
   if (act === 'sort') {
     const next = sortItemsByTime(d.items);
@@ -219,7 +239,9 @@ function swapKeepingTimes(items, a, b) {
   items.forEach((x, k) => { x.time = times[k]; });
 }
 function moveItem(dayId, itemId, dir) {
-  const d = trip().days.find(x => x.id === dayId), i = d?.items.findIndex(x => x.id === itemId);
+  const tr = trip();
+  if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
+  const d = tr.days.find(x => x.id === dayId), i = d?.items.findIndex(x => x.id === itemId);
   if (i < 0 || i + dir < 0 || i + dir >= d.items.length) return;
   reorderKeepingTimes(d.items, i, i + dir); saveDb(); renderDaysTab();
 }
@@ -251,6 +273,7 @@ function renderDaysTab() {
   $('#csv-import').onclick = () => csvImportSheet(tr);
   $('#xlsx-export').onclick = () => xlsxExport(tr);
   $('#add-day').onclick = () => {
+    if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
     const last = tr.days[tr.days.length - 1];
     const d = { id: uid('d'), date: last ? addDays(last.date, 1) : todayIso(), title: '', place: '', items: [] };
     tr.days.push(d); open.add(d.id); saveDb(); renderDaysTab();
@@ -295,6 +318,7 @@ const TRASH = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" strok
 // Delete a whole day. Days with stops ask first; Undo stays on screen for a few seconds either way.
 function deleteDay(dayId) {
   const tr = trip(), d = tr.days.find(x => x.id === dayId); if (!d) return;
+  if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
   if (d.items.length && !confirm(`${t('Delete day')}? (${d.items.length} ${t('stops')})`)) return;
   const snap = snapshot(tr);
   tr.days = tr.days.filter(x => x.id !== dayId);
@@ -306,6 +330,7 @@ function deleteDay(dayId) {
 // Quick remove for one stop (Undo restores it) with immediate Overview<->Days pin sync.
 function removeItem(dayId, itemId) {
   const tr = trip(), d = tr.days.find(x => x.id === dayId); if (!d || !d.items.some(x => x.id === itemId)) return;
+  if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
   const snap = snapshot(tr), view = $('#view'), top = view ? view.scrollTop : 0;
   if (window.__tpPinSync?.deleteStopAndSync) window.__tpPinSync.deleteStopAndSync(tr, dayId, itemId);
   else d.items = d.items.filter(x => x.id !== itemId);
@@ -315,6 +340,7 @@ function removeItem(dayId, itemId) {
 
 function dayForm(dayId) {
   const tr = trip(), d = tr.days.find(x => x.id === dayId);
+  if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
   openSheet({
     title: 'Edit day', submit: 'Save',
     body: `<label>Date<input type="date" name="date" required value="${esc(d.date)}"></label>
@@ -332,6 +358,7 @@ function dayForm(dayId) {
 
 function itemForm(dayId, itemId) {
   const tr = trip(), d = tr.days.find(x => x.id === dayId) || tr.days[0], pending = { spot: null };
+  if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
   if (!d) return;
   const it = itemId ? d.items.find(x => x.id === itemId) : { time: '', title: '', note: '', spotId: '' };
   openSheet({
@@ -525,6 +552,7 @@ function wireDrag() {
   };
   document.body.addEventListener('pointerdown', e => {
     const h = e.target.closest('.drag-handle'); if (!h || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(trip())) return;
     const li = h.closest('li.stop'), ol = li && li.parentElement; if (!li || !ol) return;
     const lis = [...ol.children].filter(x => x.classList.contains('stop')), from = lis.indexOf(li), sc = $('#view'), s0 = sc ? sc.scrollTop : 0;
     const rects = lis.map(x => { const r = x.getBoundingClientRect(); return { top: r.top + s0, h: r.height }; });
@@ -546,7 +574,9 @@ function wireDrag() {
     }
     const grab = li.querySelector('.stop-main')?.getBoundingClientRect().top;
     li.classList.remove('dragging'); ol.classList.remove('drag-on'); lis.forEach(x => { mv(x, ''); x.classList.remove('swap-target'); });
-    const [dId, iId] = h.dataset.drag.split('|'), d = trip().days.find(x => x.id === dId); if (!d) return;
+    const tr = trip();
+    if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
+    const [dId, iId] = h.dataset.drag.split('|'), d = tr.days.find(x => x.id === dId); if (!d) return;
     const top = sc ? sc.scrollTop : 0; swapKeepingTimes(d.items, from, to);
     saveDb(); renderDaysTab(); if (sc) sc.scrollTop = top;
     const nh = document.querySelector(`[data-drag="${h.dataset.drag}"]`), nli = nh?.closest('li.stop');
@@ -570,10 +600,20 @@ if (typeof window !== 'undefined') {
   window.__tpApp = {
     getCurrent: () => ({ ...current }),
     getTrip: () => trip(),
-    editTrip: (id) => { const tr = getTrip(id); if (tr) tripForm(tr); },
+    editTrip: (id) => {
+      const tr = getTrip(id);
+      if (!tr || (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr))) return;
+      tripForm(tr);
+    },
     deleteTripWithUndo: (id) => {
       const idx = db?.trips?.findIndex(x => x.id === id);
       if (idx == null || idx < 0) return;
+      const target = db.trips[idx];
+      if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(target)) return;
+      if (target?._vaultId) {
+        window.__tpVault?.lock?.();
+        return;
+      }
       const [removed] = db.trips.splice(idx, 1);
       saveDb();
       route();
@@ -599,12 +639,13 @@ if (typeof window !== 'undefined') {
     openAddStop: (dayId) => {
       const tr = trip();
       if (!tr || !tr.days?.length) { tripForm(); return; }
+      if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
       const d = tr.days.find(x => x.id === dayId) || (typeof daysFilter !== 'undefined' && tr.days.find(x => x.id === daysFilter)) || todayDay(tr) || tr.days[0];
       if (d) itemForm(d.id);
     },
     openQuickScan: () => {
       const tr = trip();
-      if (!tr) return;
+      if (!tr || (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr))) return;
       if (typeof window.expenseForm === 'function') {
         window.expenseForm();
         setTimeout(() => document.getElementById('rc-file')?.click(), 60);
@@ -622,6 +663,7 @@ if (typeof window !== 'undefined') {
     },
     markStopVisited: (dayId, itemId) => {
       const tr = trip();
+      if (!tr || (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr))) return;
       const d = tr?.days?.find(x => x.id === dayId);
       const it = d?.items?.find(x => x.id === itemId);
       if (!it) return;

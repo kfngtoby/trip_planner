@@ -321,10 +321,19 @@ function sanitizeTrip(tr) {
   }));
   if (!tr.members.length) tr.members = [{ id: uid('m'), name: 'You' }];
   if (!Array.isArray(tr.settlements)) tr.settlements = [];
+  tr.locked = Boolean(tr.locked);
   if (typeof window !== 'undefined' && window.__tpPinSync?.reconcileTripPins) {
     window.__tpPinSync.reconcileTripPins(tr);
   }
   return tr;
+}
+
+function guardTripUnlocked(tr) {
+  if (tr && tr.locked) {
+    if (typeof toast === 'function') toast('Trip is locked (read-only). Unlock editing first.');
+    return false;
+  }
+  return true;
 }
 
 const LEGACY_BUNDLED_SEED_IDS = new Set(['trip-setouchi']);
@@ -382,7 +391,18 @@ let _saveTimer = 0;
 function flushDb() {
   if (_saveTimer) { clearTimeout(_saveTimer); _saveTimer = 0; }
   if (!db) return true;
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); return true; }
+  const publicTrips = [];
+  for (const t of db.trips || []) {
+    if (!t) continue;
+    if (t._vaultId) {
+      if (typeof window !== 'undefined' && window.__tpVault?.persist) {
+        window.__tpVault.persist(t);
+      }
+    } else {
+      publicTrips.push(t);
+    }
+  }
+  try { localStorage.setItem(STORE_KEY, JSON.stringify({ ...db, trips: publicTrips })); return true; }
   catch { toast('Could not save. Browser storage is full or blocked (private mode?).'); return false; }
 }
 function saveDb() {

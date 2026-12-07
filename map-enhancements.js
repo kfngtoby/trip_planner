@@ -197,7 +197,7 @@ function setHeaderCollapsed(on) {
     suppressStopClickUntil = Date.now() + 450;
     const tr = typeof trip === 'function' ? trip() : null;
     const d = tr?.days?.find(x => x.id === dragDayId);
-    if (d && origIdx >= 0 && curIdx >= 0 && origIdx !== curIdx) {
+    if (d && origIdx >= 0 && curIdx >= 0 && origIdx !== curIdx && (typeof guardTripUnlocked !== 'function' || guardTripUnlocked(tr))) {
       if (typeof reorderKeepingTimes === 'function') {
         reorderKeepingTimes(d.items, origIdx, curIdx);
       } else {
@@ -252,6 +252,11 @@ function setHeaderCollapsed(on) {
     holdTimer = setTimeout(() => {
       holdTimer = 0;
       if (!dragCard) return;
+      const curTr = typeof trip === 'function' ? trip() : null;
+      if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(curTr)) {
+        dragCard = dragOl = dragDayId = null;
+        return;
+      }
       dragging = true;
       suppressStopClickUntil = Date.now() + 600;
       dragCard.classList.add('event-dragging');
@@ -1282,6 +1287,7 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
         applyIdx(+b.dataset.dayIdx);
       });
       $('#add-day').onclick = () => {
+        if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
         const last = tr.days[tr.days.length - 1];
         const d = { id: uid('d'), date: last ? addDays(last.date, 1) : todayIso(), title: '', place: '', items: [] };
         tr.days.push(d); open.add(d.id); daysFilter = d.id; saveDb(); renderDaysTab();
@@ -1386,6 +1392,7 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
 /* 10. Clean unused places sheet & legend button. */
 function cleanUnusedSheet() {
   const tr = trip();
+  if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
   const unused = getUnusedPlannedSpots(tr);
   const backups = (tr.spots || []).filter(s => s.backup);
   openSheet({

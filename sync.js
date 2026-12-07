@@ -44,16 +44,18 @@ function parseRemoteTripJson(rawJson) {
 }
 
 const isReadOnlyViewer = tr => !!(tr && tr.shareId && tr.shareMode === 'view' && tr.shareOwnerUid && SYNC.user && tr.shareOwnerUid !== SYNC.user.uid);
+const publicDbPayload = () => ({ ...db, trips: (db?.trips || []).filter(t => t && !t._vaultId) });
 
 /* Called by saveDb() after every local save. Stamps changed trips and schedules a push. */
 function syncHook() {
   if (SYNC.applying || !syncEnabled()) return;
   let changed = false;
   for (const tr of db.trips) {
+    if (!tr || tr._vaultId) continue;
     const h = tripHash(tr);
     if (SYNC.hashes[tr.id] !== h) { tr.updatedAt = Date.now(); SYNC.hashes[tr.id] = h; changed = true; }
   }
-  if (changed) try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); } catch {}
+  if (changed) try { localStorage.setItem(STORE_KEY, JSON.stringify(publicDbPayload())); } catch {}
   if (SYNC.user && SYNC.ready) { clearTimeout(SYNC.timer); SYNC.timer = setTimeout(syncPush, 1200); }
 }
 function syncDeleteTrip(id) { db.deleted = db.deleted || {}; db.deleted[id] = Date.now(); delete SYNC.hashes[id]; }
@@ -93,7 +95,7 @@ function listenSharedTrip(code) {
         SYNC.hashes[remote.id] = tripHash(local || remote);
         SYNC.pushed = SYNC.pushed || {};
         SYNC.pushed['shared:' + code] = Math.max(remote.updatedAt, local?.updatedAt || 0);
-        try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); } catch {}
+        try { localStorage.setItem(STORE_KEY, JSON.stringify(publicDbPayload())); } catch {}
         SYNC.applying = false;
         if (!document.getElementById('sheet')?.open) route();
       }
@@ -103,7 +105,7 @@ function listenSharedTrip(code) {
 }
 
 function attachAllSharedListeners() {
-  (db?.trips || []).forEach(tr => { if (tr.shareId) listenSharedTrip(tr.shareId); });
+  (db?.trips || []).forEach(tr => { if (tr && !tr._vaultId && tr.shareId) listenSharedTrip(tr.shareId); });
 }
 
 async function syncPush() {
@@ -114,6 +116,7 @@ async function syncPush() {
     const batch = SYNC.fb.fs.batch();
     let ops = 0;
     for (const tr of db.trips) {
+      if (!tr || tr._vaultId) continue;
       if (tr.updatedAt && tr.updatedAt > (SYNC.pushed?.[tr.id] || 0)) {
         batch.set(tripRef(tr.id), { json: JSON.stringify(tr), updatedAt: tr.updatedAt, deleted: false });
         ops++;
@@ -132,6 +135,7 @@ async function syncPush() {
     if (ops) await batch.commit();
     SYNC.pushed = SYNC.pushed || {};
     db.trips.forEach(t => {
+      if (!t || t._vaultId) return;
       SYNC.pushed[t.id] = t.updatedAt || 0;
       if (t.shareId) SYNC.pushed['shared:' + t.shareId] = t.updatedAt || 0;
     });
@@ -145,6 +149,7 @@ function syncApply(docs, first) {
   let changed = false; db.deleted = db.deleted || {}; SYNC.applying = true;
   for (const d of docs) {
     const id = d.id, r = d.data, local = getTrip(id), lt = local?.updatedAt || 0, tomb = db.deleted[id] || 0;
+    if (local?._vaultId) continue;
     if (r.deleted) {
       if (local && r.updatedAt > lt) { db.trips = db.trips.filter(x => x.id !== id); changed = true; }
       if (r.updatedAt > tomb) db.deleted[id] = r.updatedAt;
@@ -165,7 +170,7 @@ function syncApply(docs, first) {
     }
   }
   SYNC.applying = false;
-  if (changed) try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); } catch {}
+  if (changed) try { localStorage.setItem(STORE_KEY, JSON.stringify(publicDbPayload())); } catch {}
   return changed;
 }
 
@@ -173,17 +178,18 @@ async function syncStart(user) {
   SYNC.user = user; SYNC.ready = false; syncSet('syncing');
   clearSharedListeners();
   if (db.syncMeta?.uid && db.syncMeta.uid !== user.uid) {
+    if (typeof window !== 'undefined' && window.__tpVault?.lock) window.__tpVault.lock();
     db = { version: 3, trips: [structuredClone(SEED_TRIP)] };
     if (typeof applySeedPatches === 'function') db.trips.forEach(applySeedPatches);
     SYNC.hashes = {};
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); } catch {}
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(publicDbPayload())); } catch {}
   }
   SYNC.hadMeta = !!(db.syncMeta && db.syncMeta.uid === user.uid);
-  db.trips.forEach(tr => { SYNC.hashes[tr.id] = tripHash(tr); if (!tr.updatedAt) tr.updatedAt = 1; });
+  db.trips.forEach(tr => { if (tr && !tr._vaultId) { SYNC.hashes[tr.id] = tripHash(tr); if (!tr.updatedAt) tr.updatedAt = 1; } });
   try {
     const snap = await SYNC.fb.fs.collection('users').doc(user.uid).collection('trips').get();
     const changed = syncApply(snap.docs.map(d => ({ id: d.id, data: d.data() })), true);
-    db.syncMeta = { uid: user.uid, at: Date.now() }; try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); } catch {}
+    db.syncMeta = { uid: user.uid, at: Date.now() }; try { localStorage.setItem(STORE_KEY, JSON.stringify(publicDbPayload())); } catch {}
     SYNC.ready = true; SYNC.pushed = {}; snap.docs.forEach(d => SYNC.pushed[d.id] = d.data().updatedAt);
     attachAllSharedListeners();
     await syncPush();
@@ -203,6 +209,7 @@ async function syncStart(user) {
 async function enableShareForTrip(tripId) {
   const tr = getTrip(tripId);
   if (!tr) throw Error('Trip not found');
+  if (tr._vaultId) throw Error('Private vault trips cannot be shared.');
   if (!SYNC.user) throw Error('Please sign in with Google first.');
   await fbLoad();
   if (!tr.shareId) {

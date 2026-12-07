@@ -172,18 +172,29 @@ function extractStopIds(row) {
   return dayId && itemId ? { dayId, itemId } : null;
 }
 
+function isLockedTrip(tr) {
+  return Boolean(tr && tr.locked);
+}
+
+function warnTripLocked() {
+  window.toast?.('Trip is locked (read-only). Unlock editing first.');
+}
+
 function editTripById(tripId) {
   if (!tripId) return;
+  const tr = window.getTrip?.(tripId);
+  if (isLockedTrip(tr)) { warnTripLocked(); return; }
   if (typeof window.__tpApp?.editTrip === 'function') {
     window.__tpApp.editTrip(tripId);
     return;
   }
-  const tr = window.getTrip?.(tripId);
   if (tr && typeof window.tripForm === 'function') window.tripForm(tr);
 }
 
 function deleteTripWithUndo(tripId) {
   if (!tripId) return;
+  const tr = window.getTrip?.(tripId);
+  if (isLockedTrip(tr)) { warnTripLocked(); return; }
   if (typeof window.__tpApp?.deleteTripWithUndo === 'function') {
     window.__tpApp.deleteTripWithUndo(tripId);
     return;
@@ -206,6 +217,7 @@ function deleteTripWithUndo(tripId) {
 
 function editStopByIds(dayId, itemId) {
   if (!dayId || !itemId) return;
+  if (isLockedTrip(getActiveTrip())) { warnTripLocked(); return; }
   if (typeof window.__tpApp?.editStop === 'function') {
     window.__tpApp.editStop(dayId, itemId);
     return;
@@ -215,6 +227,7 @@ function editStopByIds(dayId, itemId) {
 
 function deleteStopWithUndo(dayId, itemId) {
   if (!dayId || !itemId) return;
+  if (isLockedTrip(getActiveTrip())) { warnTripLocked(); return; }
   if (typeof window.__tpApp?.deleteStopWithUndo === 'function') {
     window.__tpApp.deleteStopWithUndo(dayId, itemId);
     return;

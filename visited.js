@@ -56,7 +56,7 @@
 
   function toggleItem(dayId, itemId) {
     const tr = typeof trip === 'function' ? trip() : null;
-    if (!tr) return;
+    if (!tr || (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr))) return;
     const { it } = findItem(tr, dayId, itemId);
     if (!it) return;
     const next = !isItemVisited(tr, it);
@@ -69,7 +69,7 @@
 
   function toggleSpot(spotId) {
     const tr = typeof trip === 'function' ? trip() : null;
-    if (!tr) return;
+    if (!tr || (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr))) return;
     const s = tr.spots?.find(x => x.id === spotId);
     if (!s) return;
     setVisitedForSpot(tr, spotId, !s.visited);

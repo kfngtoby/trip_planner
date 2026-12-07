@@ -83,7 +83,9 @@ function renderExpensesTab() {
 
 /* ---------- add / edit expense ---------- */
 function expenseForm(id) {
-  const tr = trip(), e = id && tr.expenses.find(x => x.id === id);
+  const tr = trip();
+  if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
+  const e = id && tr.expenses.find(x => x.id === id);
   const payers = e ? Object.keys(e.paid).filter(k => e.paid[k] > 0) : [tr.members[0]?.id];
   const draft = {
     multiple: payers.length > 1, payer: payers[0], payers: new Set(payers),
@@ -274,6 +276,7 @@ function removalImpact(tr, mid) {
 
 function membersSheet() {
   const tr = trip();
+  if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
   openSheet({
     title: 'Members', submit: null,
     body: `<ul class="member-list">${tr.members.map(m => `<li><input data-member-name="${esc(m.id)}" value="${esc(m.name)}" maxlength="40" aria-label="Member name">
@@ -340,7 +343,9 @@ function exportCostsCsv() {
   download(`${slug(tr.name)}-costs.csv`, '\ufeff' + [head, ...rows].map(r => r.map(csvCell).join(',')).join('\n'), 'text/csv');
 }
 function settleSheet() {
-  const tr = trip(), net = balances(tr), tx = simplifyDebts(net), sum = memberSummary(tr), log = tr.settlements || [];
+  const tr = trip();
+  if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
+  const net = balances(tr), tx = simplifyDebts(net), sum = memberSummary(tr), log = tr.settlements || [];
   openSheet({
     title: 'Settle up', submit: null,
     body: `<h3>Summary</h3><table class="sum-table"><thead><tr><th></th><th>${t('Paid')}</th><th>${t('Share')}</th><th>${t('Balance')}</th></tr></thead><tbody>${sum.map(r => `<tr><td class="user-text">${esc(r.name)}</td><td>${money(r.paid)}</td><td>${money(r.share)}</td><td><b class="${r.net > 0 ? 'positive' : r.net < 0 ? 'negative' : ''}">${signed(r.net)}</b></td></tr>`).join('')}</tbody></table>

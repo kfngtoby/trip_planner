@@ -8,7 +8,7 @@ const LEGACY_FILES = [
   ['locale.js', ['t', 'setLanguage']],
   ['seed.js', ['SEED_TRIP']],
   ['seed-research.js', ['applySeedPatches']],
-  ['store.js', ['db', 'loadDb', 'saveDb', 'flushDb', 'migrateLegacySeedDb', 'getTrip', 'openSheet', 'closeSheet', 'toast', 'esc', 'safeUrl', 'safeJsonParse', 'sanitizeTrip', 'uid', 'spotColor', 'dayColor', 'money', 'toCents', 'fmtDate', 'todayIso', 'addDays', 'hasCoords', 'daySpots', 'tripTotal', 'gmapsPlaceUrl', 'gmapsDirectionsUrl', 'geocode']],
+  ['store.js', ['db', 'loadDb', 'saveDb', 'flushDb', 'migrateLegacySeedDb', 'guardTripUnlocked', 'getTrip', 'openSheet', 'closeSheet', 'toast', 'esc', 'safeUrl', 'safeJsonParse', 'sanitizeTrip', 'uid', 'spotColor', 'dayColor', 'money', 'toCents', 'fmtDate', 'todayIso', 'addDays', 'hasCoords', 'daySpots', 'tripTotal', 'gmapsPlaceUrl', 'gmapsDirectionsUrl', 'geocode']],
   ['fashion-catalog.js', []],
   ['places.js', ['renderMapTab', 'fitMap', 'showSpotCard', 'hideSpotCard', 'renderRoutePanel', 'destroyMap', 'placeForm', 'placeSheet', 'overviewDay', 'refreshPlaces', 'updatePins', 'filteredSpots', 'renderLegend', 'focusSpot', 'openSpot']],
   ['reco.js', ['allCatalog']],

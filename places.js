@@ -339,7 +339,9 @@ function placeSheet(id) {
 
 /* ---------- place editor ---------- */
 function placeForm(id, draft) {
-  const tr = trip(), existing = id && tr.spots.find(x => x.id === id);
+  const tr = trip();
+  if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
+  const existing = id && tr.spots.find(x => x.id === id);
   const s = draft || (existing ? structuredClone(existing) : { name: '', jp: '', city: '', cat: 'sights', lat: NaN, lon: NaN, note: '', hours: '', link: '', gmaps: '', days: tr.days.some(d => d.id === mapDay) ? [mapDay] : [] });
   const coordText = () => hasCoords(s) ? `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}` : t('No location yet');
 
@@ -533,6 +535,7 @@ async function identifyPlaces(text, onStep) {
 
 function simpleAdd(src = 'link') {
   const tr = trip();
+  if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
   const defDay = tr.days.some(d => d.id === mapDay) ? mapDay : ''; // the day chip that is active in Overview
   let result = null, run = 0, timer = null;
   openSheet({
@@ -639,6 +642,7 @@ function parseXhs(text) {
 
 function xhsImport() {
   const tr = trip();
+  if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
   let parsed = { link: '', places: [] };
   openSheet({
     title: 'Add place', submit: null,

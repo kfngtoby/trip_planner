@@ -240,6 +240,56 @@ async function runUnitTests() {
   const ids = migratedParsed.trips.map((t) => t.id);
   assert.deepEqual(ids, ['trip-tokyo-kyoto-demo', 'trip-user-preserved']);
   console.log('PASS: store.js legacy localStorage migration replaces trip-setouchi and preserves user trips');
+
+  // 2f. store.js flushDb() excludes _vaultId trips from plaintext localStorage
+  let persistedCipherCalls = 0;
+  sandbox.window.__tpVault = { persist: () => { persistedCipherCalls++; } };
+  vm.runInContext(
+    `db.trips.push({ id: 'priv-v1', _vaultId: 'christmas-13d', name: 'Hidden', currency: 'JPY', members: [{id:'m1',name:'You'}], days: [], spots: [], expenses: [], settlements: [] }); flushDb();`,
+    sandbox
+  );
+  const afterVaultFlushRaw = storageMap.get('trip-companion-v3') || '';
+  assert.equal(afterVaultFlushRaw.includes('priv-v1'), false, 'Unlocked _vaultId trip must NEVER be written in plaintext to localStorage');
+  assert.equal(persistedCipherCalls, 1, 'flushDb must route _vaultId trips through encrypted persist()');
+  console.log('PASS: store.js flushDb() keeps _vaultId trips out of plaintext localStorage');
+
+  // 2g. trip-vault.js Web Crypto round-trip & christmas-vault.json integrity
+  const vaultMod = await import(path.join(ROOT, 'src/vault/trip-vault.js'));
+  const syntheticTrip = {
+    id: 'synthetic-vault-trip',
+    name: 'Synthetic Test Trip',
+    currency: 'JPY',
+    days: [{ id: 'd1', date: '2026-12-25', items: [] }],
+    spots: []
+  };
+  const synthEnv = await vaultMod.encryptTripPayload(syntheticTrip, 'synthetic-test-passphrase-99', {
+    id: 'synth',
+    iterations: 100000
+  });
+  assert.equal(synthEnv.cipher, 'AES-256-GCM');
+  assert.equal(synthEnv.kdf, 'PBKDF2-SHA256');
+  const dec = await vaultMod.decryptTripPayload(synthEnv, 'synthetic-test-passphrase-99');
+  assert.equal(dec.trip.id, 'synthetic-vault-trip');
+  const reEnv = await vaultMod.reencryptWithKey(
+    { ...dec.trip, name: 'Edited Synthetic' },
+    dec.key,
+    dec.saltB64,
+    dec.iterations,
+    'synth'
+  );
+  assert.notEqual(reEnv.iv, synthEnv.iv, 'Re-encryption must generate a fresh random IV');
+  const dec2 = await vaultMod.decryptTripPayload(reEnv, 'synthetic-test-passphrase-99');
+  assert.equal(dec2.trip.name, 'Edited Synthetic');
+  await assert.rejects(() => vaultMod.decryptTripPayload(synthEnv, 'wrong-passphrase'), 'Wrong passphrase must reject');
+
+  const bundledVaultJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/vault/christmas-vault.json'), 'utf8'));
+  assert.equal(bundledVaultJson.v, 1);
+  assert.equal(bundledVaultJson.cipher, 'AES-256-GCM');
+  assert.equal(bundledVaultJson.kdf, 'PBKDF2-SHA256');
+  assert.ok(bundledVaultJson.iterations >= 600000, 'Bundled vault must use >= 600,000 PBKDF2 iterations');
+  assert.ok(bundledVaultJson.ct && bundledVaultJson.ct.length > 500, 'Bundled vault must contain full encrypted payload');
+  await assert.rejects(() => vaultMod.decryptTripPayload(bundledVaultJson, 'wrong-passphrase-test'));
+  console.log('PASS: trip-vault.js (AES-256-GCM round-trip, fresh IV, wrong-passphrase reject, bundled vault >= 600k PBKDF2)');
 }
 
 /* ==========================================================================
@@ -352,6 +402,19 @@ async function runNodePlaywrightE2E(baseUrl, chromePath) {
     assert.ok(mig.ids.includes('trip-tokyo-kyoto-demo'), 'Showcase trip must be present after migration');
     assert.ok(mig.ids.includes('trip-custom-e2e'), 'User trip must be preserved after migration');
 
+    // Vault card renders on Home alongside showcase trip; wrong passphrase rejects safely
+    await page.waitForSelector('#tp-vault-card', { timeout: 5000 });
+    await page.locator('#tp-vault-card').click();
+    await page.waitForSelector('#tp-vault-pass-1', { timeout: 5000 });
+    await page.locator('#tp-vault-pass-1').fill('wrong-passphrase');
+    await page.locator('#tp-vault-submit').click();
+    await page.waitForFunction(
+      () => (document.getElementById('tp-vault-error')?.textContent || '').includes('Incorrect passphrase'),
+      { timeout: 10000 }
+    );
+    await page.locator('#tp-vault-dialog button[type="button"]').last().click();
+    await page.waitForSelector('#tp-vault-card', { timeout: 5000 });
+
     await page.locator('a.trip-link[href="#/trip/trip-tokyo-kyoto-demo/map"]').click();
     await page.waitForSelector('#map canvas.maplibregl-canvas', { timeout: 10000 });
     await page.waitForFunction(
@@ -381,6 +444,25 @@ async function runNodePlaywrightE2E(baseUrl, chromePath) {
     assert.ok(initial.canvasW > 200 && initial.canvasH > 200, `Map canvas too small: ${JSON.stringify(initial)}`);
     assert.equal(initial.layerExists, true);
     assert.equal(initial.spotCount, 17);
+
+    // Verify Edit-Lock blocks stop edits/deletes until unlocked
+    const lockRes = await page.evaluate(() => {
+      const tr = window.trip();
+      const d0 = tr.days[0];
+      const before = d0.items.length;
+      window.__tpVault.toggleEditLock(tr.id);
+      const bannerLocked = document.getElementById('tp-lock-banner')?.textContent || '';
+      window.__tpApp.editStop(d0.id, d0.items[0].id);
+      const sheetOpenWhileLocked = Boolean(document.getElementById('sheet')?.open);
+      window.__tpApp.deleteStopWithUndo(d0.id, d0.items[0].id);
+      const after = d0.items.length;
+      window.__tpVault.toggleEditLock(tr.id);
+      return { before, after, sheetOpenWhileLocked, bannerLocked, unlockedClean: !document.getElementById('tp-lock-banner') };
+    });
+    assert.ok(lockRes.bannerLocked.includes('Read-only'), `Expected read-only banner, got ${lockRes.bannerLocked}`);
+    assert.equal(lockRes.sheetOpenWhileLocked, false, 'Locked trip must block stop editing');
+    assert.equal(lockRes.after, lockRes.before, 'Locked trip must block stop deletion');
+    assert.equal(lockRes.unlockedClean, true, 'Unlocking showcase trip must remove lock banner');
 
     // Left-click place row in Overview
     await page.locator('#place-list [data-open-place]').first().click();
@@ -491,6 +573,15 @@ with sync_playwright() as p:
     assert "trip-tokyo-kyoto-demo" in mig["ids"], f"Missing showcase trip: {mig}"
     assert "trip-custom-e2e" in mig["ids"], f"Lost custom user trip: {mig}"
 
+    page.wait_for_selector('#tp-vault-card', timeout=5000)
+    page.locator('#tp-vault-card').click()
+    page.wait_for_selector('#tp-vault-pass-1', timeout=5000)
+    page.locator('#tp-vault-pass-1').fill('wrong-passphrase')
+    page.locator('#tp-vault-submit').click()
+    page.wait_for_function("() => (document.getElementById('tp-vault-error')?.textContent || '').includes('Incorrect passphrase')", timeout=10000)
+    page.locator('#tp-vault-dialog button[type="button"]').last.click()
+    page.wait_for_selector('#tp-vault-card', timeout=5000)
+
     page.locator('a.trip-link[href="#/trip/trip-tokyo-kyoto-demo/map"]').click()
     page.wait_for_selector('#map canvas.maplibregl-canvas', timeout=10000)
     page.wait_for_function("() => window.glMap && window.glMap.getLayer('trip-spots-icons') && (window.glMap.getSource('trip-spots')?._data?.features?.length || 0) === 17", timeout=12000)
@@ -514,6 +605,24 @@ with sync_playwright() as p:
     s0 = read_map()
     assert s0["canvasW"] > 200 and s0["canvasH"] > 200, f"Map canvas too small: {s0}"
     assert s0["layerExists"] and s0["spotCount"] == 17, f"Initial pins failed: {s0}"
+
+    lock_res = page.evaluate("""() => {
+      const tr = window.trip();
+      const d0 = tr.days[0];
+      const before = d0.items.length;
+      window.__tpVault.toggleEditLock(tr.id);
+      const bannerLocked = document.getElementById('tp-lock-banner')?.textContent || '';
+      window.__tpApp.editStop(d0.id, d0.items[0].id);
+      const sheetOpenWhileLocked = !!document.getElementById('sheet')?.open;
+      window.__tpApp.deleteStopWithUndo(d0.id, d0.items[0].id);
+      const after = d0.items.length;
+      window.__tpVault.toggleEditLock(tr.id);
+      return { before, after, sheetOpenWhileLocked, bannerLocked, unlockedClean: !document.getElementById('tp-lock-banner') };
+    }""")
+    assert "Read-only" in lock_res["bannerLocked"], f"Expected read-only banner: {lock_res}"
+    assert not lock_res["sheetOpenWhileLocked"], f"Locked trip must block stop editing: {lock_res}"
+    assert lock_res["after"] == lock_res["before"], f"Locked trip must block stop deletion: {lock_res}"
+    assert lock_res["unlockedClean"], f"Unlocking showcase trip must remove lock banner: {lock_res}"
 
     page.locator('#place-list [data-open-place]').first.click()
     time.sleep(0.35)

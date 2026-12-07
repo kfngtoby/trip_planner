@@ -519,6 +519,7 @@ function discover(tr, dayId, mode = 'shop') {
         }
         if (action.startsWith('hide:')) { const p = batch[Number(action.slice(5))]; if (p) { discFixPut(p, { hide: true }); next(true); render(); } }
         if (action.startsWith('pick:')) {
+          if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
           const p = batch[Number(action.slice(5))]; if (!p) return;
           const mappedCat = p.type === 'tcg' ? 'pokemon' : p.type === 'food' ? 'food' : p.type === 'budget' ? 'shopping' : 'fashion';
           let confirmed = {

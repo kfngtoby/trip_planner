@@ -181,9 +181,11 @@ function enhanceExpensesList() {
 
     attachExpenseRowGestures(row, {
       onEdit: () => {
+        if (typeof window.guardTripUnlocked === 'function' && !window.guardTripUnlocked(tr)) return;
         if (typeof window.expenseForm === 'function') window.expenseForm(id);
       },
       onDelete: () => {
+        if (typeof window.guardTripUnlocked === 'function' && !window.guardTripUnlocked(tr)) return;
         const idx = tr.expenses.findIndex((x) => x.id === id);
         if (idx < 0) return;
         const [removed] = tr.expenses.splice(idx, 1);
@@ -214,6 +216,8 @@ function enhanceExpensesList() {
     scanBtn.className = 'tp-scan-pill';
     scanBtn.textContent = '📷 Scan';
     scanBtn.addEventListener('click', () => {
+      const curTr = window.trip?.();
+      if (typeof window.guardTripUnlocked === 'function' && !window.guardTripUnlocked(curTr)) return;
       if (typeof window.expenseForm === 'function') window.expenseForm();
       setTimeout(() => document.getElementById('rc-file')?.click(), 60);
     });

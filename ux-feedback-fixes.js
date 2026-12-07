@@ -181,7 +181,7 @@
   /* 4. Days tab: move Expand/Collapse below D1 D2..., insert "+ Day after", full-width floating time popover */
   function insertDayAfter(dayId) {
     const tr = typeof trip === 'function' ? trip() : null;
-    if (!tr) return;
+    if (!tr || (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr))) return;
     const idx = tr.days.findIndex(d => d.id === dayId);
     if (idx < 0) return;
     const snap = typeof snapshot === 'function' ? snapshot(tr) : null;
@@ -390,13 +390,14 @@
     const tr = typeof trip === 'function' ? trip() : null;
     const pair = tr ? resolveStopFromTimeEl(tr, timeEl) : null;
     if (!pair) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
     const [dayId, itemId] = pair;
     const d = tr.days?.find(x => x.id === dayId);
     const it = d?.items?.find(x => x.id === itemId);
     if (!it) return;
 
-    e.preventDefault();
-    e.stopImmediatePropagation();
     openTimePopover(timeEl, it);
   }, true);
 
