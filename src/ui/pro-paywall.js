@@ -1,27 +1,27 @@
-// Trip Companion Pro Paywall Bottom Sheet (App Store Guideline 3.1.2 compliant)
+// Trip Companion Pro Paywall Bottom Sheet (App Store Guideline 3.1.2 & 3.1.1 compliant)
 // 100% XSS-safe DOM construction (zero innerHTML), wired to src/monetization/entitlements.js.
 
 import appIconUrl from './assets/app-icon.webp';
 import proHorizonUrl from './assets/pro-horizon.webp';
+import { isNativeIOS } from '../ios/capacitor-bridge.js';
 
 const FEATURE_COPY = {
-  group_sync: 'Unlock real-time multi-device group sync across every traveler.',
-  cloud_vault: 'Back up full-resolution receipts securely in your Cloud Receipt Vault.',
-  unlimited_ai: 'Remove the 3/day cap and scan unlimited receipts with Edge AI cognition.',
-  dynamic_island: 'Keep your live itinerary and ETA pinned in native Dynamic Island Live Activities.',
-  offline_maps: 'Download offline vector map packs for zero-signal navigation.',
-  fab: 'Upgrade to collaborate live, scan unlimited receipts, and carry offline maps.',
-  home: 'Upgrade to collaborate live, scan unlimited receipts, and carry offline maps.'
+  group_sync: 'Share one live itinerary and split balances across everyone on the trip.',
+  cloud_vault: 'Keep full-resolution receipts synced privately across your trip group.',
+  unlimited_ai: 'Remove the 3/day cap for unlimited automatic receipt scanning.',
+  edge_ai_scan: 'Remove the 3/day cap for unlimited automatic receipt scanning.',
+  dynamic_island: 'Follow your next stop, walking distance, and timing on your Lock Screen.',
+  offline_maps: 'Save full city maps ahead of time for zero-signal subway and mountain legs.'
 };
 
+// Reordered with highest-value paid differentiators above the fold + calm traveler copy
 const COMPARISON_ROWS = [
-  ['Local trips & itineraries', 'Unlimited', 'Unlimited'],
-  ['On-device Apple Vision OCR', 'Included ($0)', 'Included ($0)'],
-  ['Edge AI receipt cognition', '3 / day', 'Unlimited'],
-  ['Real-time group sync', 'Local only', 'Included'],
-  ['Cloud receipt vault', 'Device only', 'Included'],
-  ['Dynamic Island Live Activities', 'In-app preview', 'Full native'],
-  ['Offline vector map packs', 'Online cache', 'Included']
+  ['Live group trip sync', 'Device only', 'Host unlocks whole group'],
+  ['Receipt capture & parsing', '3 / day smart scan', 'Unlimited'],
+  ['Shared receipt archive', 'This device', 'Synced with group'],
+  ['Offline city maps', 'Recent area', 'Full city downloads'],
+  ['Lock Screen live stop timer', '—', 'Included'],
+  ['Unlimited trips & splits', 'Included', 'Included']
 ];
 
 let dialogEl = null;
@@ -29,6 +29,7 @@ let selectedPlan = 'annual';
 let contextFeature = '';
 let statusMessage = '';
 let legalExpanded = false;
+let demoExpanded = false;
 let initialized = false;
 
 function getEntitlementsApi() {
@@ -43,6 +44,15 @@ function isProActive() {
   }
 }
 
+function allowDemoUi() {
+  if (isNativeIOS()) return false;
+  try {
+    return new URLSearchParams(location.search).get('demo') === '1' || demoExpanded || isProActive();
+  } catch {
+    return demoExpanded || isProActive();
+  }
+}
+
 function getPricing() {
   const apiPricing = getEntitlementsApi()?.PRICING;
   return {
@@ -51,6 +61,10 @@ function getPricing() {
       period: apiPricing?.annual?.period || 'yr',
       savings: apiPricing?.annual?.savings || 'Save 35%',
       trialDays: apiPricing?.annual?.trialDays || 7
+    },
+    tripPass: {
+      price: apiPricing?.tripPass?.price || '$5.99',
+      period: apiPricing?.tripPass?.period || 'trip'
     },
     monthly: {
       price: apiPricing?.monthly?.price || '$4.99',
@@ -64,7 +78,6 @@ function renderPaywallContent() {
   const pricing = getPricing();
   const proOn = isProActive();
 
-  // Top editorial hero
   const hero = document.createElement('div');
   hero.className = 'tp-pw-hero';
 
@@ -75,7 +88,7 @@ function renderPaywallContent() {
   const img = document.createElement('img');
   img.className = 'tp-pw-hero-img';
   img.src = proHorizonUrl;
-  img.alt = 'Coastal Japan topographic route illustration';
+  img.alt = 'Japan coastal route illustration';
 
   const fade = document.createElement('div');
   fade.className = 'tp-pw-hero-fade';
@@ -90,7 +103,6 @@ function renderPaywallContent() {
 
   hero.append(grab, img, fade, closeBtn);
 
-  // Scrollable body
   const body = document.createElement('div');
   body.className = 'tp-pw-body';
 
@@ -101,8 +113,8 @@ function renderPaywallContent() {
   icon.className = 'tp-pw-appicon';
   icon.src = appIconUrl;
   icon.alt = 'Trip Companion app icon';
-  icon.width = 56;
-  icon.height = 56;
+  icon.width = 54;
+  icon.height = 54;
 
   const titles = document.createElement('div');
   titles.className = 'tp-pw-titles';
@@ -112,24 +124,22 @@ function renderPaywallContent() {
   h2.textContent = proOn ? 'Trip Companion Pro Active' : 'Trip Companion Pro';
 
   const sub = document.createElement('p');
-  sub.textContent = 'Plan together in real time, scan unlimited receipts, and navigate offline anywhere.';
+  sub.textContent = 'Share live itineraries, scan every receipt, and carry offline maps across every leg.';
 
   titles.append(h2, sub);
   header.append(icon, titles);
   body.appendChild(header);
 
-  // Contextual reason banner (only when opened from a specific gated feature)
-  const ctxBanner = document.createElement('div');
-  ctxBanner.className = 'tp-pw-context';
+  // Only show contextual reason banner for specific gated triggers (never duplicate generic copy)
   const ctxText = FEATURE_COPY[contextFeature] || '';
   if (ctxText && !proOn) {
+    const ctxBanner = document.createElement('div');
+    ctxBanner.className = 'tp-pw-context';
     ctxBanner.textContent = ctxText;
-  } else {
-    ctxBanner.hidden = true;
+    body.appendChild(ctxBanner);
   }
-  body.appendChild(ctxBanner);
 
-  // Connected segmented billing control
+  // Connected 3-option segmented billing control
   const billing = document.createElement('div');
   billing.className = 'tp-pw-billing';
 
@@ -166,7 +176,8 @@ function renderPaywallContent() {
   };
 
   seg.append(
-    makeSegOption('annual', `Annual (${pricing.annual.savings})`, `${pricing.annual.price}/${pricing.annual.period}`),
+    makeSegOption('annual', `Annual`, `${pricing.annual.price}/${pricing.annual.period} · ${pricing.annual.savings}`),
+    makeSegOption('tripPass', 'Trip Pass', `${pricing.tripPass.price} / trip`),
     makeSegOption('monthly', 'Monthly', `${pricing.monthly.price}/${pricing.monthly.period}`)
   );
 
@@ -177,13 +188,17 @@ function renderPaywallContent() {
   priceEl.className = 'tp-pw-price';
   priceEl.textContent = selectedPlan === 'annual'
     ? `${pricing.annual.price} / ${pricing.annual.period} ($3.25/mo)`
-    : `${pricing.monthly.price} / ${pricing.monthly.period}`;
+    : selectedPlan === 'tripPass'
+      ? `${pricing.tripPass.price} · One trip`
+      : `${pricing.monthly.price} / ${pricing.monthly.period}`;
 
   const trialEl = document.createElement('span');
   trialEl.className = 'tp-pw-trial-note';
   trialEl.textContent = selectedPlan === 'annual'
     ? `${pricing.annual.trialDays}-day free trial`
-    : 'Cancel anytime';
+    : selectedPlan === 'tripPass'
+      ? 'Host unlocks entire group'
+      : 'Cancel anytime';
 
   priceLine.append(priceEl, trialEl);
   billing.append(seg, priceLine);
@@ -221,55 +236,52 @@ function renderPaywallContent() {
   table.append(thead, tbody);
   body.appendChild(table);
 
-  // Interactive Investor Demo Mode toggle (clearly labeled Demo Mode)
-  const demoRow = document.createElement('div');
-  demoRow.className = 'tp-pw-demo-row';
+  // Web-only discreet Preview toggle (hidden in native iOS & hidden by default until opened or ?demo=1)
+  if (allowDemoUi()) {
+    const demoRow = document.createElement('div');
+    demoRow.className = 'tp-pw-demo-row';
 
-  const demoCopy = document.createElement('div');
-  demoCopy.className = 'tp-pw-demo-copy';
+    const demoCopy = document.createElement('div');
+    demoCopy.className = 'tp-pw-demo-copy';
 
-  const demoTitle = document.createElement('strong');
-  demoTitle.textContent = 'Demo Mode: Investor Pro Preview';
-  const demoSub = document.createElement('span');
-  demoSub.textContent = proOn
-    ? 'Pro entitlements active on this device for demo evaluation.'
-    : 'Toggle to test Pro features locally without App Store billing.';
-  demoCopy.append(demoTitle, demoSub);
+    const demoTitle = document.createElement('strong');
+    demoTitle.textContent = 'Web Preview Mode';
+    const demoSub = document.createElement('span');
+    demoSub.textContent = proOn
+      ? 'Preview entitlements active in this browser.'
+      : 'Try Pro states locally in Safari/web preview.';
+    demoCopy.append(demoTitle, demoSub);
 
-  const switchLabel = document.createElement('label');
-  switchLabel.className = 'tp-pw-switch';
+    const switchLabel = document.createElement('label');
+    switchLabel.className = 'tp-pw-switch';
 
-  const switchInput = document.createElement('input');
-  switchInput.type = 'checkbox';
-  switchInput.setAttribute('role', 'switch');
-  switchInput.setAttribute('aria-label', 'Toggle Demo Mode Pro preview');
-  switchInput.checked = proOn;
-  switchInput.addEventListener('change', async () => {
-    const api = getEntitlementsApi();
-    if (switchInput.checked) {
-      await api?.activateDemoPro?.(selectedPlan);
-      statusMessage = 'Demo Mode enabled: Trip Companion Pro unlocked.';
-      window.__tpIsland?.pulse?.('Demo Pro unlocked', 'pro');
-    } else {
-      if (typeof api?.deactivateDemoPro === 'function') {
-        await api.deactivateDemoPro();
+    const switchInput = document.createElement('input');
+    switchInput.type = 'checkbox';
+    switchInput.setAttribute('role', 'switch');
+    switchInput.setAttribute('aria-label', 'Toggle Web Preview Pro');
+    switchInput.checked = proOn;
+    switchInput.addEventListener('change', async () => {
+      const api = getEntitlementsApi();
+      if (switchInput.checked) {
+        await api?.activateDemoPro?.(selectedPlan);
+        statusMessage = 'Preview Pro enabled in this browser.';
+        window.__tpIsland?.pulse?.('Pro preview active', 'pro');
       } else {
-        await api?.activateDemoPro?.(false);
+        await api?.deactivateDemoPro?.();
+        statusMessage = 'Returned to Free tier.';
+        window.__tpIsland?.pulse?.('Free tier active', 'info');
       }
-      statusMessage = 'Returned to Free tier.';
-      window.__tpIsland?.pulse?.('Free tier active', 'info');
-    }
-    renderPaywallContent();
-  });
+      renderPaywallContent();
+    });
 
-  const switchTrack = document.createElement('span');
-  switchTrack.className = 'tp-pw-switch-track';
-  switchLabel.append(switchInput, switchTrack);
+    const switchTrack = document.createElement('span');
+    switchTrack.className = 'tp-pw-switch-track';
+    switchLabel.append(switchInput, switchTrack);
 
-  demoRow.append(demoCopy, switchLabel);
-  body.appendChild(demoRow);
+    demoRow.append(demoCopy, switchLabel);
+    body.appendChild(demoRow);
+  }
 
-  // Live status message
   const statusEl = document.createElement('p');
   statusEl.className = 'tp-pw-status';
   statusEl.setAttribute('role', 'status');
@@ -288,7 +300,9 @@ function renderPaywallContent() {
     ? 'Continue with Trip Companion Pro'
     : selectedPlan === 'annual'
       ? `Start ${pricing.annual.trialDays}-day free trial`
-      : `Subscribe for ${pricing.monthly.price}/${pricing.monthly.period}`;
+      : selectedPlan === 'tripPass'
+        ? `Unlock Trip Pass (${pricing.tripPass.price})`
+        : `Subscribe for ${pricing.monthly.price}/${pricing.monthly.period}`;
 
   cta.addEventListener('click', async () => {
     if (proOn) {
@@ -347,14 +361,25 @@ function renderPaywallContent() {
 
   links.append(restoreBtn, termsBtn);
 
+  if (!isNativeIOS() && !allowDemoUi()) {
+    const previewBtn = document.createElement('button');
+    previewBtn.type = 'button';
+    previewBtn.className = 'tp-pw-link-btn';
+    previewBtn.textContent = 'Preview Pro';
+    previewBtn.addEventListener('click', () => {
+      demoExpanded = true;
+      renderPaywallContent();
+    });
+    links.append(previewBtn);
+  }
+
   const legal = document.createElement('p');
   legal.className = 'tp-pw-legal';
   legal.textContent = legalExpanded
-    ? 'Annual plan starts with a 7-day free trial, then renews at $39/year. Monthly plan renews at $4.99/month. Payment is charged to your Apple ID at confirmation of purchase and renews automatically unless cancelled at least 24 hours before the end of the current period in iOS Settings. Local itineraries and on-device OCR remain private on your device and are never sold.'
-    : `Auto-renewable subscription (${pricing.annual.price}/${pricing.annual.period} after ${pricing.annual.trialDays}-day trial, or ${pricing.monthly.price}/${pricing.monthly.period}). Cancel anytime in iOS Settings.`;
+    ? 'Annual plan starts with a 7-day free trial, then renews at $39/year. Monthly plan renews at $4.99/month. Trip Pass ($5.99) is a non-renewing pass for one trip. Payment is charged to your Apple ID and subscriptions renew automatically unless cancelled at least 24 hours before renewal in iOS Settings.'
+    : `Annual ${pricing.annual.price}/${pricing.annual.period} after ${pricing.annual.trialDays}-day trial, Trip Pass ${pricing.tripPass.price}, or ${pricing.monthly.price}/${pricing.monthly.period}. Cancel anytime in iOS Settings.`;
 
   foot.append(cta, links, legal);
-
   dialogEl.replaceChildren(hero, body, foot);
 }
 
@@ -396,7 +421,7 @@ export function closeProPaywall() {
   }
 }
 
-// Mount sleek Home Pro entry row above the trip list (shows bespoke app icon & tier status)
+// Mount secondary Home Pro entry row BELOW the trip list & Vault (never demoting user trips)
 function enhanceHomeWithProRow() {
   const home = document.querySelector('main.home');
   if (!home) return;
@@ -409,12 +434,9 @@ function enhanceHomeWithProRow() {
     row.id = 'tp-home-pro-row';
     row.className = 'tp-home-pro-row';
     row.addEventListener('click', () => openProPaywall('home'));
-    const slot = home.querySelector('#account-slot');
-    if (slot && slot.nextSibling) {
-      home.insertBefore(row, slot.nextSibling);
-    } else {
-      home.prepend(row);
-    }
+    const a2hs = home.querySelector('#a2hs-banner');
+    if (a2hs) a2hs.before(row);
+    else home.appendChild(row);
   }
 
   const icon = document.createElement('img');
@@ -427,17 +449,29 @@ function enhanceHomeWithProRow() {
   const copy = document.createElement('span');
   copy.className = 'tp-home-pro-copy';
   const title = document.createElement('strong');
-  title.textContent = proOn ? 'Trip Companion Pro' : 'Upgrade to Trip Companion Pro';
+  title.textContent = proOn ? 'Trip Companion Pro' : 'Trip Companion Pro';
   const desc = document.createElement('span');
   desc.textContent = proOn
-    ? 'Group sync, unlimited AI scans, and offline maps active'
-    : '7-day free trial · Group sync, unlimited AI scans, offline maps';
+    ? 'Live group sync, unlimited scans & offline maps active'
+    : 'Live group sync, unlimited receipt scans & offline city maps';
   copy.append(title, desc);
 
   const chev = document.createElement('span');
   chev.className = 'tp-home-pro-chev';
   chev.setAttribute('aria-hidden', 'true');
-  chev.textContent = '›';
+  const chevSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  chevSvg.setAttribute('viewBox', '0 0 24 24');
+  chevSvg.setAttribute('width', '18');
+  chevSvg.setAttribute('height', '18');
+  chevSvg.setAttribute('fill', 'none');
+  chevSvg.setAttribute('stroke', 'currentColor');
+  chevSvg.setAttribute('stroke-width', '2.2');
+  chevSvg.setAttribute('stroke-linecap', 'round');
+  chevSvg.setAttribute('stroke-linejoin', 'round');
+  const chevPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  chevPath.setAttribute('d', 'M9 6l6 6-6 6');
+  chevSvg.append(chevPath);
+  chev.append(chevSvg);
 
   row.replaceChildren(icon, copy, chev);
 }

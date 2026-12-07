@@ -234,7 +234,8 @@
   function renderA2hsBanner(force = false) {
     const existing = document.getElementById('a2hs-banner');
     const onHome = !location.hash || location.hash === '#' || location.hash === '#/';
-    if (!onHome || isStandalone() || localStorage.getItem('a2hs_dismissed') === '1') {
+    const isNative = Boolean(window.Capacitor?.isNativePlatform?.());
+    if (!onHome || isNative || isStandalone() || localStorage.getItem('a2hs_dismissed') === '1') {
       existing?.remove();
       return;
     }
@@ -244,20 +245,20 @@
     }
     if (existing && !force) return;
     existing?.remove();
-    const app = document.getElementById('app');
-    if (!app) return;
+    const home = document.querySelector('main.home');
+    if (!home) return;
     const isZh = zh();
     const banner = document.createElement('div');
     banner.id = 'a2hs-banner';
     banner.className = 'a2hs-banner';
     banner.innerHTML = `
-      <img src="icon-192.png" alt="" width="38" height="38">
+      <img src="icon-192.png" alt="" width="40" height="40">
       <div class="a2hs-copy">
         <strong>${isZh ? '加到主畫面，一鍵開啟' : 'Add to Home Screen'}</strong>
         <small>${isZh ? '像原生 App 一樣全螢幕使用，支援離線' : 'Open in 1 tap like an app & use offline'}</small>
       </div>
       <button type="button" class="a2hs-cta" id="a2hs-action">${deferredPrompt ? (isZh ? '安裝' : 'Install') : (isZh ? '教學' : 'How')}</button>
-      <button type="button" class="a2hs-close" id="a2hs-close" aria-label="Dismiss">✕</button>`;
+      <button type="button" class="a2hs-close" id="a2hs-close" aria-label="Dismiss"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>`;
     banner.querySelector('#a2hs-close').onclick = () => {
       localStorage.setItem('a2hs_dismissed', '1');
       banner.remove();
@@ -273,9 +274,7 @@
         openIosInstallGuide();
       }
     };
-    const slot = document.getElementById('account-slot');
-    if (slot && slot.parentNode) slot.parentNode.insertBefore(banner, slot.nextSibling);
-    else app.appendChild(banner);
+    home.appendChild(banner);
   }
 
   window.addEventListener('hashchange', () => setTimeout(() => renderA2hsBanner(false), 60));

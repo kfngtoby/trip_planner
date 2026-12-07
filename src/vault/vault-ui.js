@@ -16,6 +16,30 @@ function el(tag, className, text) {
   return node;
 }
 
+function lockSvg(unlocked = false, size = 16) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  const r = document.createElementNS(NS, 'rect');
+  r.setAttribute('x', '5');
+  r.setAttribute('y', '11');
+  r.setAttribute('width', '14');
+  r.setAttribute('height', '10');
+  r.setAttribute('rx', '2');
+  const p = document.createElementNS(NS, 'path');
+  p.setAttribute('d', unlocked ? 'M8 11V7a4 4 0 0 1 7.6-1.6' : 'M8 11V7a4 4 0 0 1 8 0v4');
+  svg.append(r, p);
+  return svg;
+}
+
 function openVaultDialog(mode = 'unlock') {
   if (activeDialog) {
     try { activeDialog.close(); } catch {}
@@ -42,8 +66,8 @@ function openVaultDialog(mode = 'unlock') {
     'p',
     'tp-vault-sub',
     mode === 'change'
-      ? 'Re-encrypts your private trip locally with PBKDF2-SHA256 (600,000 rounds) and AES-256-GCM. Choose 8+ characters.'
-      : 'Encrypted with AES-256-GCM. Enter your passphrase to unlock your private trip in read-only mode on this device.'
+      ? 'Re-encrypts your private trip locally on this device. Choose 8 or more characters.'
+      : 'Protected locally on this device. Enter your passcode to unlock in read-only mode.'
   );
 
   const buildPwField = (labelTxt, inputId, placeholder) => {
@@ -70,12 +94,12 @@ function openVaultDialog(mode = 'unlock') {
   };
 
   const f1 = buildPwField(
-    mode === 'change' ? 'New passphrase (min 8 chars)' : 'Passphrase',
+    mode === 'change' ? 'New passcode (min 8 chars)' : 'Passcode',
     'tp-vault-pass-1',
-    mode === 'change' ? 'At least 8 characters' : 'Enter vault passphrase'
+    mode === 'change' ? 'At least 8 characters' : 'Enter vault passcode'
   );
   const f2 = mode === 'change'
-    ? buildPwField('Confirm new passphrase', 'tp-vault-pass-2', 'Re-enter passphrase')
+    ? buildPwField('Confirm new passcode', 'tp-vault-pass-2', 'Re-enter passcode')
     : null;
 
   const errEl = el('p', 'tp-vault-error', '');
@@ -114,18 +138,18 @@ function openVaultDialog(mode = 'unlock') {
     errEl.textContent = '';
     const v1 = f1.inp.value;
     if (!v1) {
-      errEl.textContent = 'Passphrase is required.';
+      errEl.textContent = 'Passcode is required.';
       f1.inp.focus();
       return;
     }
     if (mode === 'change') {
       if (v1.length < 8) {
-        errEl.textContent = 'Passphrase must be at least 8 characters.';
+        errEl.textContent = 'Passcode must be at least 8 characters.';
         f1.inp.focus();
         return;
       }
       if (v1 !== (f2?.inp.value || '')) {
-        errEl.textContent = 'Passphrases do not match.';
+        errEl.textContent = 'Passcodes do not match.';
         f2?.inp.focus();
         return;
       }
@@ -179,43 +203,47 @@ function decorateHomeVault() {
     const link = tripLinks.find((a) => a.getAttribute('href') === expectedHref);
     const meta = link?.querySelector('.trip-meta');
     if (meta) {
-      const label = tr._vaultId
-        ? (tr.locked ? '🔒 Private · Read-only' : '🔓 Private · Editing')
-        : '🔒 Read-only';
-      meta.appendChild(el('span', 'tp-vault-trip-badge', label));
+      const badge = el('span', 'tp-vault-trip-badge');
+      const lbl = el('span', '', tr._vaultId
+        ? (tr.locked ? 'Private · Read-only' : 'Private · Editing')
+        : 'Read-only');
+      badge.append(lockSvg(!tr.locked, 12), lbl);
+      meta.appendChild(badge);
     }
   }
 
   const status = getVaultStatus();
-  const anchor = home.querySelector('.home-tools');
+  const listEl = home.querySelector('.trip-list');
 
   if (!status.unlocked) {
     const card = el('button', 'tp-vault-card');
     card.type = 'button';
     card.id = 'tp-vault-card';
 
-    const ico = el('span', 'tp-vault-ico', '🔒');
+    const ico = el('span', 'tp-vault-ico');
+    ico.append(lockSvg(false, 20));
     ico.setAttribute('aria-hidden', 'true');
 
     const copy = el('span', 'tp-vault-copy');
     copy.append(
       el('strong', '', 'Private Trip Vault'),
-      el('small', '', 'AES-256-GCM encrypted · Tap to unlock')
+      el('small', '', 'Locked on this device · Tap to unlock')
     );
 
     const cta = el('span', 'tp-vault-cta', 'Unlock');
     card.append(ico, copy, cta);
     card.addEventListener('click', () => openVaultDialog('unlock'));
 
-    if (anchor) anchor.before(card);
+    if (listEl) listEl.after(card);
     else home.appendChild(card);
   } else {
     const bar = el('div', 'tp-vault-active-bar');
     bar.id = 'tp-vault-bar';
 
-    const lockBtn = el('button', 'tp-vault-btn primary', '🔒 Lock Vault');
+    const lockBtn = el('button', 'tp-vault-btn primary');
     lockBtn.type = 'button';
     lockBtn.id = 'tp-vault-lock-btn';
+    lockBtn.append(lockSvg(false, 15), el('span', '', 'Lock Vault'));
     lockBtn.addEventListener('click', () => lockVault());
 
     const passBtn = el('button', 'tp-vault-btn', 'Change Passcode');
@@ -224,7 +252,7 @@ function decorateHomeVault() {
     passBtn.addEventListener('click', () => openVaultDialog('change'));
 
     bar.append(lockBtn, passBtn);
-    if (anchor) anchor.before(bar);
+    if (listEl) listEl.after(bar);
     else home.appendChild(bar);
   }
 }
@@ -240,11 +268,8 @@ function decorateTripLockBanner() {
   const banner = el('div', `tp-lock-banner${tr.locked ? '' : ' is-unlocked'}`);
   banner.id = 'tp-lock-banner';
 
-  const status = el(
-    'span',
-    'tp-lock-status',
-    tr.locked ? '🔒 Read-only' : '🔓 Editing unlocked'
-  );
+  const status = el('span', 'tp-lock-status');
+  status.append(lockSvg(!tr.locked, 14), el('span', '', tr.locked ? 'Read-only' : 'Editing unlocked'));
 
   const actions = el('span', 'tp-lock-actions');
   const toggleBtn = el(
@@ -258,9 +283,10 @@ function decorateTripLockBanner() {
   actions.append(toggleBtn);
 
   if (tr._vaultId) {
-    const lockVaultBtn = el('button', 'tp-lock-pill', '🔒 Lock Vault');
+    const lockVaultBtn = el('button', 'tp-lock-pill');
     lockVaultBtn.type = 'button';
     lockVaultBtn.id = 'tp-trip-lock-vault-btn';
+    lockVaultBtn.append(lockSvg(false, 13), el('span', '', 'Lock Vault'));
     lockVaultBtn.addEventListener('click', () => lockVault());
     actions.append(lockVaultBtn);
   }

@@ -1,13 +1,5 @@
-import '../style.css';
-import '../ios.css';
-import '../nearby-fixes.css';
-import '../disc-map-fix.css';
-import './expense/expense-bridge.css';
-
-// iPhone 15+ iOS 18 Design System, Vault & Pro Paywall styles (owned by @ui-designer / vault)
-import './ui/ios-design-system.css';
-import './ui/pro-paywall.css';
-import './vault/vault-ui.css';
+// Single unified Light + Dark Mode iOS 18 stylesheet (replaces 8 legacy cascade layers)
+import './ui/app-ios.css';
 
 // Core location consistency, GPS geo-engine, native iOS bridges, vault & monetization (loaded before legacy DOMContentLoaded boot)
 import './location/pin-sync.js';

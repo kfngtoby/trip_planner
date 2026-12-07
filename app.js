@@ -23,7 +23,15 @@ function route() {
   }
 }
 
-const langToggle = () => `<div class="language" role="group" aria-label="Language"><span class="lang-globe" aria-hidden="true">🌐</span><button type="button" data-lang="en">EN</button><button type="button" data-lang="zh">中文</button></div>`;
+const ICO_BACK = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>';
+const ICO_MORE = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><circle cx="6" cy="12" r="1.75"/><circle cx="12" cy="12" r="1.75"/><circle cx="18" cy="12" r="1.75"/></svg>';
+const ICO_TAB_MAP = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>';
+const ICO_TAB_DAYS = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="3"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>';
+const ICO_TAB_EXP = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 10h18M7 15h3"/></svg>';
+const ICO_LOCK_SM = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+const ICO_UNLOCK_SM = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.6"/></svg>';
+
+const langToggle = () => `<div class="language" role="group" aria-label="Language"><button type="button" data-lang="en">EN</button><button type="button" data-lang="zh">中文</button></div>`;
 
 /* ================= HOME ================= */
 function tripDates(trip) {
@@ -35,7 +43,7 @@ function renderHome() {
   document.title = t('My trips');
   const trips = [...db.trips].sort((a, b) => (a.days[0]?.date || '9').localeCompare(b.days[0]?.date || '9'));
   $('#app').innerHTML = `
-    <header class="bar"><h1 class="bar-title">My trips</h1>${langToggle()}</header>
+    <header class="bar bar-home"><h1 class="bar-title">My trips</h1>${langToggle()}</header>
     <main class="home">
       <div id="account-slot"></div>
       ${trips.length ? `<ul class="trip-list">${trips.map(tr => `
@@ -43,9 +51,9 @@ function renderHome() {
           <a class="trip-link" href="#/trip/${esc(tr.id)}/map">
             <span class="trip-name user-text">${esc(tr.name)}</span>
             <span class="trip-meta"><span>${esc(tripDates(tr))}</span><span>${tr.days.length} <span>${t('Days')}</span></span><span>${esc(tr.currency)} ${money(tripTotal(tr))}</span></span>
-            <span class="trip-strip">${tr.days.map((d, i) => `<i style="--c:${DAY_COLORS[i % DAY_COLORS.length]}"></i>`).join('')}</span>
           </a>
-          <button class="icon-btn" data-trip-menu="${esc(tr.id)}" aria-label="Trip options">⋯</button>
+          <button class="icon-btn" data-trip-menu="${esc(tr.id)}" aria-label="Trip options">${ICO_MORE}</button>
+          <span class="trip-strip">${tr.days.map((d, i) => `<i style="--c:${DAY_COLORS[i % DAY_COLORS.length]}"></i>`).join('')}</span>
         </li>`).join('')}</ul>`
       : `<p class="empty">No trips yet. Create one to start planning.</p>`}
       <div class="home-tools"><button id="import-trip" class="text-btn">Import trip backup</button><input id="import-file" type="file" accept=".json,application/json" hidden></div>
@@ -85,15 +93,25 @@ function tripForm(trip) {
 
 function tripMenu(id) {
   const trip = getTrip(id); if (!trip) return;
+  const canSync = typeof syncEnabled === 'function' && syncEnabled() && !trip._vaultId;
   openSheet({
     title: trip.name, submit: null,
     body: `<div class="menu">
-      <button data-act="toggle-lock">${trip.locked ? '🔓 Unlock editing' : '🔒 Lock editing (read-only)'}</button>
-      ${trip._vaultId ? `<button data-act="lock-vault">🔒 Lock private vault</button>` : ''}
+      <div class="menu-lang-row"><span>${t('Language')}</span>${langToggle()}</div>
+      <p class="menu-section-head">${t('Trip options')}</p>
+      <button data-act="toggle-lock">${trip.locked ? ICO_UNLOCK_SM : ICO_LOCK_SM}<span>${trip.locked ? 'Unlock editing' : 'Lock editing (read-only)'}</span></button>
+      ${trip._vaultId ? `<button data-act="lock-vault">${ICO_LOCK_SM}<span>Lock private vault</span></button>` : ''}
+      ${canSync ? `<button data-act="share">${trip.shareId ? `${t('Share')} · ${esc(trip.shareId)}` : t('Share')}</button>` : ''}
       <button data-act="rename">Rename trip</button>
       <button data-act="duplicate">Duplicate trip</button>
-      <button data-act="export">Export trip backup</button>
+      <p class="menu-section-head">${t('Import')} &amp; ${t('Export')}</p>
+      <button data-act="csv-in">${t('Import')} (${t('Days')} CSV)</button>
+      <button data-act="xlsx-out" ${trip.days.length ? '' : 'disabled'}>${t('Export Excel')} (${t('Days')})</button>
+      <button data-act="exp-in">${t('Import / template')} (${t('Expenses')})</button>
+      <button data-act="exp-out" ${trip.expenses.length ? '' : 'disabled'}>${t('Export Excel')} (${t('Expenses')})</button>
+      <button data-act="export">Export trip backup (.json)</button>
       <button data-act="kml">Export for Google My Maps (KML)</button>
+      <button data-act="pro">Trip Companion Pro</button>
       ${trip._vaultId ? '' : `<button data-act="delete" class="danger">Delete trip</button>`}</div>`,
     onOpen: root => root.onclick = e => {
       const act = e.target.closest('[data-act]')?.dataset.act; if (!act) return;
@@ -108,7 +126,13 @@ function tripMenu(id) {
         window.__tpVault?.lock?.();
         return;
       }
-      if (act === 'rename') { if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(trip)) return; tripForm(trip); }
+      if (act === 'share') { closeSheet(); if (typeof shareTripSheet === 'function') shareTripSheet(id); return; }
+      if (act === 'rename') { if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(trip)) return; tripForm(trip); return; }
+      if (act === 'csv-in') { closeSheet(); if (typeof csvImportSheet === 'function') csvImportSheet(trip); return; }
+      if (act === 'xlsx-out') { closeSheet(); if (typeof xlsxExport === 'function') xlsxExport(trip); return; }
+      if (act === 'exp-in') { closeSheet(); if (typeof expImportSheet === 'function') expImportSheet(trip); return; }
+      if (act === 'exp-out') { closeSheet(); if (typeof expXlsxExport === 'function') expXlsxExport(trip); return; }
+      if (act === 'pro') { closeSheet(); window.__tpOpenPaywall?.('menu'); return; }
       if (act === 'duplicate') { const c = structuredClone(trip); c.id = uid('trip'); delete c._vaultId; c.locked = false; c.name = trip.name + ' (copy)'; db.trips.push(c); saveDb(); closeSheet(); route(); }
       if (act === 'export') download(`${slug(trip.name)}.json`, JSON.stringify({ version: 3, trip }, null, 2));
       if (act === 'kml') exportKml(trip);
@@ -151,14 +175,13 @@ function renderTrip() {
   document.title = tr.name;
   $('#app').innerHTML = `
     <header class="bar trip-bar">
-      <a class="icon-btn back" href="#/" aria-label="All trips">‹</a>
+      <a class="icon-btn back" href="#/" aria-label="All trips">${ICO_BACK}</a>
       <div class="title-wrap" id="title-wrap"><button class="bar-title trip-title user-text" id="trip-title" aria-label="Rename trip">${esc(tr.name)}</button></div>
-      <button class="icon-btn" data-trip-menu="${esc(tr.id)}" aria-label="Trip options">⋯</button>
-      ${langToggle()}
+      <button class="icon-btn" data-trip-menu="${esc(tr.id)}" aria-label="Trip options">${ICO_MORE}</button>
     </header>
     <main id="view" class="view view-${current.tab}"></main>
     <nav class="tabbar" role="tablist" aria-label="Trip views">
-      ${[['map', 'Overview', '◎'], ['days', 'Days', '☰'], ['expenses', 'Expenses', '¥']].map(([k, label, ico]) =>
+      ${[['map', 'Overview', ICO_TAB_MAP], ['days', 'Days', ICO_TAB_DAYS], ['expenses', 'Expenses', ICO_TAB_EXP]].map(([k, label, ico]) =>
         `<a role="tab" href="#/trip/${esc(tr.id)}/${k}" aria-selected="${current.tab === k}"><span aria-hidden="true" class="tab-ico">${ico}</span><span>${label}</span></a>`).join('')}
     </nav>`;
   $('#trip-title').onclick = inlineRename;
@@ -451,10 +474,13 @@ function placePicker(root, tr, pending) {
       if (r.head) return `<li class="pp-head" role="presentation">${esc(r.head)}</li>`;
       if (r.note) return `<li class="pp-note" role="presentation">${esc(r.note)}</li>`;
       n++;
+      const icoPin = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6-5.6-6-10.5a6 6 0 1 1 12 0C18 15.4 12 21 12 21z"/><circle cx="12" cy="10.5" r="2.2"/></svg>';
+      const icoPlus = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+      const icoSearch = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
       if (r.s) return `<li role="option"><button type="button" class="pp-row" data-i="${n}">${label(r.s)}</button></li>`;
-      if (r.hit) return `<li role="option"><button type="button" class="pp-row" data-i="${n}"><span class="pp-ico">📍</span><span class="pp-txt"><strong>${esc(r.hit.name)}</strong><small>${esc(r.hit.reason || r.hit.label)}</small></span></button></li>`;
+      if (r.hit) return `<li role="option"><button type="button" class="pp-row" data-i="${n}"><span class="pp-ico">${icoPin}</span><span class="pp-txt"><strong>${esc(r.hit.name)}</strong><small>${esc(r.hit.reason || r.hit.label)}</small></span></button></li>`;
       const text = q.value.trim();
-      return `<li role="option"><button type="button" class="pp-row pp-act" data-i="${n}"><span class="pp-ico">${r.act === 'new' ? '＋' : '🔎'}</span><span class="pp-txt"><strong>${r.act === 'new' ? esc(t('Add as a new place')) : esc(t('Find on the map'))}: “${esc(text)}”</strong><small>${r.act === 'new' ? esc(t('No pin yet. You can set it later.')) : esc(t('Smart GPS & route-aware search with pin preview.'))}</small></span></button></li>`;
+      return `<li role="option"><button type="button" class="pp-row pp-act" data-i="${n}"><span class="pp-ico">${r.act === 'new' ? icoPlus : icoSearch}</span><span class="pp-txt"><strong>${r.act === 'new' ? esc(t('Add as a new place')) : esc(t('Find on the map'))}: “${esc(text)}”</strong><small>${r.act === 'new' ? esc(t('No pin yet. You can set it later.')) : esc(t('Smart GPS & route-aware search with pin preview.'))}</small></span></button></li>`;
     }).join('');
     list.hidden = false; if (act >= rows.length) act = -1;
     mark();

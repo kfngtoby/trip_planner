@@ -149,17 +149,7 @@
     } catch {}
   }
 
-  function dockPullTab() {
-    const tab = document.querySelector('.hdr-pull-tab');
-    const bar = document.querySelector('.bar.trip-bar');
-    if (!tab) return;
-    const collapsed = document.body.classList.contains('hdr-collapsed');
-    if (collapsed || !bar) {
-      if (tab.parentNode !== document.body) document.body.appendChild(tab);
-    } else if (tab.parentNode !== bar) {
-      bar.appendChild(tab);
-    }
-  }
+  function dockPullTab() {}
 
   function updateRouteModesUI() {
     const box = document.querySelector('#route-panel .rp-modes');
@@ -311,6 +301,7 @@
         const id = menuBtn?.dataset.tripMenu;
         if (!id) return;
         const tr = typeof getTrip === 'function' ? getTrip(id) : null;
+        if (tr?._vaultId) return;
         let sb = row.querySelector('.share-aqua-btn');
         if (!sb) {
           sb = document.createElement('button');
@@ -327,52 +318,11 @@
       });
     }
 
-    const bar = document.querySelector('.bar.trip-bar');
-    if (bar) {
-      const menuBtn = bar.querySelector('[data-trip-menu]');
-      const tid = menuBtn?.dataset.tripMenu;
-      const tr = tid && typeof getTrip === 'function' ? getTrip(tid) : null;
-      let sub = bar.querySelector('.trip-bar-sub');
-      if (!sub) {
-        sub = document.createElement('div');
-        sub.className = 'trip-bar-sub';
-        bar.appendChild(sub);
-      }
-      if (canSync && tid) {
-        let sb = sub.querySelector('.share-aqua-bar');
-        if (!sb) {
-          sb = document.createElement('button');
-          sb.type = 'button';
-          sb.className = 'share-aqua-btn share-aqua-bar user-text';
-          sb.addEventListener('click', e => {
-            e.preventDefault();
-            e.stopPropagation();
-            if (typeof shareTripSheet === 'function') shareTripSheet(tid);
-          });
-          sub.insertBefore(sb, sub.firstChild);
-        }
-        sb.textContent = tr?.shareId ? (zh ? `分享 · ${tr.shareId}` : `Share · ${tr.shareId}`) : (zh ? '分享行程' : 'Share trip');
-      } else {
-        let spacer = sub.querySelector('.trip-bar-spacer');
-        if (!spacer && !sub.querySelector('.share-aqua-bar')) {
-          spacer = document.createElement('span');
-          spacer.className = 'trip-bar-spacer';
-          sub.insertBefore(spacer, sub.firstChild);
-        }
-      }
-      const lang = bar.querySelector('.lang-toggle, .lang-pill, [data-lang-toggle], #lang-toggle, .language');
-      if (lang && lang.parentNode !== sub) sub.appendChild(lang);
-    }
-
-    dockPullTab();
     watchSpotCard();
     watchSheetForCurrency();
     updateRouteModesUI();
   }
 
-  document.addEventListener('click', e => {
-    if (e.target.closest?.('.hdr-pull-tab')) setTimeout(dockPullTab, 20);
-  });
   window.addEventListener('langchange', () => setTimeout(decorateTripHeaderAndCards, 0));
 
   let lastTripId = null;

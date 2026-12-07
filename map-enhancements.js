@@ -119,26 +119,11 @@ let mapToolsCollapsed = false;
 let daysToolsCollapsed = false;
 let suppressStopClickUntil = 0;
 
-function syncHeaderPullTab() {
-  const tab = $('#hdr-pull-tab');
-  const bar = $('.bar.trip-bar');
-  if (!tab) return;
-  tab.innerHTML = headerCollapsed ? CHEV_DN_SVG : CHEV_UP_SVG;
-  tab.setAttribute('aria-label', headerCollapsed ? 'Expand header' : 'Collapse header');
-  tab.setAttribute('aria-expanded', String(!headerCollapsed));
-  if (!headerCollapsed && bar) {
-    const h = bar.getBoundingClientRect().height;
-    if (h > 0) tab.style.top = h + 'px';
-  } else {
-    tab.style.top = '';
-  }
-}
+function syncHeaderPullTab() {}
 
-function setHeaderCollapsed(on) {
-  headerCollapsed = !!on;
-  document.body.classList.toggle('hdr-collapsed', headerCollapsed);
-  syncHeaderPullTab();
-  if (glMap) requestAnimationFrame(() => glMap?.resize());
+function setHeaderCollapsed() {
+  headerCollapsed = false;
+  document.body.classList.remove('hdr-collapsed');
 }
 
 (function installTouchSpeedups() {
@@ -843,15 +828,15 @@ window.renderMapTab = function() {
   glPendingFit = true;
 
   const showInitOverlay = autoPreloadedTripId !== tr.id;
+  const locIco = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>';
   $('#view').innerHTML = `
     <div class="map-shell is-loading">
       <div id="map" aria-label="${t('Interactive trip map')}"></div>
-      <div class="map-ctrls ${mapToolsCollapsed ? 'tools-collapsed' : ''}" id="map-ctrls">
+      <div class="map-ctrls" id="map-ctrls">
         <button id="fit-map" class="map-btn">${t('Fit all')}</button>
         <button id="route-toggle" class="map-btn route-toggle" type="button" role="switch" aria-checked="false" aria-pressed="false" aria-label="${t('Numbered route')}"><span class="rt-ico" aria-hidden="true">1·2·3</span></button>
         <button id="map-style" class="map-btn" type="button"></button>
-        <button id="locate" class="map-btn" aria-label="${t('Show my location')}">⌖</button>
-        <button id="map-tools-toggle" class="map-btn collapse-ico" type="button" aria-label="${mapToolsCollapsed ? 'Expand map tools' : 'Collapse map tools'}" title="${mapToolsCollapsed ? 'Expand map tools' : 'Collapse map tools'}">${mapToolsCollapsed ? '&lt;&lt;' : '&gt;&gt;'}</button>
+        <button id="locate" class="map-btn" aria-label="${t('Show my location')}">${locIco}</button>
       </div>
       <div id="preload-overlay" class="preload-overlay" role="status" aria-live="polite" ${showInitOverlay ? '' : 'hidden'}>
         <img src="${PRELOAD_SLOWPOKE_URI}" alt="Preloading map" width="108" height="94">
@@ -861,21 +846,14 @@ window.renderMapTab = function() {
       <p id="map-status" class="map-status" role="status">${t('Map tiles loading…')}</p>
       <div id="spot-card" class="spot-card gl-dock-card" role="dialog" aria-label="${t('Place description')}" hidden></div>
     </div>
-    <div class="week-bar" id="week-bar" role="group" aria-label="${t('Filter by day')}"></div>
-    <div class="cat-toggle" id="cat-legend" role="group" aria-label="${t('Categories')}"></div>
-    <label class="search"><span class="sr-only">${t('Search')}</span><input id="place-search" type="search" placeholder="${t('Search')}" value="${esc(placeQuery)}" aria-label="${t('Search spots')}"></label>
-    <div class="fashion-guide" id="fashion-guide" hidden></div>
-    <div id="place-list" class="place-list"></div>`;
-
-  $('#map-tools-toggle').onclick = () => {
-    mapToolsCollapsed = !mapToolsCollapsed;
-    const ctrls = $('#map-ctrls'), btn = $('#map-tools-toggle');
-    ctrls?.classList.toggle('tools-collapsed', mapToolsCollapsed);
-    if (btn) {
-      btn.textContent = mapToolsCollapsed ? '<<' : '>>';
-      btn.setAttribute('aria-label', mapToolsCollapsed ? 'Expand map tools' : 'Collapse map tools');
-    }
-  };
+    <div class="overview-sheet">
+      <span class="overview-grab" aria-hidden="true"></span>
+      <div class="week-bar" id="week-bar" role="group" aria-label="${t('Filter by day')}"></div>
+      <div class="cat-toggle" id="cat-legend" role="group" aria-label="${t('Categories')}"></div>
+      <label class="search"><span class="sr-only">${t('Search')}</span><input id="place-search" type="search" placeholder="${t('Search')}" value="${esc(placeQuery)}" aria-label="${t('Search spots')}"></label>
+      <div class="fashion-guide" id="fashion-guide" hidden></div>
+      <div id="place-list" class="place-list"></div>
+    </div>`;
 
   let sTimer = 0;
   $('#place-search').oninput = e => {
@@ -1115,10 +1093,14 @@ function compactDayCard(tr, d, i, isOpen) {
         <div class="stop-time-box user-text">${esc(it.time || '—')}</div>
         <div class="stop-event-card ${expanded ? 'stop-open' : ''}" data-item-id="${esc(it.id)}">
           <button type="button" class="stop-row-btn" data-toggle-stop="${esc(key)}" aria-expanded="${expanded}">
-            <span class="cat-badge sm" style="--c:${CATS[k].color}" title="${esc(CATS[k].label)}">${catIcon(k, 12)}</span>
-            <span class="stop-name user-text">${esc(L(it, 'title') || '—')}</span>
-            ${legDist ? `<span class="leg-pill" aria-hidden="true">${esc(legDist)}</span>` : ''}
-            <span class="stop-chev ${hasDetails ? '' : 'subtle'}" aria-hidden="true">▾</span>
+            <span class="stop-title-col">
+              <span class="stop-name user-text">${esc(L(it, 'title') || '—')}</span>
+              <span class="stop-sub-meta">
+                <span class="cat-badge sm" style="--c:${CATS[k].color}" title="${esc(CATS[k].label)}">${catIcon(k, 12)}</span>
+                ${legDist ? `<span class="leg-pill" aria-hidden="true">${esc(legDist)}</span>` : ''}
+              </span>
+            </span>
+            <span class="stop-chev ${hasDetails ? '' : 'subtle'}" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span>
           </button>
           <div class="stop-details" id="sd-${esc(it.id)}" ${expanded ? '' : 'hidden'}>
             ${it.note ? `<p class="stop-note-txt user-text">${esc(L(it, 'note')).replace(/\n/g, '<br>')}</p>` : ''}
@@ -1216,41 +1198,28 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
 
       $('#view').innerHTML = `
         <div class="days-head-stack">
-          <div class="toolbar compact-toolbar ${daysToolsCollapsed ? 'tools-collapsed' : ''}" id="days-toolbar">
-            <span class="days-tb-actions">
-              <button id="exp-all" class="text-btn">${t('Expand all')}</button>
-              <button id="col-all" class="text-btn">${t('Collapse all')}</button>
-              <button id="csv-in" class="text-btn">${t('Import')}</button>
-              <button id="xlsx-out" class="text-btn" ${tr.days.length ? '' : 'disabled'}>${t('Export')}</button>
-            </span>
-            <button type="button" id="days-tools-toggle" class="collapse-ico hdr-toggle-btn" aria-label="${daysToolsCollapsed ? 'Expand days tools' : 'Collapse days tools'}" title="${daysToolsCollapsed ? 'Expand days tools' : 'Collapse days tools'}">${daysToolsCollapsed ? '&lt;&lt;' : '&gt;&gt;'}</button>
-          </div>
           ${tr.days.length ? `<div class="days-slider-wrap" style="--c:${selColor}">
             <div class="days-slider-top">
-              <span id="days-slider-label">${esc(sliderTitle)}</span>
-              <small id="days-slider-sub" class="user-text">${esc(sliderSub)}</small>
+              <div class="days-slider-title-col">
+                <span id="days-slider-label">${esc(sliderTitle)}</span>
+                <small id="days-slider-sub" class="user-text">${esc(sliderSub)}</small>
+              </div>
+              <div class="days-inline-actions">
+                <button id="exp-all" class="text-btn">${t('Expand all')}</button>
+                <button id="col-all" class="text-btn">${t('Collapse all')}</button>
+              </div>
             </div>
-            <input id="days-range" class="days-range" type="range" min="0" max="${tr.days.length}" step="1" value="${selIdx}" aria-label="${t('Filter by day')}">
+            <input id="days-range" class="days-range sr-only" type="range" min="0" max="${tr.days.length}" step="1" value="${selIdx}" aria-label="${t('Filter by day')}">
             <div class="days-ticks" id="days-ticks">
               <button type="button" class="days-tick ${selIdx === 0 ? 'on' : ''}" data-day-idx="0">${t('All')}</button>
               ${tr.days.map((d, i) => `<button type="button" class="days-tick ${selIdx === i + 1 ? 'on' : ''}" style="--c:${DAY_COLORS[i % DAY_COLORS.length]}" data-day-idx="${i + 1}">D${i + 1}</button>`).join('')}
             </div>
-          </div>` : ''}
+          </div>` : `<div class="days-inline-actions" hidden><button id="exp-all" class="text-btn">${t('Expand all')}</button><button id="col-all" class="text-btn">${t('Collapse all')}</button></div>`}
         </div>
         <div id="days-list-host"></div>
         <div class="add-day-row"><button id="add-day" class="text-btn">+ ${t('Add day')}</button></div>`;
 
       renderDayBodyList();
-
-      $('#days-tools-toggle').onclick = () => {
-        daysToolsCollapsed = !daysToolsCollapsed;
-        const bar = $('#days-toolbar'), tgl = $('#days-tools-toggle');
-        bar?.classList.toggle('tools-collapsed', daysToolsCollapsed);
-        if (tgl) {
-          tgl.textContent = daysToolsCollapsed ? '<<' : '>>';
-          tgl.setAttribute('aria-label', daysToolsCollapsed ? 'Expand days tools' : 'Collapse days tools');
-        }
-      };
 
       $('#exp-all').onclick = () => {
         if (daysFilter === 'all') { tr.days.forEach(d => open.add(d.id)); }
@@ -1262,8 +1231,6 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
         else { const d = tr.days.find(x => x.id === daysFilter); d?.items.forEach(it => openStops.delete(`${d.id}|${it.id}`)); }
         renderDayBodyList();
       };
-      $('#csv-in').onclick = () => csvImportSheet(tr);
-      $('#xlsx-out').onclick = () => xlsxExport(tr);
 
       const applyIdx = idx => {
         const clamped = Math.max(0, Math.min(tr.days.length, idx));
@@ -1327,24 +1294,20 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
       daysFilter = 'all';
       $('#app').innerHTML = `
         <header class="bar trip-bar">
-          <a class="icon-btn back" href="#/" aria-label="All trips">‹</a>
+          <a class="icon-btn back" href="#/" aria-label="All trips">${ICO_BACK}</a>
           <div class="title-wrap" id="title-wrap"><button class="bar-title trip-title user-text" id="trip-title" aria-label="Rename trip">${esc(tr.name)}</button></div>
-          <button class="icon-btn" data-trip-menu="${esc(tr.id)}" aria-label="Trip options">⋯</button>
-          ${typeof langToggle === 'function' ? langToggle() : ''}
+          <button class="icon-btn" data-trip-menu="${esc(tr.id)}" aria-label="Trip options">${ICO_MORE}</button>
         </header>
-        <button type="button" class="hdr-pull-tab" id="hdr-pull-tab" aria-label="Collapse header" aria-expanded="true">${CHEV_UP_SVG}</button>
         <div id="trip-panels">
           <main data-panel="map" class="view view-map" hidden></main>
           <main data-panel="days" class="view view-days" hidden></main>
           <main data-panel="expenses" class="view view-expenses" hidden></main>
         </div>
         <nav class="tabbar" role="tablist" aria-label="Trip views">
-          ${[['map', 'Overview', '◎'], ['days', 'Days', '☰'], ['expenses', 'Expenses', '¥']].map(([k, label, ico]) =>
+          ${[['map', 'Overview', ICO_TAB_MAP], ['days', 'Days', ICO_TAB_DAYS], ['expenses', 'Expenses', ICO_TAB_EXP]].map(([k, label, ico]) =>
             `<a role="tab" href="#/trip/${esc(tr.id)}/${k}" aria-selected="${current.tab === k}"><span aria-hidden="true" class="tab-ico">${ico}</span><span>${label}</span></a>`).join('')}
         </nav>`;
       $('#trip-title').onclick = inlineRename;
-      $('#hdr-pull-tab').onclick = () => setHeaderCollapsed(!headerCollapsed);
-      requestAnimationFrame(syncHeaderPullTab);
     }
 
     activatePanel(current.tab);
@@ -1436,7 +1399,7 @@ if (typeof renderLegend === 'function') {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'cat-act ghost';
-    btn.textContent = `🧹 ${typeof discoveryLabel === 'function' ? discoveryLabel('Clean unused', '清理未使用') : 'Clean unused'} (${unused.length})`;
+    btn.textContent = `${typeof discoveryLabel === 'function' ? discoveryLabel('Clean unused', '清理未使用') : 'Clean unused'} (${unused.length})`;
     btn.onclick = ev => { ev.stopPropagation(); cleanUnusedSheet(); };
     el.appendChild(btn);
   };

@@ -11,14 +11,14 @@
     "preferredContentMode": "mobile",
     "allowsLinkPreview": false,
     "limitsNavigationsToAppBoundDomains": true,
-    "backgroundColor": "#f6f7f5",
+    "backgroundColor": "#f2f4f7",
     "scheme": "TripCompanion"
   },
   "plugins": {
     "SplashScreen": {
       "launchAutoHide": true,
       "launchShowDuration": 400,
-      "backgroundColor": "#f6f7f5",
+      "backgroundColor": "#f2f4f7",
       "showSpinner": false
     },
     "Keyboard": {

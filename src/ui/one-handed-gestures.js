@@ -1,64 +1,12 @@
-// Unified One-Handed iOS 17+/18 Gesture Layer & Thumb-Zone Quick Action Dial
+// Unified One-Handed iOS 18 Gesture Layer (Zero Android FAB Overlay)
 // - Swipe-left Delete (w/ Undo) & swipe-right Quick Edit on Trip cards & Day stop cards
-// - Horizontal tab-bar / screen-edge swipe to glide between Overview, Days, and Expenses
+// - Horizontal swipe on Bottom Tab Bar to switch between Overview, Days, and Expenses (never hijacks iOS edge back gesture)
 // - Pull-down drag handle on <dialog id="sheet"> bottom sheets for one-thumb dismissal
-// - Floating thumb-zone Quick Action Dial (FAB) with left/right thumb ergonomics
-// 100% XSS-safe DOM construction (zero innerHTML).
+// - Single shared XSS-safe Undo Toast bar (used across Trips, Stops, and Expenses)
+// - Native Capacitor Haptics integration (via triggerHaptic)
+import { triggerHaptic } from '../ios/capacitor-bridge.js';
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
-const THUMB_SIDE_KEY = 'tp_fab_side_v1';
 const TAB_ORDER = ['map', 'days', 'expenses'];
-
-function makeSvg(paths, size = 18) {
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('width', String(size));
-  svg.setAttribute('height', String(size));
-  svg.setAttribute('fill', 'none');
-  svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '2.1');
-  svg.setAttribute('stroke-linecap', 'round');
-  svg.setAttribute('stroke-linejoin', 'round');
-  svg.setAttribute('aria-hidden', 'true');
-  for (const def of paths) {
-    const el = document.createElementNS(SVG_NS, def.tag || 'path');
-    for (const [k, v] of Object.entries(def.attrs)) {
-      el.setAttribute(k, String(v));
-    }
-    svg.appendChild(el);
-  }
-  return svg;
-}
-
-const FAB_ICONS = {
-  plus: () => makeSvg([{ attrs: { d: 'M12 5v14M5 12h14' } }], 24),
-  stop: () => makeSvg([
-    { attrs: { d: 'M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10z' } },
-    { attrs: { d: 'M12 8v6M9 11h6' } }
-  ], 17),
-  scan: () => makeSvg([
-    { attrs: { d: 'M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M4 16v2a2 2 0 0 0 2 2h2M16 20h2a2 2 0 0 0 2-2v-2' } },
-    { attrs: { d: 'M7 12h10' } }
-  ], 17),
-  nearby: () => makeSvg([
-    { tag: 'circle', attrs: { cx: 12, cy: 12, r: 9 } },
-    { attrs: { d: 'M15.6 8.4 13.8 13.8 8.4 15.6 10.2 10.2 15.6 8.4z' } }
-  ], 17),
-  pro: () => makeSvg([
-    { attrs: { d: 'M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2L12 3z' } }
-  ], 17),
-  importIcon: () => makeSvg([
-    { attrs: { d: 'M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2' } }
-  ], 17)
-};
-
-function haptic(ms = 10) {
-  try {
-    navigator.vibrate?.(ms);
-  } catch {
-    // Ignore on browsers without Vibration API
-  }
-}
 
 function getRouteContext() {
   if (typeof window.__tpApp?.getCurrent === 'function') {
@@ -86,7 +34,7 @@ function getActiveTrip() {
 
 function switchTab(nextTab) {
   if (!TAB_ORDER.includes(nextTab)) return;
-  haptic(8);
+  triggerHaptic('light');
   if (typeof window.__tpApp?.switchTab === 'function') {
     window.__tpApp.switchTab(nextTab);
     return;
@@ -99,11 +47,11 @@ function switchTab(nextTab) {
 }
 
 /* ==========================================================================
-   Shared XSS-safe Undo Toast Bar
+   Shared XSS-safe Undo Toast Bar (Unified across Home, Days, and Expenses)
    ========================================================================== */
 let undoTimer = 0;
 
-function showUndoBar(message, onUndo) {
+export function showUndoBar(message, onUndo, onCommit, durationMs = 4500) {
   clearTimeout(undoTimer);
   let bar = document.getElementById('tp-gesture-undo');
   if (!bar) {
@@ -129,7 +77,8 @@ function showUndoBar(message, onUndo) {
   bar.replaceChildren(label, btn);
   undoTimer = setTimeout(() => {
     bar.remove();
-  }, 5000);
+    onCommit?.();
+  }, durationMs);
 }
 
 /* ==========================================================================
@@ -206,12 +155,10 @@ function deleteTripWithUndo(tripId) {
   const [removed] = trips.splice(idx, 1);
   window.saveDb?.();
   window.renderHome?.();
-  window.__tpIsland?.pulse?.(`Removed ${removed.name}`, 'warn');
   showUndoBar(`Removed "${removed.name}"`, () => {
     trips.splice(idx, 0, removed);
     window.saveDb?.();
     window.renderHome?.();
-    window.__tpIsland?.pulse?.('Trip restored', 'success');
   });
 }
 
@@ -230,11 +177,6 @@ function deleteStopWithUndo(dayId, itemId) {
   if (isLockedTrip(getActiveTrip())) { warnTripLocked(); return; }
   if (typeof window.__tpApp?.deleteStopWithUndo === 'function') {
     window.__tpApp.deleteStopWithUndo(dayId, itemId);
-    return;
-  }
-  if (typeof window.removeItem === 'function') {
-    window.removeItem(dayId, itemId);
-    window.__tpIsland?.pulse?.('Stop removed', 'warn');
     return;
   }
   const tr = getActiveTrip();
@@ -326,7 +268,7 @@ function wireUnifiedRowSwipes() {
 
     if ((isDel || isEdit) && !state.crossed) {
       state.crossed = true;
-      haptic(10);
+      triggerHaptic('light');
     } else if (!isDel && !isEdit) {
       state.crossed = false;
     }
@@ -362,11 +304,11 @@ function wireUnifiedRowSwipes() {
     suppressClickUntil = Date.now() + 340;
 
     if (dx <= -74) {
-      haptic(14);
+      triggerHaptic('medium');
       if (kind === 'trip') deleteTripWithUndo(meta.tripId);
       else deleteStopWithUndo(meta.dayId, meta.itemId);
     } else if (dx >= 74) {
-      haptic(12);
+      triggerHaptic('light');
       if (kind === 'trip') editTripById(meta.tripId);
       else editStopByIds(meta.dayId, meta.itemId);
     }
@@ -377,7 +319,7 @@ function wireUnifiedRowSwipes() {
 }
 
 /* ==========================================================================
-   B. Horizontal Tab Glide (Swipe on Bottom Tab Bar or Screen Edges)
+   B. Horizontal Tab Glide (Strictly on Bottom .tabbar — preserves OS edge back swipe)
    ========================================================================== */
 function wireHorizontalTabGlide() {
   let track = null;
@@ -387,18 +329,13 @@ function wireHorizontalTabGlide() {
     const ctx = getRouteContext();
     if (!ctx.tripId) return;
     if (document.querySelector('dialog[open]')) return;
+    if (!e.target.closest('.tabbar')) return;
 
     const t = e.touches[0];
-    const onTabbar = Boolean(e.target.closest('.tabbar'));
-    const nearEdge = (t.clientX <= 26 || t.clientX >= window.innerWidth - 26)
-      && !e.target.closest('#map,.day-chips,.days-ticks,.map-ctrls,.week-tabs,input,select,textarea');
-    if (!onTabbar && !nearEdge) return;
-
     track = {
       x0: t.clientX,
       y0: t.clientY,
-      tab: ctx.tab,
-      onTabbar
+      tab: ctx.tab
     };
   }, { passive: true });
 
@@ -407,11 +344,10 @@ function wireHorizontalTabGlide() {
     const t = e.changedTouches[0];
     const dx = t.clientX - track.x0;
     const dy = t.clientY - track.y0;
-    const minDist = track.onTabbar ? 46 : 64;
     const curIdx = TAB_ORDER.indexOf(track.tab);
     track = null;
 
-    if (curIdx < 0 || Math.abs(dx) < minDist || Math.abs(dx) < Math.abs(dy) * 1.45) return;
+    if (curIdx < 0 || Math.abs(dx) < 46 || Math.abs(dx) < Math.abs(dy) * 1.45) return;
     const nextIdx = dx < 0 ? curIdx + 1 : curIdx - 1;
     if (nextIdx >= 0 && nextIdx < TAB_ORDER.length) {
       switchTab(TAB_ORDER[nextIdx]);
@@ -477,7 +413,7 @@ function attachSheetPullDismiss(dialogEl, headSelector, bodySelector, closeFn) {
     dialogEl.classList.add('tp-sheet-settling');
 
     if (dy > 96 || velocity > 0.55) {
-      haptic(8);
+      triggerHaptic('light');
       dialogEl.style.transform = 'translate3d(0, 100%, 0)';
       setTimeout(() => {
         dialogEl.classList.remove('tp-sheet-settling');
@@ -497,181 +433,14 @@ function attachSheetPullDismiss(dialogEl, headSelector, bodySelector, closeFn) {
   dialogEl.addEventListener('touchcancel', endDrag, { passive: true });
 }
 
-/* ==========================================================================
-   D. Floating Thumb-Zone Quick Action Dial (FAB)
-   ========================================================================== */
-let fabDock = null;
-let fabScrim = null;
-let fabOpen = false;
-
-function getThumbSide() {
-  try {
-    return localStorage.getItem(THUMB_SIDE_KEY) === 'left' ? 'left' : 'right';
-  } catch {
-    return 'right';
-  }
-}
-
-function setThumbSide(side) {
-  try {
-    localStorage.setItem(THUMB_SIDE_KEY, side === 'left' ? 'left' : 'right');
-  } catch {
-    // Ignore storage error
-  }
-  renderFab();
-}
-
-function closeFab() {
-  if (!fabOpen) return;
-  fabOpen = false;
-  renderFab();
-}
-
-function toggleFab() {
-  haptic(10);
-  fabOpen = !fabOpen;
-  renderFab();
-}
-
-function makeFabAction(label, iconFn, onClick, isPro = false) {
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = `tp-fab-item${isPro ? ' is-pro' : ''}`;
-  btn.appendChild(iconFn());
-  const span = document.createElement('span');
-  span.textContent = label;
-  btn.appendChild(span);
-  btn.addEventListener('click', () => {
-    haptic(10);
-    closeFab();
-    onClick();
-  });
-  return btn;
-}
-
-function openPaywallSafe(source) {
-  if (typeof window.__tpEntitlements?.openPaywall === 'function') {
-    window.__tpEntitlements.openPaywall(source);
-  } else if (typeof window.__tpOpenPaywall === 'function') {
-    window.__tpOpenPaywall(source);
-  } else {
-    window.dispatchEvent(new CustomEvent('tp:open-paywall', { detail: { feature: source } }));
-  }
-}
-
-function renderFab() {
-  if (!fabDock) return;
-
-  const ctx = getRouteContext();
-  const isTrip = Boolean(ctx.tripId);
-  const side = getThumbSide();
-  const anyDialogOpen = Boolean(document.querySelector('dialog[open]'));
-
-  fabDock.hidden = anyDialogOpen;
-  fabDock.classList.toggle('is-open', fabOpen);
-  fabDock.classList.toggle('is-left', side === 'left');
-  fabDock.classList.toggle('tp-fab-home', !isTrip);
-  fabDock.classList.toggle('tp-fab-map', isTrip && ctx.tab === 'map');
-  fabDock.classList.toggle('tp-fab-raised', isTrip && ctx.tab === 'expenses');
-
-  if (fabOpen && !anyDialogOpen) {
-    if (!fabScrim) {
-      fabScrim = document.createElement('div');
-      fabScrim.className = 'tp-fab-scrim';
-      fabScrim.addEventListener('click', closeFab);
-      document.body.appendChild(fabScrim);
-    }
-  } else if (fabScrim) {
-    fabScrim.remove();
-    fabScrim = null;
-  }
-
-  const children = [];
-
-  if (fabOpen) {
-    const menu = document.createElement('div');
-    menu.className = 'tp-fab-menu';
-    menu.setAttribute('role', 'menu');
-    menu.setAttribute('aria-label', 'One-handed quick actions');
-
-    const proActive = Boolean(window.__tpEntitlements?.isPro?.());
-    const proLabel = proActive ? 'Pro active' : 'Trip Pro';
-
-    if (isTrip) {
-      menu.append(
-        makeFabAction('Add stop', FAB_ICONS.stop, () => {
-          if (typeof window.__tpApp?.openAddStop === 'function') {
-            window.__tpApp.openAddStop();
-            return;
-          }
-          const tr = getActiveTrip();
-          const dayId = tr?.days?.[0]?.id;
-          if (dayId && typeof window.itemForm === 'function') window.itemForm(dayId);
-        }),
-        makeFabAction('Scan receipt', FAB_ICONS.scan, () => {
-          if (typeof window.__tpApp?.openQuickScan === 'function') {
-            window.__tpApp.openQuickScan();
-            return;
-          }
-          if (typeof window.expenseForm === 'function') {
-            window.expenseForm();
-            setTimeout(() => document.getElementById('rc-file')?.click(), 80);
-          }
-        }),
-        makeFabAction('Find nearby', FAB_ICONS.nearby, () => {
-          if (typeof window.__tpApp?.openFindNearby === 'function') {
-            window.__tpApp.openFindNearby();
-            return;
-          }
-          const tr = getActiveTrip();
-          if (tr && typeof window.discover === 'function') {
-            window.discover(tr, tr.days?.[0]?.id || '', 'food');
-          }
-        }),
-        makeFabAction(proLabel, FAB_ICONS.pro, () => openPaywallSafe('fab'), !proActive)
-      );
-    } else {
-      menu.append(
-        makeFabAction('New trip', FAB_ICONS.stop, () => {
-          if (typeof window.tripForm === 'function') window.tripForm();
-        }),
-        makeFabAction('Import backup', FAB_ICONS.importIcon, () => {
-          document.getElementById('import-file')?.click();
-        }),
-        makeFabAction(proLabel, FAB_ICONS.pro, () => openPaywallSafe('home_fab'), !proActive)
-      );
-    }
-
-    const handBtn = document.createElement('button');
-    handBtn.type = 'button';
-    handBtn.className = 'tp-fab-hand';
-    handBtn.textContent = side === 'right' ? 'Move to left thumb' : 'Move to right thumb';
-    handBtn.addEventListener('click', () => {
-      haptic(8);
-      setThumbSide(side === 'right' ? 'left' : 'right');
-    });
-    menu.appendChild(handBtn);
-    children.push(menu);
-  }
-
-  const trigger = document.createElement('button');
-  trigger.type = 'button';
-  trigger.id = 'tp-fab-trigger';
-  trigger.className = 'tp-fab-trigger';
-  trigger.setAttribute('aria-expanded', String(fabOpen));
-  trigger.setAttribute('aria-label', fabOpen ? 'Close quick actions' : 'Open one-handed quick actions');
-  trigger.appendChild(FAB_ICONS.plus());
-  trigger.addEventListener('click', toggleFab);
-  children.push(trigger);
-
-  fabDock.replaceChildren(...children);
-}
-
 let initialized = false;
 
 export function initOneHandedGestures() {
   if (initialized) return;
   initialized = true;
+
+  // Ensure no legacy Android FAB overlay remains
+  document.getElementById('tp-fab-dock')?.remove();
 
   wireUnifiedRowSwipes();
   wireHorizontalTabGlide();
@@ -682,42 +451,15 @@ export function initOneHandedGestures() {
       if (typeof window.closeSheet === 'function') window.closeSheet();
       else if (sheet.open) sheet.close();
     });
-    const observer = new MutationObserver(() => {
-      if (sheet.open && fabOpen) closeFab();
-      renderFab();
-    });
-    observer.observe(sheet, { attributes: true, attributeFilter: ['open'] });
   }
-
-  fabDock = document.getElementById('tp-fab-dock');
-  if (!fabDock) {
-    fabDock = document.createElement('div');
-    fabDock.id = 'tp-fab-dock';
-    fabDock.className = 'tp-fab-dock';
-    document.body.appendChild(fabDock);
-  }
-
-  const syncFab = () => {
-    fabOpen = false;
-    renderFab();
-  };
-
-  window.addEventListener('hashchange', () => setTimeout(syncFab, 30));
-  window.addEventListener('tp:route-change', syncFab);
-  window.addEventListener('tp:entitlement-change', renderFab);
-  window.addEventListener('tp:paywall-toggle', renderFab);
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && fabOpen) closeFab();
-  });
 
   window.__tpGestures = {
     attachSheetPullDismiss,
-    openFab: () => { fabOpen = true; renderFab(); },
-    closeFab,
-    setThumbSide
+    showUndoBar,
+    openFab: () => {},
+    closeFab: () => {},
+    setThumbSide: () => {}
   };
-
-  setTimeout(renderFab, 50);
 }
 
 if (document.readyState === 'loading') {

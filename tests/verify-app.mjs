@@ -318,11 +318,21 @@ function runDistIntegrity() {
     assert.ok(fs.existsSync(path.join(ROOT, 'dist', rel)), `Missing referenced dist asset: ${r}`);
   }
 
+  const appCssSrc = fs.readFileSync(path.join(ROOT, 'src/ui/app-ios.css'), 'utf8');
+  const importantCount = (appCssSrc.match(/!important/g) || []).length;
+  assert.ok(importantCount <= 6, `src/ui/app-ios.css must keep !important <= 6, found ${importantCount}`);
+
+  const distAssetsDir = path.join(ROOT, 'dist/assets');
+  const distCss = fs.existsSync(distAssetsDir)
+    ? fs.readdirSync(distAssetsDir).filter((f) => f.endsWith('.css')).map((f) => fs.readFileSync(path.join(distAssetsDir, f), 'utf8')).join('\n')
+    : '';
+  assert.ok(/prefers-color-scheme:\s*dark/.test(distCss), 'Dist CSS bundle must include Dark Mode (@media (prefers-color-scheme: dark))');
+
   const sw = fs.readFileSync(path.join(ROOT, 'dist/sw.js'), 'utf8');
   assert.ok(sw.includes('tiles-gl-v2'), 'Workbox SW must use validated tiles-gl-v2 cache');
   assert.ok(sw.includes('tiles-style-v2'), 'Workbox SW must use StaleWhileRevalidate tiles-style-v2 cache');
   assert.ok(sw.includes('statuses:[200]') || sw.includes('statuses: [200]'), 'Workbox SW must restrict tile/CDN caching to HTTP 200');
-  console.log(`PASS: Dist assets (${refs.length}), strict MapLibre CSP, and Workbox SW verified.`);
+  console.log(`PASS: Dist assets (${refs.length}), strict MapLibre CSP, Dark Mode CSS (!important=${importantCount}), and Workbox SW verified.`);
 }
 
 /* ==========================================================================
@@ -491,11 +501,33 @@ async function runNodePlaywrightE2E(baseUrl, chromePath) {
     assert.equal(afterFocusFromDays.spotCount, 17);
     assert.equal(afterFocusFromDays.spotCardOpen, true);
 
+    // Verify iOS 18 header, zero legacy FAB/pull-tab, and zero horizontal overflow
+    const uiOverview = await page.evaluate(() => ({
+      headerH: document.querySelector('.bar.trip-bar')?.getBoundingClientRect().height || 999,
+      fabCount: document.querySelectorAll('.tp-fab-dock').length,
+      pullTabCount: document.querySelectorAll('.hdr-pull-tab').length,
+      overflowX: Math.max(0, document.documentElement.scrollWidth - window.innerWidth)
+    }));
+    assert.ok(uiOverview.headerH <= 68, `Trip header must be single compact row <= 68px, got ${uiOverview.headerH}`);
+    assert.equal(uiOverview.fabCount, 0, 'Legacy .tp-fab-dock must not be mounted');
+    assert.equal(uiOverview.pullTabCount, 0, 'Legacy .hdr-pull-tab must not be mounted');
+    assert.ok(uiOverview.overflowX <= 0, `Overview overflowX must be <= 0, got ${uiOverview.overflowX}`);
+
     // Switch Overview -> Days -> Expenses -> Overview
     await page.locator('.tabbar a[href$="/days"]').click();
     await page.waitForTimeout(200);
+    const daysOverflowX = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - window.innerWidth));
+    assert.ok(daysOverflowX <= 0, `Days overflowX must be <= 0, got ${daysOverflowX}`);
+
     await page.locator('.tabbar a[href$="/expenses"]').click();
-    await page.waitForTimeout(200);
+    await page.waitForSelector('.spend', { timeout: 5000 });
+    const uiExpenses = await page.evaluate(() => ({
+      spendTop: document.querySelector('.spend')?.getBoundingClientRect().top ?? 999,
+      overflowX: Math.max(0, document.documentElement.scrollWidth - window.innerWidth)
+    }));
+    assert.ok(uiExpenses.spendTop <= 135, `Expenses .spend must sit cleanly below single header <= 135px, got ${uiExpenses.spendTop}`);
+    assert.ok(uiExpenses.overflowX <= 0, `Expenses overflowX must be <= 0, got ${uiExpenses.overflowX}`);
+
     await page.locator('.tabbar a[href$="/map"]').click();
     await page.waitForTimeout(400);
     const afterTabs = await readMap();
@@ -643,10 +675,31 @@ with sync_playwright() as p:
     s3 = read_map()
     assert s3["layerExists"] and s3["spotCount"] == 17 and s3["spotCardOpen"], f"Focus from Days failed: {s3}"
 
+    ui_overview = page.evaluate("""() => ({
+      headerH: document.querySelector('.bar.trip-bar')?.getBoundingClientRect().height || 999,
+      fabCount: document.querySelectorAll('.tp-fab-dock').length,
+      pullTabCount: document.querySelectorAll('.hdr-pull-tab').length,
+      overflowX: Math.max(0, document.documentElement.scrollWidth - window.innerWidth)
+    })""")
+    assert ui_overview["headerH"] <= 68, f"Header too tall: {ui_overview}"
+    assert ui_overview["fabCount"] == 0, f"Unexpected FAB dock: {ui_overview}"
+    assert ui_overview["pullTabCount"] == 0, f"Unexpected pull-tab: {ui_overview}"
+    assert ui_overview["overflowX"] <= 0, f"Overview horizontal overflow: {ui_overview}"
+
     page.locator('.tabbar a[href$="/days"]').click()
     time.sleep(0.2)
+    days_overflow = page.evaluate("() => Math.max(0, document.documentElement.scrollWidth - window.innerWidth)")
+    assert days_overflow <= 0, f"Days horizontal overflow: {days_overflow}"
+
     page.locator('.tabbar a[href$="/expenses"]').click()
-    time.sleep(0.2)
+    page.wait_for_selector('.spend', timeout=5000)
+    ui_expenses = page.evaluate("""() => ({
+      spendTop: document.querySelector('.spend')?.getBoundingClientRect().top ?? 999,
+      overflowX: Math.max(0, document.documentElement.scrollWidth - window.innerWidth)
+    })""")
+    assert ui_expenses["spendTop"] <= 135, f"Expenses spend header pushed down: {ui_expenses}"
+    assert ui_expenses["overflowX"] <= 0, f"Expenses horizontal overflow: {ui_expenses}"
+
     page.locator('.tabbar a[href$="/map"]').click()
     time.sleep(0.4)
     s4 = read_map()

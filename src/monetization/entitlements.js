@@ -37,6 +37,16 @@ export const PRICING = Object.freeze({
     trialDays: 7,
     label: '$39 / year',
     billingNote: '7-day free trial, then $39/yr ($3.25/mo) · Cancel anytime'
+  }),
+  tripPass: Object.freeze({
+    id: 'com.tripcompanion.pro.trip_pass',
+    plan: 'tripPass',
+    price: '$5.99',
+    period: 'trip',
+    raw: 5.99,
+    currency: 'USD',
+    label: '$5.99 / trip',
+    billingNote: 'One-time pass · Unlocks live sync & shared receipts for your entire group'
   })
 });
 
@@ -150,7 +160,7 @@ export function getEntitlement() {
   return {
     tier: 'pro',
     source: saved.source || 'demo',
-    plan: saved.plan === 'monthly' ? 'monthly' : 'annual',
+    plan: saved.plan === 'monthly' ? 'monthly' : saved.plan === 'tripPass' ? 'tripPass' : 'annual',
     trial: Boolean(saved.trial),
     demoMode: saved.source === 'demo',
     expiresAt: Number.isFinite(exp) ? exp : null,
@@ -211,9 +221,13 @@ export function canUseFeature(feat) {
  * Accepts boolean (false = deactivate, true = activate annual) OR plan ('monthly'|'annual').
  * Demo Pro unlocks client UX previews cleanly and is tagged demoMode:true (never spoofs server JWTs).
  */
+function normalizePlan(plan) {
+  return plan === 'monthly' ? 'monthly' : plan === 'tripPass' ? 'tripPass' : 'annual';
+}
+
 export function activateDemoPro(planOrBool = 'annual') {
   if (planOrBool === false) return deactivateDemoPro();
-  const plan = planOrBool === 'monthly' ? 'monthly' : 'annual';
+  const plan = normalizePlan(planOrBool);
   const next = {
     tier: 'pro',
     source: 'demo',
@@ -237,10 +251,11 @@ export function deactivateDemoPro() {
 
 export function applyVerifiedProToken({ token, plan = 'annual', expiresAt, source = 'storekit' }) {
   if (!token || typeof token !== 'string') return getEntitlement();
+  const normalized = normalizePlan(plan);
   const next = {
     tier: 'pro',
     source,
-    plan: plan === 'monthly' ? 'monthly' : 'annual',
+    plan: normalized,
     trial: false,
     demoMode: false,
     expiresAt: Number(expiresAt) || (Date.now() + 30 * 24 * 60 * 60 * 1000),
@@ -252,7 +267,7 @@ export function applyVerifiedProToken({ token, plan = 'annual', expiresAt, sourc
 }
 
 export async function purchasePro(plan = 'annual') {
-  const chosen = plan === 'monthly' ? PRICING.monthly : PRICING.annual;
+  const chosen = PRICING[normalizePlan(plan)];
   if (isStoreKitAvailable()) {
     const res = await purchaseStoreKitProduct(chosen.id);
     if (res.ok && res.entitlementToken) {

@@ -53,10 +53,6 @@ function renderExpensesTab() {
   const dayIdx = id => tr.days.findIndex(d => d.id === id);
   const list = [...tr.expenses].sort((a, b) => (dayIdx(b.dayId) - dayIdx(a.dayId)) || (b.created || 0) - (a.created || 0));
   $('#view').innerHTML = `
-    <div class="toolbar">
-      <span class="toolbar-group"></span>
-      <span class="toolbar-group"><button id="exp-import" class="text-btn">${t('Import / template')}</button><button id="exp-export" class="text-btn" ${tr.expenses.length ? '' : 'disabled'}>${t('Export Excel')}</button></span>
-    </div>
     <section class="spend">
       <div class="spend-top"><span><small>Spent</small><b>${esc(tr.currency)} ${money(tripTotal(tr))}</b></span>
         <button id="settle" ${tr.expenses.length ? '' : 'disabled'}>Settle up</button></div>
@@ -76,8 +72,6 @@ function renderExpensesTab() {
   $('#add-expense').onclick = () => expenseForm();
   $('#members').onclick = membersSheet;
   $('#settle').onclick = settleSheet;
-  $('#exp-import').onclick = () => expImportSheet(tr);
-  $('#exp-export').onclick = () => expXlsxExport(tr);
   $('.exp-list')?.addEventListener('click', e => { const b = e.target.closest('[data-edit-expense]'); if (b) expenseForm(b.dataset.editExpense); });
 }
 

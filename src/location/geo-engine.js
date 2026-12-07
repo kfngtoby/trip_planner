@@ -420,14 +420,14 @@ export function openPinConfirmHarness(candidate, opts = {}) {
     overlay.setAttribute('role', 'dialog');
     overlay.setAttribute('aria-modal', 'true');
     overlay.setAttribute('aria-label', 'Confirm map pin');
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:2200;background:rgba(15,23,42,.52);display:flex;align-items:flex-end;justify-content:center;padding:0;';
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:2200;background:var(--backdrop-scrim,rgba(15,23,42,.52));display:flex;align-items:flex-end;justify-content:center;padding:0;';
 
     const card = document.createElement('div');
     card.className = 'tp-pin-sheet';
-    card.style.cssText = 'width:100%;max-width:460px;background:var(--surface,#fff);color:var(--ink,#0f172a);border-radius:22px 22px 0 0;padding:12px 16px calc(18px + env(safe-area-inset-bottom,0px));box-shadow:0 -12px 40px rgba(0,0,0,.22);max-height:88dvh;overflow-y:auto;';
+    card.style.cssText = 'width:100%;max-width:460px;background:var(--surface,#fff);color:var(--ink,#111827);border-radius:26px 26px 0 0;padding:12px 16px calc(18px + env(safe-area-inset-bottom,0px));box-shadow:var(--shadow-sheet,0 -12px 40px rgba(0,0,0,.22));max-height:88dvh;overflow-y:auto;';
 
     const grab = document.createElement('div');
-    grab.style.cssText = 'width:38px;height:4px;border-radius:999px;background:rgba(100,116,139,.35);margin:0 auto 10px;';
+    grab.style.cssText = 'width:38px;height:4px;border-radius:999px;background:var(--line-strong,rgba(100,116,139,.35));margin:0 auto 10px;';
 
     const header = document.createElement('div');
     header.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;';
@@ -437,9 +437,9 @@ export function openPinConfirmHarness(candidate, opts = {}) {
 
     const badge = document.createElement('span');
     const confColors = {
-      high: 'background:#dcfce7;color:#166534;',
-      medium: 'background:#fef9c3;color:#854d0e;',
-      low: 'background:#fee2e2;color:#991b1b;'
+      high: 'background:var(--pos-tint,#dcfce7);color:var(--pos,#166534);',
+      medium: 'background:var(--warn-tint,#fef9c3);color:var(--warn,#854d0e);',
+      low: 'background:var(--neg-tint,#fee2e2);color:var(--neg,#991b1b);'
     };
     badge.style.cssText = `font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;font-variant-numeric:tabular-nums;${confColors[state.confidence] || confColors.medium}`;
     badge.textContent = state.confidence === 'high'
@@ -451,10 +451,10 @@ export function openPinConfirmHarness(candidate, opts = {}) {
 
     // Interactive mini MapLibre preview
     const mapBox = document.createElement('div');
-    mapBox.style.cssText = 'width:100%;height:176px;border-radius:14px;overflow:hidden;background:#e2e8f0;position:relative;margin-bottom:10px;border:1px solid rgba(15,23,42,.08);';
+    mapBox.style.cssText = 'width:100%;height:176px;border-radius:14px;overflow:hidden;background:var(--surface-2,#e2e8f0);position:relative;margin-bottom:10px;border:1px solid var(--line,rgba(15,23,42,.08));';
 
     const coordPill = document.createElement('div');
-    coordPill.style.cssText = 'position:absolute;left:8px;bottom:8px;z-index:2;background:rgba(15,23,42,.78);color:#fff;font-size:11px;padding:4px 8px;border-radius:8px;font-variant-numeric:tabular-nums;pointer-events:none;';
+    coordPill.style.cssText = 'position:absolute;left:8px;bottom:8px;z-index:2;background:rgba(15,23,42,.82);color:#fff;font-size:12px;padding:4px 8px;border-radius:8px;font-variant-numeric:tabular-nums;pointer-events:none;';
     const updateCoordPill = () => {
       coordPill.textContent = isValidCoord(state.lat, state.lon)
         ? `${state.lat.toFixed(5)}, ${state.lon.toFixed(5)} · Drag pin to fine-tune`
@@ -472,14 +472,14 @@ export function openPinConfirmHarness(candidate, opts = {}) {
     nameInput.maxLength = 160;
     nameInput.setAttribute('aria-label', 'Place name');
     nameInput.placeholder = 'Place name';
-    nameInput.style.cssText = 'width:100%;min-height:44px;padding:10px 12px;border-radius:12px;border:1px solid rgba(15,23,42,.16);font-size:15px;font-weight:600;box-sizing:border-box;';
+    nameInput.style.cssText = 'width:100%;min-height:44px;padding:10px 12px;border-radius:12px;border:1px solid var(--line-strong,rgba(15,23,42,.16));background:var(--surface,#fff);color:var(--ink,#111827);font-size:16px;font-weight:600;box-sizing:border-box;';
 
     const addrLine = document.createElement('p');
-    addrLine.style.cssText = 'margin:0;font-size:13px;color:var(--muted,#475569);line-height:1.4;';
+    addrLine.style.cssText = 'margin:0;font-size:13px;color:var(--muted,#52606d);line-height:1.4;';
     addrLine.textContent = state.address || state.city || 'Verified map coordinate';
 
     const distLine = document.createElement('p');
-    distLine.style.cssText = 'margin:0;font-size:13px;font-weight:600;color:#0f766e;font-variant-numeric:tabular-nums;';
+    distLine.style.cssText = 'margin:0;font-size:13px;font-weight:600;color:var(--accent-vivid,#0e7490);font-variant-numeric:tabular-nums;';
     distLine.textContent = state.reason || (candidate?.distanceKm != null ? `${formatDistance(candidate.distanceKm)} away` : 'Ready to pin');
 
     metaWrap.append(nameInput, addrLine, distLine);
@@ -490,12 +490,12 @@ export function openPinConfirmHarness(candidate, opts = {}) {
     const cancelBtn = document.createElement('button');
     cancelBtn.type = 'button';
     cancelBtn.textContent = 'Cancel';
-    cancelBtn.style.cssText = 'min-height:48px;border-radius:14px;border:1px solid rgba(15,23,42,.15);background:transparent;color:inherit;font-size:15px;font-weight:600;';
+    cancelBtn.style.cssText = 'min-height:48px;border-radius:14px;border:1px solid var(--line-strong,rgba(15,23,42,.15));background:var(--surface-2,transparent);color:var(--ink,inherit);font-size:15px;font-weight:600;';
 
     const confirmBtn = document.createElement('button');
     confirmBtn.type = 'button';
     confirmBtn.textContent = opts.confirmLabel || 'Confirm Pin';
-    confirmBtn.style.cssText = 'min-height:48px;border-radius:14px;border:0;background:#0a7a5c;color:#fff;font-size:15px;font-weight:700;';
+    confirmBtn.style.cssText = 'min-height:48px;border-radius:14px;border:0;background:var(--accent,#183a63);color:var(--accent-ink,#fff);font-size:15px;font-weight:700;';
 
     foot.append(cancelBtn, confirmBtn);
     card.append(grab, header, mapBox, metaWrap, foot);

@@ -103,12 +103,16 @@ async function compressSafely(file) {
 }
 
 function showUndoToast(label, onUndo, onCommit) {
+  if (typeof window.__tpGestures?.showUndoBar === 'function') {
+    window.__tpGestures.showUndoBar(label, onUndo, onCommit, 4000);
+    return;
+  }
   clearTimeout(undoTimer);
-  let bar = document.getElementById('tp-undo-toast');
+  let bar = document.getElementById('tp-gesture-undo');
   if (!bar) {
     bar = document.createElement('div');
-    bar.id = 'tp-undo-toast';
-    bar.className = 'tp-undo-toast';
+    bar.id = 'tp-gesture-undo';
+    bar.className = 'tp-undo-bar';
     bar.setAttribute('role', 'status');
     document.body.append(bar);
   }
@@ -125,8 +129,28 @@ function showUndoToast(label, onUndo, onCommit) {
   bar.replaceChildren(msg, btn);
   undoTimer = setTimeout(() => {
     bar.remove();
-    onCommit();
-  }, 3200);
+    onCommit?.();
+  }, 4000);
+}
+
+function makeBridgeSvg(paths, size = 18) {
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const d of paths) {
+    const p = document.createElementNS(SVG_NS, 'path');
+    p.setAttribute('d', d);
+    svg.appendChild(p);
+  }
+  return svg;
 }
 
 function applyExtractedReceipt(r) {
@@ -214,7 +238,12 @@ function enhanceExpensesList() {
     scanBtn.type = 'button';
     scanBtn.id = 'tp-quick-scan';
     scanBtn.className = 'tp-scan-pill';
-    scanBtn.textContent = '📷 Scan';
+    const scanTxt = document.createElement('span');
+    scanTxt.textContent = 'Scan';
+    scanBtn.append(
+      makeBridgeSvg(['M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M4 16v2a2 2 0 0 0 2 2h2M16 20h2a2 2 0 0 0 2-2v-2', 'M7 12h10'], 18),
+      scanTxt
+    );
     scanBtn.addEventListener('click', () => {
       const curTr = window.trip?.();
       if (typeof window.guardTripUnlocked === 'function' && !window.guardTripUnlocked(curTr)) return;
@@ -228,7 +257,12 @@ function enhanceExpensesList() {
     denseBtn.className = 'tp-scan-pill tp-dense-btn';
     const updateDenseLabel = () => {
       const compact = localStorage.getItem(DENSE_KEY) === '1';
-      denseBtn.textContent = compact ? '⤢' : '⤡';
+      denseBtn.replaceChildren(makeBridgeSvg(
+        compact
+          ? ['M4 6h16M4 12h16M4 18h16']
+          : ['M8 6h13M8 12h13M8 18h13', 'M3 6h1M3 12h1M3 18h1'],
+        18
+      ));
       denseBtn.setAttribute('aria-label', compact ? 'Enlarge expense cards' : 'Shrink expense cards');
     };
     updateDenseLabel();

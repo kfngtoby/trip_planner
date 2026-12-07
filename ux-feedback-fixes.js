@@ -208,18 +208,6 @@
     const label = zh ? '+ 後插一天' : '+ Day after';
 
     daysRoots.forEach(daysRoot => {
-      const expBtn = daysRoot.querySelector('#expand-all');
-      const colBtn = daysRoot.querySelector('#collapse-all');
-      const dayBar = daysRoot.querySelector('.days-bar, .days-ticks, .day-slider, .days-scroll');
-      if (expBtn && colBtn && dayBar && !daysRoot.querySelector('.exp-col-below')) {
-        const row = document.createElement('div');
-        row.className = 'exp-col-below';
-        row.appendChild(expBtn);
-        row.appendChild(colBtn);
-        const anchor = dayBar.closest('.days-bar, .day-slider, .days-scroll') || dayBar;
-        anchor.insertAdjacentElement('afterend', row);
-      }
-
       daysRoot.querySelectorAll('section.day[id^="day-"]').forEach(sec => {
         const dayId = sec.id.slice(4);
         const act = sec.querySelector('.day-actions, .compact-day-actions');

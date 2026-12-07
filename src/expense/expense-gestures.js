@@ -1,8 +1,9 @@
 // One-handed iOS 17+ swipe gestures (left=delete w/ Undo, right=edit) + Pinch/Double-tap/Thumb-bar Receipt Lightbox.
 import { getReceiptRecord, createManagedUrl, revokeReceiptUrl } from './receipt-db.js';
+import { triggerHaptic } from '../ios/capacitor-bridge.js';
 
 export function attachExpenseRowGestures(rowEl, { onDelete, onEdit }) {
-  let startX = 0, startY = 0, dx = 0, tracking = false, lockedHorizontal = false;
+  let startX = 0, startY = 0, dx = 0, tracking = false, lockedHorizontal = false, crossed = false;
 
   rowEl.addEventListener('touchstart', (e) => {
     if (e.touches.length !== 1) return;
@@ -11,6 +12,7 @@ export function attachExpenseRowGestures(rowEl, { onDelete, onEdit }) {
     dx = 0;
     tracking = true;
     lockedHorizontal = false;
+    crossed = false;
     rowEl.style.transition = 'none';
   }, { passive: true });
 
@@ -29,18 +31,27 @@ export function attachExpenseRowGestures(rowEl, { onDelete, onEdit }) {
     }
     dx = Math.max(-108, Math.min(108, curX));
     rowEl.style.transform = `translate3d(${dx}px, 0, 0)`;
-    rowEl.classList.toggle('tp-swipe-del', dx <= -56);
-    rowEl.classList.toggle('tp-swipe-edit', dx >= 56);
+    const del = dx <= -56;
+    const edit = dx >= 56;
+    rowEl.classList.toggle('tp-swipe-del', del);
+    rowEl.classList.toggle('tp-swipe-edit', edit);
+    if ((del || edit) && !crossed) {
+      crossed = true;
+      triggerHaptic('light');
+    } else if (!del && !edit) {
+      crossed = false;
+    }
   }, { passive: true });
 
   const finish = () => {
     if (!tracking) return;
     tracking = false;
+    crossed = false;
     rowEl.classList.remove('tp-swipe-del', 'tp-swipe-edit');
     rowEl.style.transition = 'transform 180ms cubic-bezier(.2,.8,.2,1)';
     rowEl.style.transform = 'translate3d(0, 0, 0)';
-    if (dx <= -72 && typeof onDelete === 'function') onDelete();
-    else if (dx >= 72 && typeof onEdit === 'function') onEdit();
+    if (dx <= -72 && typeof onDelete === 'function') { triggerHaptic('medium'); onDelete(); }
+    else if (dx >= 72 && typeof onEdit === 'function') { triggerHaptic('light'); onEdit(); }
     dx = 0;
   };
 

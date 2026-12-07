@@ -39,7 +39,8 @@ function renderLegend() {
   const tr = trip(), el = $('#cat-legend'); if (!el) return;
   const base = filteredSpots(tr, true), present = Object.keys(CATS).filter(k => base.some(s => s.cat === k));
   [...activeCats].forEach(k => { if (!present.includes(k)) activeCats.delete(k); });
-  const findBtn = `<button type="button" class="cat-act find-nearby" data-find="shop"><span aria-hidden="true">📍</span> ${discoveryLabel('Find Nearby', '搜尋附近')}</button>`;
+  const findIco = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5 13.8 13.8 8.5 15.5 10.2 10.2 15.5 8.5z"/></svg>';
+  const findBtn = `<button type="button" class="cat-act find-nearby" data-find="shop">${findIco}<span>${discoveryLabel('Find Nearby', '搜尋附近')}</span></button>`;
   el.innerHTML = findBtn + present.map(k => {
     const on = activeCats.has(k);
     return `<button type="button" class="cat-chip" data-cat="${k}" aria-pressed="${on}" style="--c:${CATS[k].color}">
@@ -109,19 +110,23 @@ function overviewDay(tr) {
 function renderMapTab() {
   const tr = trip();
   if (mapDay !== 'all' && mapDay !== 'none' && !tr.days.some(d => d.id === mapDay) && !(/^w\d+$/.test(mapDay) && +mapDay.slice(1) < weekCount(tr))) mapDay = 'all';
+  const locIco = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>';
   $('#view').innerHTML = `
     <div class="map-shell">
       <div id="map" aria-label="${t('Interactive trip map')}"></div>
-      <div class="map-ctrls"><button id="fit-map" class="map-btn">${t('Fit all')}</button><button id="route-toggle" class="map-btn route-toggle" type="button" role="switch" aria-checked="false" aria-pressed="false" aria-label="${t('Numbered route')}"><span class="rt-ico" aria-hidden="true">1·2·3</span></button><button id="map-style" class="map-btn" type="button" hidden></button><button id="locate" class="map-btn" aria-label="${t('Show my location')}">⌖</button></div>
+      <div class="map-ctrls"><button id="fit-map" class="map-btn">${t('Fit all')}</button><button id="route-toggle" class="map-btn route-toggle" type="button" role="switch" aria-checked="false" aria-pressed="false" aria-label="${t('Numbered route')}"><span class="rt-ico" aria-hidden="true">1·2·3</span></button><button id="map-style" class="map-btn" type="button" hidden></button><button id="locate" class="map-btn" aria-label="${t('Show my location')}">${locIco}</button></div>
       <div id="route-panel" class="route-panel" hidden></div>
       <p id="map-status" class="map-status" role="status">${t('Map tiles loading…')}</p>
       <div id="spot-card" class="spot-card" role="dialog" aria-label="${t('Place description')}" hidden></div>
     </div>
-    <div class="week-bar" id="week-bar" role="group" aria-label="${t('Filter by day')}"></div>
-    <div class="cat-toggle" id="cat-legend" role="group" aria-label="${t('Categories')}"></div>
-    <label class="search"><span class="sr-only">${t('Search')}</span><input id="place-search" type="search" placeholder="${t('Search')}" value="${esc(placeQuery)}" aria-label="${t('Search spots')}"></label>
-    <div class="fashion-guide" id="fashion-guide" hidden></div>
-    <div id="place-list" class="place-list"></div>`;
+    <div class="overview-sheet">
+      <span class="overview-grab" aria-hidden="true"></span>
+      <div class="week-bar" id="week-bar" role="group" aria-label="${t('Filter by day')}"></div>
+      <div class="cat-toggle" id="cat-legend" role="group" aria-label="${t('Categories')}"></div>
+      <label class="search"><span class="sr-only">${t('Search')}</span><input id="place-search" type="search" placeholder="${t('Search')}" value="${esc(placeQuery)}" aria-label="${t('Search spots')}"></label>
+      <div class="fashion-guide" id="fashion-guide" hidden></div>
+      <div id="place-list" class="place-list"></div>
+    </div>`;
 
   $('#place-search').oninput = e => { placeQuery = e.target.value; refreshPlaces(); };
   renderWeekBar();
@@ -171,7 +176,7 @@ function renderMapTab() {
   refreshPlaces(true);
 }
 
-/* Week bar: [All days] [Week 1] [Week 2] … on top, then a day slider for the selected scope.
+/* Week bar: [All days] [Week 1] [Week 2] … on top (only shown when > 1 week), then clean day pills.
    The slider's "scope" is 'all' (every trip day, weeks separated by an arrow column) or a week number.
    Slider columns: 0 = whole scope, then days; in the All-days scope an arrow column sits between weeks. */
 let sliderScope = 'all';
@@ -214,11 +219,13 @@ function renderWeekBar() {
   if (sliderScope !== 'all' && sliderScope >= n) sliderScope = 'all';
   const w = sliderScope === 'all' ? -1 : sliderScope;
   if (w >= 0) lastWeek = w;
-  const weekTabs = Array.from({ length: n }, (_, k) => {
+  const weekTabs = n > 1 ? Array.from({ length: n }, (_, k) => {
     const ds = weekDays(tr, k), hasToday = ds.some(d => d.date === today);
     return `<button type="button" data-week="w${k}" aria-pressed="${sliderScope === k}"><b>${zh ? `第 ${k + 1} 週` : `Week ${k + 1}`}</b><small>${esc(range(ds))}</small>${hasToday ? '<i class="today-dot" aria-label="Today"></i>' : ''}</button>`;
-  }).join('');
-  const tabs = `<button type="button" data-week="all" aria-pressed="${sliderScope === 'all'}"><b>${t('All days')}</b><small>${esc(range(tr.days))}</small></button>${weekTabs}`;
+  }).join('') : '';
+  const tabsHtml = n > 1
+    ? `<div class="week-tabs"><button type="button" data-week="all" aria-pressed="${sliderScope === 'all'}"><b>${t('All days')}</b><small>${esc(range(tr.days))}</small></button>${weekTabs}</div>`
+    : '';
   let slider = '';
   if (tr.days.length) {
     const cols = sliderCols(tr), pos = sliderPos(tr);
@@ -230,11 +237,11 @@ function renderWeekBar() {
     const scroll = cols.length > 8;
     slider = `<div class="day-slider${scroll ? ' is-scroll' : ''}" style="--n:${cols.length - 1}">
       <div class="slider-track" id="slider-track"><div class="slider-inner">
-      <input type="range" id="day-range" min="0" max="${cols.length - 1}" step="1" value="${pos}" aria-label="${sliderScope === 'all' ? t('Day of the trip') : t('Day in this week')}">
+      <input type="range" id="day-range" class="sr-only" min="0" max="${cols.length - 1}" step="1" value="${pos}" aria-label="${sliderScope === 'all' ? t('Day of the trip') : t('Day in this week')}">
       <div class="ticks">${cells}</div></div></div>
       <p class="slider-label" id="slider-label"></p></div>`;
   }
-  el.innerHTML = `<div class="week-tabs">${tabs}</div>${slider}`;
+  el.innerHTML = `${tabsHtml}${slider}`;
   updateSliderMarks(true);
 }
 function updateSliderMarks(center = false) {

@@ -34,7 +34,7 @@ let rcPdfLib;
 function receiptScanHtml() {
   return `<div class="scan-box">
     <div class="scan-row">
-      <label class="btn scan-btn">📷 <span>Scan receipt(s)</span><input id="rc-file" type="file" accept="image/*,application/pdf,.pdf" multiple></label>
+      <label class="btn scan-btn"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M4 16v2a2 2 0 0 0 2 2h2M16 20h2a2 2 0 0 0 2-2v-2"/><path d="M7 12h10"/></svg><span>Scan receipt(s)</span><input id="rc-file" type="file" accept="image/*,application/pdf,.pdf" multiple></label>
       <select id="rc-lang" aria-label="Receipt language"><option value="auto">Auto-detect language</option>${Object.entries(RC_LANG).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select>
     </div>
     <div id="rc-bar"><i></i></div>
