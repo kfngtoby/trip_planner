@@ -1,3 +1,463 @@
 'use strict';
-// Full 13-day Japan itinerary (Dec 22, 2026 – Jan 3, 2027) — private booking IDs & addresses scrubbed for public repo.
-const SEED_TRIP={"id":"trip-setouchi","name":"Japan Winter Trip (Dec 22–Jan 3)","currency":"HKD","members":[{"id":"member-1","name":"You"},{"id":"member-2","name":"Partner"}],"days":[{"id":"d22","date":"2026-12-22","title":"Arrive in Himeji","place":"HKG → KIX → Himeji","items":[{"id":"i22-1","time":"12:45–17:10","title":"Peach MM064 · HKG → KIX","note":"2 adults · 1×20kg checked bag (HKD 2,237)","spotId":"kix_t2"},{"id":"i22-2","time":"Evening","title":"KIX → Himeji","note":"Exchange JR pass at Kansai-airport Station\nHaruka → Shin-Osaka → Sanyo Shinkansen → Himeji","spotId":"himeji_station"},{"id":"i22-3","time":"21:00–22:00","title":"Comfort Hotel Himeji check-in","note":"Dec 22–26 (4 nights, breakfast incl., HKD 1,446.39)\nLate arrival 21:00–22:00 noted","spotId":"himeji_hotel"},{"id":"i22-4","time":"Night","title":"Himeji Castle illumination","note":"Optional quick walk toward Otemae Park / station dinner","spotId":"himeji_castle"}]},{"id":"d23","date":"2026-12-23","title":"Osaka sea otters, Pokémon & Workman","place":"Osaka","items":[{"id":"i23-1","time":"08:30","title":"Himeji → Osaka","note":"Sanyo Shinkansen to Shin-Osaka, then Osaka Metro to Osakako","spotId":"himeji_station"},{"id":"i23-2","time":"10:00–12:30","title":"Osaka Aquarium Kaiyukan","note":"Sea otters, whale shark & Pacific Ring tanks · book timed entry ahead","spotId":"kaiyukan"},{"id":"i23-3","time":"13:00–14:30","title":"Pokémon Center Osaka DX","note":"Daimaru Shinsaibashi Main Bldg 9F · Pokémon merch & Cafe","spotId":"pokecen_osaka_dx"},{"id":"i23-4","time":"14:30–15:30","title":"Workman Colors Namba City","note":"Namba City South Bldg 2F · winter layers & travel gear","spotId":"workman_osaka"},{"id":"i23-5","time":"16:00–17:00","title":"Pokémon Center Osaka (Umeda)","note":"Daimaru Umeda 13F · Kansai exclusives & cards","spotId":"pokecen_osaka"},{"id":"i23-6","time":"17:00–18:30","title":"Umeda fashion: LUCUA, HEP FIVE & EST","note":"Umeda fashion triangle (all 3 pinned on map)","spotId":"lucua_osaka"},{"id":"i23-7","time":"18:30–20:30","title":"Osaka Christmas Market & return","note":"Umeda Sky Building or Tennoji Park Tenshiba lights · return to Himeji","spotId":"osaka_xmas_umeda"}]},{"id":"d24","date":"2026-12-24","title":"Tottori sand dunes & Christmas Eve","place":"Tottori","items":[{"id":"i24-1","time":"08:00–09:30","title":"Himeji → Tottori","note":"Super Hakuto limited express (covered by JR Kansai WIDE pass)","spotId":"sand_dunes"},{"id":"i24-2","time":"10:00–12:30","title":"Tottori Sand Dunes & Sand Museum","note":"Loop bus from Tottori Station · Spain sand sculpture edition until Jan 3","spotId":"sand_dunes"},{"id":"i24-3","time":"12:30–14:00","title":"Gyukotsu ramen lunch (Gottsuo / Hinma)","note":"Gottsuo Ramen or Ramen Hinma near Tottori Station (confirm seafood-free broth)","spotId":"gottsuo"},{"id":"i24-4","time":"14:00–16:00","title":"Sandshrew manhole & Card Kingdom","note":"Hamasaka Sandshrew manhole + Card Kingdom Tottori Ekimae","spotId":"cardkingdom"},{"id":"i24-5","time":"Evening","title":"Christmas Eve in Himeji","note":"Super Hakuto back to Himeji · Otemae Park Hitotoki Christmas Market & castle lights","spotId":"himeji_castle"}]},{"id":"d25","date":"2026-12-25","title":"Kobe Christmas & drone show","place":"Kobe","items":[{"id":"i25-1","time":"09:00","title":"Himeji → Shin-Kobe","note":"Sanyo Shinkansen (~25 min) straight to Nunobiki ropeway base","spotId":"nunobiki"},{"id":"i25-2","time":"09:30–12:00","title":"Nunobiki Herb Garden & Kitano","note":"Ropeway up for Kobe Christmas Market views, then walk down through Kitano Ijinkan-gai","spotId":"kitano"},{"id":"i25-3","time":"12:30–14:30","title":"Christmas Kobe beef lunch (Ishida / Mouriya)","note":"Kobe Beef Ishida Honten or Mouriya Sannomiya (lunch sets ¥8,000–15,000)","spotId":"ishida"},{"id":"i25-4","time":"14:30–17:00","title":"Sannomiya shopping & Pokémon cards","note":"Sannomiya Center-gai · Hareruya2 Sannomiya","spotId":"hareruya"},{"id":"i25-5","time":"17:00–19:30","title":"Meriken Park Christmas Market & drone show","note":"Drone shows 18:00 & 20:00 against Port Tower","spotId":"meriken"},{"id":"i25-6","time":"19:30–20:30","title":"TOTTEI Kobe Waterfront & return","note":"GLION Arena Kobe waterfront promenade · return to Himeji","spotId":"tottei"}]},{"id":"d26","date":"2026-12-26","title":"Takamatsu Sat udon & Slowpoke Park","place":"Himeji → Takamatsu","items":[{"id":"i26-1","time":"08:00–09:45","title":"Check out Himeji → Takamatsu","note":"Comfort Hotel Himeji checkout · Shinkansen to Okayama + Marine Liner to Takamatsu","spotId":"apa_takamatsu"},{"id":"i26-2","time":"10:15","title":"Drop bags at APA Takamatsu","note":"APA Hotel Takamatsu Kawaramachi (1 night, HKD 663.17, check-in 15:00)","spotId":"apa_takamatsu"},{"id":"i26-3","time":"11:00–12:30","title":"Sat Udon: Yamagoe Udon","note":"Closed Sundays — visit Saturday Dec 26! Legendary kama-butter udon","spotId":"yamagoe"},{"id":"i26-4","time":"12:45–14:30","title":"Slowpoke Park Ayagawa","note":"Yadon Park & entrance manhole · Kotoden Ayagawa Station stamp","spotId":"slowpoke_park"},{"id":"i26-5","time":"15:30–18:00","title":"Pokémon Center Kagawa & arcade","note":"Marugamemachi Green East Bldg 1F · Slowpoke merch, Card Station & manhole","spotId":"pokecen_kagawa"},{"id":"i26-6","time":"18:30–20:30","title":"Olive-beef yakiniku dinner","note":"Niku no Kindo (Furubaba) · Kagawa olive beef charcoal yakiniku","spotId":"kindo"}]},{"id":"d27","date":"2026-12-27","title":"Takamatsu Sun udon · Fly to Tokyo","place":"Takamatsu → Tokyo","items":[{"id":"i27-1","time":"08:30–10:00","title":"Checkout & Sun Udon (Udon Baka)","note":"Checkout APA Takamatsu (by 10:00) · Sunday udon split: Udon Baka Ichidai (open Sun, kama-butter)","spotId":"udon_baka"},{"id":"i27-2","time":"10:00–12:30","title":"Ritsurin Garden & Slowpoke Postbox","note":"Ritsurin-an Slowpoke booklet/stamps + Takamatsu Central Post Office Slowpoke postbox","spotId":"ritsurin"},{"id":"i27-3","time":"14:45","title":"Takamatsu Airport Slowpoke corner","note":"Limousine bus from JR Takamatsu (~50 min) · Slowpoke merch, stamp & purikura","spotId":"tak_airport"},{"id":"i27-4","time":"16:50–18:05","title":"JAL JL484 · TAK → Haneda T1","note":"Japan Explorer Pass · 2 adults (HKD 1,158)","spotId":"sumida_airbnb"},{"id":"i27-5","time":"19:30","title":"Check in Sumida City Airbnb","note":"Sumida-ku, Tokyo (Private Airbnb) · Dec 27–Jan 3","spotId":"sumida_airbnb"}]},{"id":"d28","date":"2026-12-28","title":"BOOKOFF SUPER BAZAAR & Skytree","place":"Tokyo","items":[{"id":"i28-1","time":"10:30–14:30","title":"BOOKOFF SUPER BAZAAR SEIYU Omori","note":"Closest true Super Bazaar inside Tokyo 23 wards (2,076 m², 4 min from JR Omori) · apparel, bags, games & cards","spotId":"bookoff_omori"},{"id":"i28-2","time":"15:30–17:30","title":"BOOKOFF PLUS Ueno Hirokoji","note":"Large central Tokyo BOOKOFF PLUS on the way back to Sumida · fashion & hobby","spotId":"bookoff_ueno"},{"id":"i28-3","time":"19:00–21:00","title":"Tokyo Skytree Town illuminations","note":"Winter illuminations & dinner near Sumida base","spotId":"skytree_solamachi"}]},{"id":"d29","date":"2026-12-29","title":"Akihabara Slowpoke hunt & Workman","place":"Akihabara / Ginza","items":[{"id":"i29-1","time":"10:30–14:00","title":"Akihabara Slowpoke card hunt","note":"Hareruya2 Akihabara · Card Rush · Radio Kaikan — hunt Slowpoke, Slowbro & Slowking singles","spotId":"hareruya_akiba"},{"id":"i29-2","time":"14:30–16:30","title":"Workman Colors Ginza (Exitmelsa)","note":"Exitmelsa 5F · affordable Japanese outdoor & winterwear","spotId":"workman_tokyo"},{"id":"i29-3","time":"17:00–19:30","title":"Marunouchi winter illuminations","note":"Champagne-gold tree lights along Marunouchi Naka-dori & Tokyo Station","spotId":"marunouchi_illum"}]},{"id":"d30","date":"2026-12-30","title":"Ikebukuro, Nakano & pancakes","place":"Ikebukuro / Nakano","items":[{"id":"i30-1","time":"10:00–12:30","title":"Pokémon Center Mega Tokyo","note":"Sunshine City Alpa 2F · Pikachu Sweets & Pokémon Card Station + Ikebukuro card shops","spotId":"pokecen_mega"},{"id":"i30-2","time":"13:00–14:30","title":"Soufflé pancakes (Flipper's / A Happy Pancake)","note":"Flipper's Shibuya/Shimokitazawa or A Happy Pancake Omotesando (all pinned)","spotId":"flippers_tokyo"},{"id":"i30-3","time":"15:00–18:30","title":"Nakano Broadway Slowpoke hunt","note":"Mandarake & specialty card shops for vintage/promo Slowpoke cards & collectibles","spotId":"nakano_broadway"},{"id":"i30-4","time":"19:30","title":"Roppongi Keyakizaka illuminations","note":"Blue-and-white LED avenue with Tokyo Tower backdrop","spotId":"roppongi_illum"}]},{"id":"d31","date":"2026-12-31","title":"Asakusa, Shibuya & New Year's Eve","place":"Asakusa / Shibuya","items":[{"id":"i31-1","time":"09:30–11:00","title":"Asakusa & Senso-ji walk","note":"Close to Sumida Airbnb · Nakamise street snacks","spotId":"sensoji"},{"id":"i31-2","time":"11:00–12:30","title":"Benitsuru Asakusa pancakes","note":"Famous Asakusa soufflé pancakes (get morning numbered ticket early)","spotId":"benitsuru"},{"id":"i31-3","time":"13:30–17:30","title":"Shibuya fashion & Pokémon Center","note":"Pokémon Center Shibuya (PARCO 6F) · Miyashita Park · winter shopping","spotId":"pokecen_shibuya"},{"id":"i31-4","time":"18:00–21:00","title":"New Year's Eve dinner & lights","note":"Toshikoshi soba dinner + winter illuminations (Shibuya countdown street event restricted)","spotId":"skytree_solamachi"}]},{"id":"d01","date":"2027-01-01","title":"New Year's Day & Fukubukuro","place":"Tokyo","items":[{"id":"i01-1","time":"09:30–11:30","title":"Hatsumode shrine visit","note":"First shrine visit of 2027 at Senso-ji or Meiji Jingu","spotId":"sensoji"},{"id":"i01-2","time":"12:00–16:00","title":"Tokyo Solamachi Fukubukuro","note":"New Year lucky bags, Pokémon Center Skytree Town & café desserts","spotId":"skytree_solamachi"},{"id":"i01-3","time":"17:00–20:00","title":"Evening illuminations & dinner","note":"Marunouchi or Roppongi winter lights","spotId":"marunouchi_illum"}]},{"id":"d02","date":"2027-01-02","title":"Hatsu-uri sales & final card sweep","place":"Tokyo","items":[{"id":"i02-1","time":"10:00–13:30","title":"Hatsu-uri New Year sales","note":"Major department store New Year sales (Shibuya / Ginza / Ikebukuro)","spotId":"pokecen_shibuya"},{"id":"i02-2","time":"14:00–17:00","title":"Final Slowpoke & BOOKOFF sweep","note":"Last-chance Akihabara singles or BOOKOFF pickups","spotId":"hareruya_akiba"},{"id":"i02-3","time":"18:00–21:00","title":"Farewell dinner & luggage pack","note":"Pack checked bags (20kg each for Peach MM067) before Sumida checkout","spotId":"sumida_airbnb"}]},{"id":"d03","date":"2027-01-03","title":"Tokyo → KIX T2 · Return to HK","place":"Tokyo → KIX → HKG","items":[{"id":"i03-1","time":"09:30","title":"Check out Sumida City Airbnb","note":"Checkout by 10:00 · transfer to Tokyo Station","spotId":"sumida_airbnb"},{"id":"i03-2","time":"11:30–14:00","title":"Tokaido Shinkansen → Shin-Osaka","note":"Nozomi Shinkansen (~2h30) Tokyo → Shin-Osaka, then Haruka to KIX","spotId":"kix_t2"},{"id":"i03-3","time":"18:00","title":"Arrive KIX Terminal 2","note":"Free shuttle bus from Aeroplaza to KIX T2 · check in 3h before departure","spotId":"kix_t2"},{"id":"i03-4","time":"21:05–00:45","title":"Peach MM067 · KIX T2 → HKG T1","note":"Seats 4E/4F · 1×20kg checked bag each · lands Jan 4 00:45","spotId":"kix_t2"}]}],"spots":[{"id":"himeji_hotel","name":"Comfort Hotel Himeji","jp":"コンフォートホテル姫路","city":"Himeji","cat":"base","lat":34.82847,"lon":134.69506,"note":"Dec 22–26 (4 nights, HKD 1,446.39). Address: 1-50-3 Hojo-guchi, Himeji, Hyogo 670-0935.","hours":"Check-in 15:00 · out 10:00 · breakfast incl.","link":"","gmaps":"https://www.google.com/maps/search/?api=1&query=Comfort%20Hotel%20Himeji%201-50-3%20Hojo-guchi%20Himeji%20Hyogo","days":["d22","d23","d24","d25","d26"]},{"id":"himeji_station","name":"JR Himeji Station","jp":"姫路駅","city":"Himeji","cat":"train","lat":34.8271,"lon":134.6907,"note":"Address: 188-1 Ekimaecho, Himeji, Hyogo 670-0927. Shinkansen hub for Osaka, Tottori, Kobe & Okayama day trips.","hours":"","link":"https://global.jr-odekake.net/en/guidance/west_jr_pass/","gmaps":"https://www.google.com/maps/search/?api=1&query=JR%20Himeji%20Station%20188-1%20Ekimaecho%20Himeji%20Hyogo","days":["d22","d23","d24","d25","d26"]},{"id":"himeji_castle","name":"Himeji Castle & Otemae Park","jp":"姫路城・大手前公園","city":"Himeji","cat":"sights","lat":34.83933,"lon":134.69402,"note":"Address: 68 Honmachi, Himeji, Hyogo 670-0012. Winter Castle illumination (17:00–22:00) + Otemae Park Hitotoki Christmas Market.","hours":"Illumination 17:00–22:00","link":"https://himejicastle.jp/en/","gmaps":"https://www.google.com/maps/search/?api=1&query=Himeji%20Castle%2068%20Honmachi%20Himeji%20Hyogo","days":["d22","d24"]},{"id":"kix_t2","name":"Kansai International Airport (KIX T2)","jp":"関西国際空港 第2ターミナル","city":"Osaka","cat":"flight","lat":34.4396,"lon":135.2286,"note":"Address: Senshukukonaka, Tajiri, Sennan District, Osaka 549-0011. Arrive Dec 22 Peach MM064 · Depart Jan 3 21:05 Peach MM067.","hours":"24h","link":"https://www.kansai-airport.or.jp/en/","gmaps":"https://www.google.com/maps/search/?api=1&query=Kansai%20International%20Airport%20Terminal%202%20Osaka","days":["d22","d03"]},{"id":"kaiyukan","name":"Osaka Aquarium Kaiyukan","jp":"海遊館","city":"Osaka","cat":"sights","lat":34.65452,"lon":135.42896,"note":"Address: 1-1-10 Kaigandori, Minato Ward, Osaka 552-0022. Sea otters, whale shark & Pacific Ring tanks.","hours":"10:00–20:00","link":"https://www.kaiyukan.com/language/eng/","gmaps":"https://www.google.com/maps/search/?api=1&query=Osaka%20Aquarium%20Kaiyukan%201-1-10%20Kaigandori%20Minato%20Osaka","days":["d23"]},{"id":"pokecen_osaka_dx","name":"Pokémon Center Osaka DX","jp":"ポケモンセンターオーサカDX","city":"Osaka","cat":"pokemon","lat":34.67367,"lon":135.50123,"note":"Address: Daimaru Shinsaibashi Main Bldg 9F, 1-7-1 Shinsaibashisuji, Chuo Ward, Osaka 542-8501.","hours":"10:00–20:00","link":"https://www.pokemon.co.jp/shop/pokecen/osakadx/","gmaps":"https://www.google.com/maps/search/?api=1&query=Pokemon%20Center%20Osaka%20DX%20Daimaru%20Shinsaibashi%201-7-1%20Shinsaibashisuji%20Osaka","days":["d23"]},{"id":"workman_osaka","name":"Workman Colors Namba City","jp":"ワークマンカラーズ なんばCITY店","city":"Osaka","cat":"fashion","lat":34.6634,"lon":135.5016,"note":"Address: Namba City South Bldg 2F, 5-1-60 Namba, Chuo Ward, Osaka 542-0076.","hours":"11:00–21:00","link":"https://www.workman.co.jp/","gmaps":"https://www.google.com/maps/search/?api=1&query=Workman%20Colors%20Namba%20City%205-1-60%20Namba%20Chuo%20Osaka","days":["d23"]},{"id":"pokecen_osaka","name":"Pokémon Center Osaka","jp":"ポケモンセンターオーサカ","city":"Osaka","cat":"pokemon","lat":34.70193,"lon":135.49751,"note":"Address: Daimaru Umeda 13F, 3-1-1 Umeda, Kita Ward, Osaka 530-8202.","hours":"10:00–20:00","link":"https://www.pokemon.co.jp/shop/pokecen/osaka/","gmaps":"https://www.google.com/maps/search/?api=1&query=Pokemon%20Center%20Osaka%20Daimaru%20Umeda%203-1-1%20Umeda%20Kita%20Osaka","days":["d23"]},{"id":"lucua_osaka","name":"LUCUA / LUCUA 1100 Osaka","jp":"ルクア大阪","city":"Osaka","cat":"fashion","lat":34.7031,"lon":135.4959,"note":"Address: 3-1-3 Umeda, Kita Ward, Osaka 530-8558. Connected to JR Osaka Station.","hours":"10:30–20:30","link":"https://www.lucua.jp/en/","gmaps":"https://www.google.com/maps/search/?api=1&query=LUCUA%20Osaka%203-1-3%20Umeda%20Kita%20Osaka","days":["d23"]},{"id":"hep_five","name":"HEP FIVE Umeda","jp":"ヘップファイブ","city":"Osaka","cat":"fashion","lat":34.7048,"lon":135.5003,"note":"Address: 5-15 Kakudacho, Kita Ward, Osaka 530-0017. Youth fashion mall & rooftop Ferris wheel.","hours":"11:00–21:00","link":"https://www.hepfive.jp/","gmaps":"https://www.google.com/maps/search/?api=1&query=HEP%20FIVE%205-15%20Kakudacho%20Kita%20Osaka","days":[],"backup":true},{"id":"est_umeda","name":"EST Umeda","jp":"エスト 梅田","city":"Osaka","cat":"fashion","lat":34.7055,"lon":135.5015,"note":"Address: 3-25 Kakudacho, Kita Ward, Osaka 530-0017. Cute/girly fashion & cosmetics arcade next to HEP FIVE.","hours":"11:00–21:00","link":"https://www.est-sc.com/","gmaps":"https://www.google.com/maps/search/?api=1&query=EST%20Umeda%203-25%20Kakudacho%20Kita%20Osaka","days":[],"backup":true},{"id":"osaka_xmas_umeda","name":"Osaka Christmas Market · Umeda Sky Building","jp":"梅田スカイビル クリスマス","city":"Osaka","cat":"sights","lat":34.70528,"lon":135.48966,"note":"Address: 1-1-88 Oyodonaka, Kita Ward, Osaka 531-6023. Giant Christmas tree & winter lights.","hours":"Evening to 21:00","link":"","gmaps":"https://www.google.com/maps/search/?api=1&query=Umeda%20Sky%20Building%201-1-88%20Oyodonaka%20Kita%20Osaka","days":["d23"]},{"id":"osaka_xmas_tennoji","name":"Osaka Christmas Market · Tennoji Park (Tenshiba)","jp":"天王寺公園 てんしば クリスマスマーケット","city":"Osaka","cat":"sights","lat":34.6486,"lon":135.5105,"note":"Address: 5-55 Chausuyamacho, Tennoji Ward, Osaka 543-0063. German-style Christmas market stalls.","hours":"11:00–21:00","link":"","gmaps":"https://www.google.com/maps/search/?api=1&query=Tenshiba%20Tennoji%20Park%205-55%20Chausuyamacho%20Tennoji%20Osaka","days":[],"backup":true},{"id":"sand_dunes","name":"Tottori Sand Dunes & Sand Museum","jp":"鳥取砂丘・砂の美術館","city":"Tottori","cat":"sights","lat":35.5413,"lon":134.22773,"note":"Address: 2164-661 Fukubecho Yuyama, Tottori 689-0105. Dunes 24h free · Sand Museum 9:00–17:00 (¥800).","hours":"Dunes 24h · Museum 9:00–17:00","link":"https://www.tottori-tour.jp/en/about-tottori/","gmaps":"https://www.google.com/maps/search/?api=1&query=Tottori%20Sand%20Dunes%202164-661%20Fukubecho%20Yuyama%20Tottori","days":["d24"]},{"id":"gottsuo","name":"Gottsuo Ramen Tottori","jp":"ごっつおらーめん 鳥取店","city":"Tottori","cat":"food","lat":35.4953,"lon":134.2255,"note":"Address: 159-4 Suehiroonsen-cho, Tottori 680-0833 (5 min from Tottori Station North Exit). Signature beef-bone ramen; confirm seafood-free broth.","hours":"17:00–02:00 (check lunch)","link":"https://gottsuo.jp/tottori.html","gmaps":"https://www.google.com/maps/search/?api=1&query=Gottsuo%20Ramen%20159-4%20Suehiroonsencho%20Tottori","days":["d24"]},{"id":"ramen_hinma","name":"Ramen Hinma Tottori Ekimae Sun Road","jp":"らーめん日馬 鳥取駅前サンロード店","city":"Tottori","cat":"food","lat":35.4945,"lon":134.2266,"note":"Address: 721 Sakaecho, Tottori 680-0831. Gyukotsu ramen near Tottori Station; confirm seafood-free broth.","hours":"11:00–14:30 · 17:30–21:00","link":"","gmaps":"https://www.google.com/maps/search/?api=1&query=Ramen%20Hinma%20721%20Sakaecho%20Tottori","days":[],"backup":true},{"id":"cardkingdom","name":"Card Kingdom Tottori Ekimae","jp":"カードキングダム鳥取駅前店","city":"Tottori","cat":"pokemon","lat":35.4942,"lon":134.2258,"note":"Address: 121-1 Higashihonjicho, Tottori 680-0835 (130m from Tottori Station). Pair with Hamasaka Sandshrew manhole.","hours":"11:00–20:00","link":"","gmaps":"https://www.google.com/maps/search/?api=1&query=Card%20Kingdom%20Tottori%20Ekimae%20121-1%20Higashihonjicho%20Tottori","days":["d24"]},{"id":"nunobiki","name":"Kobe Nunobiki Herb Gardens & Ropeway","jp":"神戸布引ハーブ園","city":"Kobe","cat":"sights","lat":34.71506,"lon":135.19234,"note":"Address: 1-4-3 Kitanocho, Chuo Ward, Kobe, Hyogo 650-0002. Ropeway from Shin-Kobe for Kobe Christmas Market views.","hours":"9:30–20:15 (Christmas)","link":"https://www.kobeherb.com/en/","gmaps":"https://www.google.com/maps/search/?api=1&query=Kobe%20Nunobiki%20Herb%20Gardens%201-4-3%20Kitanocho%20Chuo%20Kobe","days":["d25"]},{"id":"kitano","name":"Kitano Ijinkan-gai","jp":"北野異人館街","city":"Kobe","cat":"sights","lat":34.70097,"lon":135.19128,"note":"Address: 3-10-20 Kitanocho, Chuo Ward, Kobe, Hyogo 650-0002. Historic Western-style residences walk.","hours":"","link":"","gmaps":"https://www.google.com/maps/search/?api=1&query=Kitano%20Ijinkan-gai%20Kitanocho%20Chuo%20Kobe%20Hyogo","days":["d25"]},{"id":"ishida","name":"Kobe Beef Ishida Honten","jp":"神戸牛 石田本店","city":"Kobe","cat":"food","lat":34.6915,"lon":135.1914,"note":"Address: 1-21-2 Kitanagasadori, Chuo Ward, Kobe, Hyogo 650-0012. Top-rated Kobe beef teppanyaki lunch sets.","hours":"11:30–15:00 · 17:00–22:00","link":"","gmaps":"https://www.google.com/maps/search/?api=1&query=Kobe%20Beef%20Ishida%20Honten%201-21-2%20Kitanagasadori%20Chuo%20Kobe","days":["d25"]},{"id":"mouriya","name":"Kobe Beef Mouriya Sannomiya","jp":"神戸ステーキ モーリヤ 三宮店","city":"Kobe","cat":"food","lat":34.6929,"lon":135.1923,"note":"Address: 1-9-9 Kitanagasadori, Chuo Ward, Kobe, Hyogo 650-0012. Classic Kobe beef teppanyaki lunch sets.","hours":"11:00–21:30","link":"https://www.mouriya.co.jp/en/","gmaps":"https://www.google.com/maps/search/?api=1&query=Mouriya%20Sannomiya%201-9-9%20Kitanagasadori%20Chuo%20Kobe","days":[],"backup":true},{"id":"hareruya","name":"Hareruya2 Sannomiya","jp":"晴れる屋2 三宮店","city":"Kobe","cat":"pokemon","lat":34.691,"lon":135.195,"note":"Address: Center Plaza 2F, 1-9-1 Sannomiyacho, Chuo Ward, Kobe, Hyogo 650-0021. Pokémon TCG singles & sealed.","hours":"12:00–21:00 (wknd 11:00)","link":"https://www.hareruya2.com/en/pages/store_sannomiya-en","gmaps":"https://www.google.com/maps/search/?api=1&query=Hareruya2%20Sannomiya%20Center%20Plaza%202F%201-9-1%20Sannomiyacho%20Kobe","days":["d25"]},{"id":"meriken","name":"Meriken Park Christmas Market & Drone Show","jp":"メリケンパーク クリスマス","city":"Kobe","cat":"sights","lat":34.68331,"lon":135.18932,"note":"Address: 2 Hatobacho, Chuo Ward, Kobe, Hyogo 650-0042. Christmas Market (16:00–21:00) & drone shows 18:00 / 20:00.","hours":"16:00–21:00","link":"","gmaps":"https://www.google.com/maps/search/?api=1&query=Meriken%20Park%202%20Hatobacho%20Chuo%20Kobe%20Hyogo","days":["d25"]},{"id":"tottei","name":"TOTTEI / GLION Arena Kobe","jp":"TOTTEI（ジーライオンアリーナ神戸）","city":"Kobe","cat":"sights","lat":34.6799,"lon":135.1965,"note":"Address: 2-1 Shinkocho, Chuo Ward, Kobe, Hyogo 650-0041. Waterfront park & dining promenade.","hours":"Open evening","link":"https://www.totteikobe.jp/","gmaps":"https://www.google.com/maps/search/?api=1&query=GLION%20ARENA%20KOBE%20TOTTEI%202-1%20Shinkocho%20Chuo%20Kobe","days":["d25"]},{"id":"apa_takamatsu","name":"APA Hotel Takamatsu Kawaramachi","jp":"アパホテル 高松瓦町","city":"Takamatsu","cat":"base","lat":34.34041,"lon":134.05347,"note":"Dec 26–27 (1 night, HKD 663.17). Address: 13-16 Fukudamachi, Takamatsu, Kagawa 760-0048.","hours":"Check-in 15:00 · out 10:00","link":"","gmaps":"https://www.google.com/maps/search/?api=1&query=APA%20Hotel%20Takamatsu%20Kawaramachi%2013-16%20Fukudamachi%20Takamatsu%20Kagawa","days":["d26","d27"]},{"id":"yamagoe","name":"Yamagoe Udon (Sat Udon)","jp":"山越うどん","city":"Ayagawa","cat":"food","lat":34.22573,"lon":133.92828,"note":"Address: 602-2 Hayuka, Ayagawa, Ayauta District, Kagawa 761-2207. Closed Sundays — visit Sat Dec 26! Confirm dashi/allergy.","hours":"9:00–13:30 (Closed Sun)","link":"","gmaps":"https://www.google.com/maps/search/?api=1&query=Yamagoe%20Udon%20602-2%20Hayuka%20Ayagawa%20Kagawa","days":["d26"]},{"id":"slowpoke_park","name":"Slowpoke Park Ayagawa (Yadon Park)","jp":"やどん公園（ひだまり公園あやがわ）","city":"Ayagawa","cat":"slowpoke","lat":34.2474,"lon":133.9328,"note":"Address: 253-7 Kayahara, Ayagawa, Ayauta District, Kagawa 761-2305. Free Slowpoke park & entrance manhole.","hours":"Open daytime","link":"","gmaps":"https://www.google.com/maps/search/?api=1&query=Yadon%20Park%20253-7%20Kayahara%20Ayagawa%20Kagawa","days":["d26"]},{"id":"pokecen_kagawa","name":"Pokémon Center Kagawa","jp":"ポケモンセンターカガワ","city":"Takamatsu","cat":"slowpoke","lat":34.3421,"lon":134.0502,"note":"Address: Marugamemachi Green East Bldg 1F, 8-23 Marugamemachi, Takamatsu, Kagawa 760-0029. Slowpoke merch & Card Station.","hours":"10:00–20:00","link":"https://shop.pokemon.co.jp/en/shop/pokemoncenter-kagawa/","gmaps":"https://www.google.com/maps/search/?api=1&query=Pokemon%20Center%20Kagawa%208-23%20Marugamemachi%20Takamatsu%20Kagawa","days":["d26"]},{"id":"kindo","name":"Niku no Kindo · Olive Beef Yakiniku","jp":"炭焼 肉の近どう 高松古馬場店","city":"Takamatsu","cat":"food","lat":34.34257,"lon":134.05181,"note":"Address: 5-12 Furubabacho, Takamatsu, Kagawa 760-0045. Kagawa olive beef charcoal yakiniku (~¥5,700 pp).","hours":"17:00–22:00","link":"","gmaps":"https://www.google.com/maps/search/?api=1&query=Niku%20no%20Kondo%205-12%20Furubabacho%20Takamatsu%20Kagawa","days":["d26"]},{"id":"udon_baka","name":"Udon Baka Ichidai (Sun Udon)","jp":"手打十段 うどんバカ一代","city":"Takamatsu","cat":"food","lat":34.33676,"lon":134.05861,"note":"Address: 1-6-7 Tagacho, Takamatsu, Kagawa 760-0063. Open Sunday Dec 27! Ask for dashi-nashi / soy sauce for seafood allergy.","hours":"6:00–18:00","link":"","gmaps":"https://www.google.com/maps/search/?api=1&query=Udon%20Baka%20Ichidai%201-6-7%20Tagacho%20Takamatsu%20Kagawa","days":["d27"]},{"id":"ritsurin","name":"Ritsurin Garden & Slowpoke Postbox","jp":"栗林公園・高松中央郵便局","city":"Takamatsu","cat":"slowpoke","lat":34.3295,"lon":134.04393,"note":"Address: 1-20-16 Ritsurincho, Takamatsu, Kagawa 760-0073. Ritsurin-an Slowpoke stamp booklet + Central Post Office postbox.","hours":"7:00–17:00 (Dec) · ¥410","link":"","gmaps":"https://www.google.com/maps/search/?api=1&query=Ritsurin%20Garden%201-20-16%20Ritsurincho%20Takamatsu%20Kagawa","days":["d27"]},{"id":"tak_airport","name":"Takamatsu Airport · Slowpoke Corner","jp":"高松空港 やどんコーナー","city":"Takamatsu","cat":"slowpoke","lat":34.21517,"lon":134.0194,"note":"Address: 1312-7 Konancho Oka, Takamatsu, Kagawa 761-1401. JAL JL484 departs 16:50.","hours":"07:00–21:00","link":"","gmaps":"https://www.google.com/maps/search/?api=1&query=Takamatsu%20Airport%201312-7%20Konancho%20Oka%20Takamatsu%20Kagawa","days":["d27"]},{"id":"sumida_airbnb","name":"Sumida City Airbnb","jp":"墨田区 Airbnb","city":"Tokyo","cat":"base","lat":35.7107,"lon":139.8015,"note":"Dec 27–Jan 3 (7 nights). Sumida-ku, Tokyo (Private Airbnb).","hours":"Check-in 16:00 · out 10:00","link":"","gmaps":"https://www.google.com/maps/search/?api=1&query=Sumida%20City%2C%20Tokyo","days":["d27","d28","d29","d30","d31","d01","d02","d03"]},{"id":"bookoff_omori","name":"BOOKOFF SUPER BAZAAR SEIYU Omori","jp":"BOOKOFF SUPER BAZAAR 西友大森店","city":"Tokyo","cat":"fashion","lat":35.5882,"lon":139.7317,"note":"Address: Seiyu Omori 3F, 6-27-25 Minamioi, Shinagawa City, Tokyo 140-0013 (4 min from JR Omori East Exit). Closest true Super Bazaar inside Tokyo 23 wards (2,076 m², Tax Free).","hours":"10:00–22:00","link":"https://www.bookoff.co.jp/inbound/shop20508.html","gmaps":"https://www.google.com/maps/search/?api=1&query=BOOKOFF%20SUPER%20BAZAAR%20SEIYU%20Omori%206-27-25%20Minamioi%20Shinagawa%20Tokyo","days":["d28"]},{"id":"bookoff_ueno","name":"BOOKOFF PLUS Ueno Hirokoji","jp":"BOOKOFF PLUS 上野広小路店","city":"Tokyo","cat":"fashion","lat":35.7077,"lon":139.7726,"note":"Address: 4-4-4 Ueno, Taito City, Tokyo 110-0005. Large central Tokyo BOOKOFF PLUS with apparel & hobby near Sumida.","hours":"10:00–22:00","link":"https://www.bookoff.co.jp/","gmaps":"https://www.google.com/maps/search/?api=1&query=BOOKOFF%20PLUS%20Ueno%20Hirokoji%204-4-4%20Ueno%20Taito%20Tokyo","days":["d28"]},{"id":"hareruya_akiba","name":"Hareruya2 Akihabara (Slowpoke Hunt)","jp":"晴れる屋2 秋葉原","city":"Tokyo","cat":"slowpoke","lat":35.6992,"lon":139.7717,"note":"Address: 1-2-5 Sotokanda, Chiyoda City, Tokyo 101-0021. Japan's flagship Pokémon TCG store for Slowpoke singles.","hours":"10:00–21:00","link":"https://www.hareruya2.com/","gmaps":"https://www.google.com/maps/search/?api=1&query=Hareruya2%20Akihabara%201-2-5%20Sotokanda%20Chiyoda%20Tokyo","days":["d29","d02"]},{"id":"workman_tokyo","name":"Workman Colors Ginza (Exitmelsa)","jp":"ワークマンカラーズ イグジットメルサ銀座","city":"Tokyo","cat":"fashion","lat":35.6708,"lon":139.7649,"note":"Address: Exitmelsa 5F, 5-7-10 Ginza, Chuo City, Tokyo 104-0061.","hours":"11:00–20:00","link":"https://www.workman.co.jp/","gmaps":"https://www.google.com/maps/search/?api=1&query=Workman%20Colors%20Exitmelsa%20Ginza%205-7-10%20Ginza%20Chuo%20Tokyo","days":["d29"]},{"id":"pokecen_mega","name":"Pokémon Center Mega Tokyo","jp":"ポケモンセンターメガトウキョー","city":"Tokyo","cat":"pokemon","lat":35.7289,"lon":139.7191,"note":"Address: Sunshine City Alpa 2F, 3-1-2 Higashiikebukuro, Toshima City, Tokyo 170-6002.","hours":"10:00–20:00","link":"https://www.pokemon.co.jp/shop/pokecen/megatokyo/","gmaps":"https://www.google.com/maps/search/?api=1&query=Pokemon%20Center%20Mega%20Tokyo%20Sunshine%20City%203-1-2%20Higashiikebukuro%20Toshima%20Tokyo","days":["d30"]},{"id":"nakano_broadway","name":"Nakano Broadway","jp":"中野ブロードウェイ","city":"Tokyo","cat":"slowpoke","lat":35.7093,"lon":139.6657,"note":"Address: 5-52-15 Nakano, Nakano City, Tokyo 164-0001. Mandarake & vintage Pokémon card shops.","hours":"12:00–20:00","link":"https://nakano-broadway.com/","gmaps":"https://www.google.com/maps/search/?api=1&query=Nakano%20Broadway%205-52-15%20Nakano%20Tokyo","days":["d30"]},{"id":"benitsuru","name":"Benitsuru Pancakes (Asakusa)","jp":"紅鶴 浅草","city":"Tokyo","cat":"food","lat":35.7131,"lon":139.7929,"note":"Address: 2-1-11 Nishiasakusa, Taito City, Tokyo 111-0035. Famous Asakusa soufflé pancakes; collect morning numbered ticket early.","hours":"10:00–16:00","link":"","gmaps":"https://www.google.com/maps/search/?api=1&query=Benitsuru%202-1-11%20Nishiasakusa%20Taito%20Tokyo","days":["d31"]},{"id":"flippers_tokyo","name":"FLIPPER'S Shibuya","jp":"フリッパーズ 渋谷店","city":"Tokyo","cat":"food","lat":35.6626,"lon":139.7016,"note":"Address: 1-15-5 Jinnan, Shibuya City, Tokyo 150-0041. Kiseki soufflé pancakes.","hours":"10:00–20:00","link":"","gmaps":"https://www.google.com/maps/search/?api=1&query=FLIPPERS%20Shibuya%201-15-5%20Jinnan%20Shibuya%20Tokyo","days":["d30"]},{"id":"happy_pancake","name":"A Happy Pancake Omotesando","jp":"幸せのパンケーキ 表参道店","city":"Tokyo","cat":"food","lat":35.6669,"lon":139.7107,"note":"Address: 4-9-3 Jingumae, Shibuya City, Tokyo 150-0001. Fluffy soufflé pancakes.","hours":"10:30–20:00","link":"https://magia.tokyo/","gmaps":"https://www.google.com/maps/search/?api=1&query=A%20Happy%20Pancake%20Omotesando%204-9-3%20Jingumae%20Shibuya%20Tokyo","days":[],"backup":true},{"id":"sensoji","name":"Senso-ji Temple (Asakusa)","jp":"浅草寺","city":"Tokyo","cat":"sights","lat":35.71477,"lon":139.79665,"note":"Address: 2-3-1 Asakusa, Taito City, Tokyo 111-0032. Close to Sumida Airbnb for NYE & Jan 1 Hatsumode.","hours":"Open 24h (hall 6:30–17:00)","link":"https://www.senso-ji.jp/english/","gmaps":"https://www.google.com/maps/search/?api=1&query=Senso-ji%20Temple%202-3-1%20Asakusa%20Taito%20Tokyo","days":["d31","d01"]},{"id":"pokecen_shibuya","name":"Pokémon Center Shibuya","jp":"ポケモンセンターシブヤ","city":"Tokyo","cat":"pokemon","lat":35.662,"lon":139.6987,"note":"Address: Shibuya PARCO 6F, 15-1 Udagawacho, Shibuya City, Tokyo 150-8377.","hours":"10:00–21:00","link":"https://www.pokemon.co.jp/shop/pokecen/shibuya/","gmaps":"https://www.google.com/maps/search/?api=1&query=Pokemon%20Center%20Shibuya%20PARCO%206F%2015-1%20Udagawacho%20Shibuya%20Tokyo","days":["d31","d02"]},{"id":"skytree_solamachi","name":"Tokyo Skytree & Solamachi","jp":"東京スカイツリー・ソラマチ","city":"Tokyo","cat":"sights","lat":35.71006,"lon":139.8107,"note":"Address: 1-1-2 Oshiage, Sumida City, Tokyo 131-0045. Illuminations, Fukubukuro & Pokémon Center Skytree Town.","hours":"10:00–21:00","link":"https://www.tokyo-solamachi.jp/en/","gmaps":"https://www.google.com/maps/search/?api=1&query=Tokyo%20Skytree%20Solamachi%201-1-2%20Oshiage%20Sumida%20Tokyo","days":["d28","d31","d01"]},{"id":"marunouchi_illum","name":"Marunouchi Naka-dori Illuminations","jp":"丸の内仲通り イルミネーション","city":"Tokyo","cat":"sights","lat":35.6795,"lon":139.7634,"note":"Address: 2-chome Marunouchi, Chiyoda City, Tokyo 100-0005. Champagne-gold winter tree lights.","hours":"16:00–23:00","link":"","gmaps":"https://www.google.com/maps/search/?api=1&query=Marunouchi%20Naka-dori%202-chome%20Marunouchi%20Chiyoda%20Tokyo","days":["d29","d01"]},{"id":"roppongi_illum","name":"Roppongi Keyakizaka Illuminations","jp":"六本木けやき坂イルミネーション","city":"Tokyo","cat":"sights","lat":35.6596,"lon":139.7294,"note":"Address: 6-10-1 Roppongi, Minato City, Tokyo 106-6108. Winter illuminations framing Tokyo Tower.","hours":"17:00–23:00","link":"","gmaps":"https://www.google.com/maps/search/?api=1&query=Roppongi%20Keyakizaka-dori%206-10-1%20Roppongi%20Minato%20Tokyo","days":["d30"]}],"expenses":[]};
+// Curated 4-day Tokyo & Kyoto Investor Showcase Trip (verified public coordinates, synced days & spots, sample group expenses).
+const SEED_TRIP = {
+  id: 'trip-tokyo-kyoto-demo',
+  name: 'Tokyo & Kyoto Showcase (4 Days)',
+  currency: 'JPY',
+  members: [
+    { id: 'm-alex', name: 'Alex' },
+    { id: 'm-maya', name: 'Maya' },
+    { id: 'm-kenji', name: 'Kenji' }
+  ],
+  days: [
+    {
+      id: 'd1',
+      date: '2026-10-16',
+      title: 'Shibuya, Meiji Jingu & Harajuku',
+      place: 'Tokyo · Shibuya & Harajuku',
+      items: [
+        {
+          id: 'i1-1',
+          time: '09:30',
+          title: 'Morning walk through Meiji Jingu Shrine',
+          note: 'Enter via Harajuku South Torii gate before crowds peak; forested path leads straight to the main courtyard.',
+          spotId: 'meiji_jingu'
+        },
+        {
+          id: 'i1-2',
+          time: '11:30',
+          title: 'Cat Street boutiques & espresso break',
+          note: 'Walk south from Omotesando through Cat Street toward Shibuya; browse Japanese select shops & vintage denim.',
+          spotId: 'cat_street'
+        },
+        {
+          id: 'i1-3',
+          time: '14:00',
+          title: 'Check-in & bag drop at Hotel Groove Shinjuku',
+          note: 'Quick JR Yamanote hop to Shinjuku East Exit; refresh before golden hour.',
+          spotId: 'shinjuku_hotel'
+        },
+        {
+          id: 'i1-4',
+          time: '17:00',
+          title: 'Sunset rooftop panorama at Shibuya Sky',
+          note: 'Timed entry 17:00 slot for Mount Fuji silhouette & Shibuya Crossing night glow.',
+          spotId: 'shibuya_sky'
+        },
+        {
+          id: 'i1-5',
+          time: '19:30',
+          title: 'Ramen dinner at Afuri Ebisu',
+          note: 'Signature Yuzu Shio ramen & aburi chashu rice bowl.',
+          spotId: 'afuri_ebisu'
+        }
+      ]
+    },
+    {
+      id: 'd2',
+      date: '2026-10-17',
+      title: 'Asakusa, Tsukiji & teamLab Borderless',
+      place: 'Tokyo · East & Minato',
+      items: [
+        {
+          id: 'i2-1',
+          time: '08:30',
+          title: 'Senso-ji Temple & Nakamise-dori',
+          note: 'Arrive early for clear photos at Kaminarimon Gate and freshly baked ningyo-yaki.',
+          spotId: 'sensoji'
+        },
+        {
+          id: 'i2-2',
+          time: '11:00',
+          title: 'Tsukiji Outer Market tasting loop',
+          note: 'Tamagoyaki, matcha latte, wagyu skewers & seasonal fruit stalls.',
+          spotId: 'tsukiji_market'
+        },
+        {
+          id: 'i2-3',
+          time: '14:00',
+          title: 'Ginza Itoya flagship & Loft stationery',
+          note: 'Twelve floors of Japanese pens, travel notebooks, and design goods.',
+          spotId: 'ginza_itoya'
+        },
+        {
+          id: 'i2-4',
+          time: '17:00',
+          title: 'teamLab Borderless at Azabudai Hills',
+          note: 'Immersive digital art museum — wear flat shoes and allow ~2.5 hours.',
+          spotId: 'teamlab_azabudai'
+        }
+      ]
+    },
+    {
+      id: 'd3',
+      date: '2026-10-18',
+      title: 'Shinkansen to Kyoto · Higashiyama',
+      place: 'Tokyo → Kyoto',
+      items: [
+        {
+          id: 'i3-1',
+          time: '08:30',
+          title: 'Tokaido Shinkansen Nozomi · Tokyo → Kyoto',
+          note: 'Reserve right-hand D/E seats for Mount Fuji views (~2h10m). Pick up ekiben at Tokyo Station.',
+          spotId: 'tokyo_station'
+        },
+        {
+          id: 'i3-2',
+          time: '11:00',
+          title: 'Arrive Kyoto Station & luggage delivery',
+          note: 'Drop bags at station coin lockers or forward to Ace Hotel Kyoto in Karasuma Oike.',
+          spotId: 'kyoto_station'
+        },
+        {
+          id: 'i3-3',
+          time: '13:30',
+          title: 'Kiyomizu-dera & Sannenzaka historic lanes',
+          note: 'Wooden stage overlooking Kyoto valley, then descend through Ninenzaka teahouses.',
+          spotId: 'kiyomizu_dera'
+        },
+        {
+          id: 'i3-4',
+          time: '18:30',
+          title: 'Gion Hanamikoji stroll & Pontocho dinner',
+          note: 'Lantern-lit riverside izakaya dining along Kamogawa.',
+          spotId: 'gion_hanamikoji'
+        }
+      ]
+    },
+    {
+      id: 'd4',
+      date: '2026-10-19',
+      title: 'Fushimi Inari, Arashiyama & Nishiki',
+      place: 'Kyoto',
+      items: [
+        {
+          id: 'i4-1',
+          time: '07:30',
+          title: 'Fushimi Inari Taisha vermilion torii trail',
+          note: 'Early start for peaceful hike to Yotsutsuji panoramic viewpoint.',
+          spotId: 'fushimi_inari'
+        },
+        {
+          id: 'i4-2',
+          time: '11:00',
+          title: 'Arashiyama Bamboo Grove & Togetsukyo',
+          note: 'JR Sagano Line to Saga-Arashiyama; pair with Tenryu-ji Zen garden.',
+          spotId: 'arashiyama_bamboo'
+        },
+        {
+          id: 'i4-3',
+          time: '13:00',
+          title: 'Riverside pour-over at % Arabica Arashiyama',
+          note: 'Kyoto Latte overlooking Katsura River.',
+          spotId: 'arabica_arashiyama'
+        },
+        {
+          id: 'i4-4',
+          time: '16:30',
+          title: 'Nishiki Market snacks & farewell dinner',
+          note: 'Kyoto pickles, roasted chestnuts, yuba, and local craft sake.',
+          spotId: 'nishiki_market'
+        }
+      ]
+    }
+  ],
+  spots: [
+    {
+      id: 'meiji_jingu',
+      name: 'Meiji Jingu Shrine',
+      jp: '明治神宮',
+      city: 'Tokyo',
+      cat: 'sights',
+      lat: 35.6764,
+      lon: 139.6993,
+      hours: 'Sunrise–Sunset',
+      link: 'https://www.meijijingu.or.jp/en/',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Meiji+Jingu+Shrine+Tokyo',
+      note: 'Serene forested Shinto shrine in Shibuya dedicated to Emperor Meiji.',
+      days: ['d1']
+    },
+    {
+      id: 'cat_street',
+      name: 'Harajuku Cat Street',
+      jp: 'キャットストリート',
+      city: 'Tokyo',
+      cat: 'fashion',
+      lat: 35.6673,
+      lon: 139.7064,
+      hours: '11:00–20:00',
+      link: '',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Cat+Street+Harajuku+Tokyo',
+      note: 'Pedestrian-only boutique promenade linking Harajuku and Shibuya.',
+      days: ['d1']
+    },
+    {
+      id: 'shinjuku_hotel',
+      name: 'Hotel Groove Shinjuku',
+      jp: 'HOTEL GROOVE SHINJUKU',
+      city: 'Tokyo',
+      cat: 'base',
+      lat: 35.6956,
+      lon: 139.7006,
+      hours: 'Check-in 15:00 · Check-out 11:00',
+      link: '',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Hotel+Groove+Shinjuku+Tokyo',
+      note: 'Central Shinjuku base with skyline views and direct airport limousine access.',
+      days: ['d1']
+    },
+    {
+      id: 'shibuya_sky',
+      name: 'Shibuya Sky Observatory',
+      jp: '渋谷スカイ',
+      city: 'Tokyo',
+      cat: 'sights',
+      lat: 35.6584,
+      lon: 139.7022,
+      hours: '10:00–22:30',
+      link: 'https://www.shibuya-scramble-square.com/sky/',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=SHIBUYA+SKY+Tokyo',
+      note: '360° open-air observation deck 229m above Shibuya Crossing.',
+      days: ['d1']
+    },
+    {
+      id: 'afuri_ebisu',
+      name: 'AFURI Ramen Ebisu',
+      jp: 'AFURI 恵比寿',
+      city: 'Tokyo',
+      cat: 'food',
+      lat: 35.6476,
+      lon: 139.7106,
+      hours: '11:00–23:00',
+      link: 'https://afuri.com/',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=AFURI+Ebisu+Tokyo',
+      note: 'Acclaimed Yuzu Shio ramen with charcoal-grilled chashu.',
+      days: ['d1']
+    },
+    {
+      id: 'sensoji',
+      name: 'Senso-ji Temple',
+      jp: '浅草寺',
+      city: 'Tokyo',
+      cat: 'sights',
+      lat: 35.7148,
+      lon: 139.7967,
+      hours: '06:00–17:00 (grounds 24h)',
+      link: 'https://www.senso-ji.jp/english/',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Senso-ji+Temple+Asakusa+Tokyo',
+      note: 'Tokyo’s oldest Buddhist temple with iconic Kaminarimon lantern gate.',
+      days: ['d2']
+    },
+    {
+      id: 'tsukiji_market',
+      name: 'Tsukiji Outer Market',
+      jp: '築地場外市場',
+      city: 'Tokyo',
+      cat: 'food',
+      lat: 35.6655,
+      lon: 139.7707,
+      hours: '07:00–14:00',
+      link: 'https://www.tsukiji.or.jp/english/',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Tsukiji+Outer+Market+Tokyo',
+      note: 'Lively culinary market famous for street bites, knives, and matcha.',
+      days: ['d2']
+    },
+    {
+      id: 'ginza_itoya',
+      name: 'Ginza Itoya Flagship',
+      jp: '銀座 伊東屋',
+      city: 'Tokyo',
+      cat: 'shopping',
+      lat: 35.6736,
+      lon: 139.7671,
+      hours: '10:00–20:00',
+      link: 'https://www.ito-ya.co.jp/',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Ginza+Itoya+Tokyo',
+      note: 'Iconic 12-story stationery & design landmark on Chuo-dori.',
+      days: ['d2']
+    },
+    {
+      id: 'teamlab_azabudai',
+      name: 'teamLab Borderless Azabudai Hills',
+      jp: 'チームラボボーダレス 麻布台ヒルズ',
+      city: 'Tokyo',
+      cat: 'activity',
+      lat: 35.6606,
+      lon: 139.7405,
+      hours: '09:00–21:00',
+      link: 'https://www.teamlab.art/e/tokyo/',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=teamLab+Borderless+Azabudai+Hills',
+      note: 'Boundary-free interactive digital art museum in Azabudai Hills Garden Plaza B.',
+      days: ['d2']
+    },
+    {
+      id: 'tokyo_station',
+      name: 'Tokyo Station (Shinkansen)',
+      jp: '東京駅',
+      city: 'Tokyo',
+      cat: 'train',
+      lat: 35.6812,
+      lon: 139.7671,
+      hours: '05:30–23:30',
+      link: '',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Tokyo+Station',
+      note: 'Tokaido Shinkansen departure hub & Ekibenya Matsuri bento hall.',
+      days: ['d3']
+    },
+    {
+      id: 'kyoto_station',
+      name: 'JR Kyoto Station',
+      jp: '京都駅',
+      city: 'Kyoto',
+      cat: 'train',
+      lat: 34.9858,
+      lon: 135.7588,
+      hours: '05:30–23:30',
+      link: '',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Kyoto+Station',
+      note: 'Architectural steel-and-glass rail gateway to Kyoto.',
+      days: ['d3']
+    },
+    {
+      id: 'kiyomizu_dera',
+      name: 'Kiyomizu-dera Temple',
+      jp: '清水寺',
+      city: 'Kyoto',
+      cat: 'sights',
+      lat: 34.9949,
+      lon: 135.7850,
+      hours: '06:00–18:00',
+      link: 'https://www.kiyomizudera.or.jp/en/',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Kiyomizu-dera+Kyoto',
+      note: 'UNESCO World Heritage hillside temple with panoramic wooden veranda.',
+      days: ['d3']
+    },
+    {
+      id: 'gion_hanamikoji',
+      name: 'Gion Hanamikoji & Pontocho',
+      jp: '祇園 花見小路・先斗町',
+      city: 'Kyoto',
+      cat: 'food',
+      lat: 35.0037,
+      lon: 135.7751,
+      hours: 'Evening dining 17:30–23:00',
+      link: '',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Hanamikoji+Street+Gion+Kyoto',
+      note: 'Preserved machiya teahouse district and atmospheric Kamogawa dining alley.',
+      days: ['d3']
+    },
+    {
+      id: 'fushimi_inari',
+      name: 'Fushimi Inari Taisha',
+      jp: '伏見稲荷大社',
+      city: 'Kyoto',
+      cat: 'sights',
+      lat: 34.9671,
+      lon: 135.7727,
+      hours: 'Open 24h',
+      link: 'https://inari.jp/en/',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Fushimi+Inari+Taisha+Kyoto',
+      note: 'Thousands of vermilion Senbon Torii gates winding up Mount Inari.',
+      days: ['d4']
+    },
+    {
+      id: 'arashiyama_bamboo',
+      name: 'Arashiyama Bamboo Grove',
+      jp: '嵐山 竹林の小径',
+      city: 'Kyoto',
+      cat: 'sights',
+      lat: 35.0168,
+      lon: 135.6713,
+      hours: 'Open 24h',
+      link: '',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Arashiyama+Bamboo+Grove+Kyoto',
+      note: 'Towering emerald bamboo walkway beside Tenryu-ji north gate.',
+      days: ['d4']
+    },
+    {
+      id: 'arabica_arashiyama',
+      name: '% Arabica Kyoto Arashiyama',
+      jp: '% ARABICA 京都嵐山',
+      city: 'Kyoto',
+      cat: 'food',
+      lat: 35.0138,
+      lon: 135.6760,
+      hours: '09:00–18:00',
+      link: 'https://arabica.coffee/',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Arabica+Kyoto+Arashiyama',
+      note: 'Minimalist riverside coffee roaster by Togetsukyo Bridge.',
+      days: ['d4']
+    },
+    {
+      id: 'nishiki_market',
+      name: 'Nishiki Market',
+      jp: '錦市場',
+      city: 'Kyoto',
+      cat: 'food',
+      lat: 35.0050,
+      lon: 135.7649,
+      hours: '09:30–18:00',
+      link: 'https://www.kyoto-nishiki.or.jp/',
+      gmaps: 'https://www.google.com/maps/search/?api=1&query=Nishiki+Market+Kyoto',
+      note: 'Five-block covered culinary arcade known as Kyoto’s Kitchen.',
+      days: ['d4']
+    }
+  ],
+  expenses: [
+    {
+      id: 'exp-1',
+      name: 'Hotel Groove Shinjuku (2 nights)',
+      amount: 6600000,
+      category: 'Accommodation',
+      dayId: 'd1',
+      paid: { 'm-alex': 6600000 },
+      owed: { 'm-alex': 2200000, 'm-maya': 2200000, 'm-kenji': 2200000 },
+      mode: 'equal',
+      created: 1760580000000
+    },
+    {
+      id: 'exp-2',
+      name: 'Shibuya Sky Sunset Tickets (×3)',
+      amount: 750000,
+      category: 'Attractions',
+      dayId: 'd1',
+      paid: { 'm-maya': 750000 },
+      owed: { 'm-alex': 250000, 'm-maya': 250000, 'm-kenji': 250000 },
+      mode: 'equal',
+      created: 1760605000000
+    },
+    {
+      id: 'exp-3',
+      name: 'teamLab Borderless Tickets (×3)',
+      amount: 1260000,
+      category: 'Attractions',
+      dayId: 'd2',
+      paid: { 'm-kenji': 1260000 },
+      owed: { 'm-alex': 420000, 'm-maya': 420000, 'm-kenji': 420000 },
+      mode: 'equal',
+      created: 1760690000000
+    },
+    {
+      id: 'exp-4',
+      name: 'Shinkansen Nozomi Tokyo → Kyoto (×3)',
+      amount: 4251000,
+      category: 'Transport',
+      dayId: 'd3',
+      paid: { 'm-maya': 4251000 },
+      owed: { 'm-alex': 1417000, 'm-maya': 1417000, 'm-kenji': 1417000 },
+      mode: 'equal',
+      created: 1760745000000
+    },
+    {
+      id: 'exp-5',
+      name: 'Pontocho Riverside Izakaya Dinner',
+      amount: 1890000,
+      category: 'Food',
+      dayId: 'd3',
+      paid: { 'm-kenji': 1890000 },
+      owed: { 'm-alex': 630000, 'm-maya': 630000, 'm-kenji': 630000 },
+      mode: 'equal',
+      created: 1760785000000
+    }
+  ],
+  settlements: []
+};

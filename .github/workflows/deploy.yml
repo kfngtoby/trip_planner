@@ -1,4 +1,4 @@
-name: Deploy Vite PWA to GitHub Pages
+name: Verify & Deploy PWA to GitHub Pages
 
 on:
   push:
@@ -15,7 +15,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
+  verify-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -23,18 +26,57 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
-      - run: npm ci || npm install
-      - run: npm run build
+      - name: Pre-flight JS syntax check
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const { execFileSync } = require("child_process");
+            function walk(dir) {
+              let out = [];
+              for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+                const p = path.join(dir, ent.name);
+                if (ent.isDirectory()) out = out.concat(walk(p));
+                else if (ent.name.endsWith(".js")) out.push(p);
+              }
+              return out;
+            }
+            const files = [...walk("src"), "worker/src/index.js", "vite.config.js"];
+            for (const f of files) execFileSync("node", ["--check", f]);
+            console.log("Pre-flight syntax passed:", files.length, "JS modules verified.");
+          '
+      - name: Install & build Vite PWA
+        env:
+          VITE_WORKER_URL: ${{ vars.VITE_WORKER_URL }}
+          VITE_FIREBASE_CONFIG: ${{ vars.VITE_FIREBASE_CONFIG }}
+        run: |
+          npm ci || npm install
+          npm run build
+      - name: Verify dist bundle & Workbox SW integrity
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            for (const req of ["dist/index.html", "dist/sw.js", "dist/manifest.webmanifest"]) {
+              if (!fs.existsSync(req)) { console.error("MISSING:", req); process.exit(1); }
+            }
+            const html = fs.readFileSync("dist/index.html", "utf8");
+            const refs = [...html.matchAll(/(?:src|href)="([^"?#]+)/g)]
+              .map(m => m[1])
+              .filter(u => !/^https?:\/\//.test(u));
+            for (const r of refs) {
+              const rel = r.replace(/^\/trip_planner\//, "").replace(/^\//, "");
+              if (!fs.existsSync(path.join("dist", rel))) {
+                console.error("MISSING DIST ASSET:", r);
+                process.exit(1);
+              }
+            }
+            console.log("Dist integrity passed:", refs.length, "assets verified.");
+          '
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: './dist'
-
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
-    needs: build
-    steps:
       - id: deployment
         uses: actions/deploy-pages@v4

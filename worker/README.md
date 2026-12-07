@@ -1,17 +1,22 @@
-# Trip Planner Receipt Vision Worker (Cloudflare Workers AI)
+# Trip Companion Edge Worker
 
-Zero-cost, Hong Kong-compatible receipt vision proxy using **Cloudflare Workers AI** (`@cf/qwen/qwen3.8-27b`, 10,000 free Neurons/day).
-**No Google AI Studio / Gemini API key required and no VPN needed.**
+Unified Cloudflare Worker (`worker/src/index.js`) deployed via root [`wrangler.toml`](../wrangler.toml).
 
-## Deploy from Cloudflare Dashboard (Zero Terminal)
-1. Go to **Cloudflare Dashboard → Compute (Workers) → Workers & Pages → Create → Import a repository**.
-2. Select `kfngtoby/trip_planner`, set **Root directory** to `worker`, **Deploy command** to `npx wrangler deploy`.
-3. Click **Save and Deploy** — the `[ai] binding = "AI"` is configured automatically from `wrangler.toml`.
-4. Copy your live `https://trip-receipt-vision.<your-subdomain>.workers.dev` URL from the Worker overview page.
+## Endpoints
 
-## Optional Pro-tier bypass secret
-Settings → Variables and Secrets → add `PRO_SHARED_SECRET` (type: Secret).
+- `GET /api/health` — Non-secret feature health check.
+- `POST /` & `POST /api/receipt/scan` — Cloudflare Workers AI receipt cognition (`@cf/qwen/qwen3.8-27b`), enforced with true byte-stream cap (1.45 MB JSON / 1 MB decoded image), KV IP-hashed rate limiting (Free: 3/day, 10/month), and HMAC-SHA256 Pro JWT bypass.
+- `POST /api/entitlements/verify` — StoreKit 2 JWS transaction verifier that validates Apple JWS format, bundle ID, product ID, expiry, and Apple App Store Server API verification before minting a short-lived HMAC-SHA256 Pro JWT.
+- `GET /api/geo/search` — Edge-cached Photon geocoding proxy (`Cache-Control: s-maxage=86400`), input-validated, SSRF-hardened.
+- `GET /api/geo/nearby` — Edge-cached Overpass POI proxy (`Cache-Control: s-maxage=43200`), strict category enum allowlist (zero QL injection), rounded 3-decimal coordinates.
 
-## Free tier economics
-- 10,000 Neurons/day shared across all Workers AI models, reset 00:00 UTC, no credit card.
-- App-level quota on top: 3 AI scans/day, 10/month per free user (configurable in `wrangler.toml`).
+## Deploy
+
+Run from the repository root:
+
+```bash
+npx wrangler kv namespace create QUOTA_KV
+# Paste the returned namespace ID into root wrangler.toml
+npx wrangler secret put ENTITLEMENT_SECRET
+npx wrangler deploy
+```

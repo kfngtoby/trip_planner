@@ -266,22 +266,107 @@ const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 
+function safeUrl(raw) {
+  const s = String(raw ?? '').trim();
+  if (!s) return '';
+  try {
+    const u = new URL(s);
+    return (u.protocol === 'https:' || u.protocol === 'http:') ? u.href : '';
+  } catch {
+    return '';
+  }
+}
+
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+function safeJsonParse(raw) {
+  return JSON.parse(String(raw ?? ''), (k, v) => (FORBIDDEN_KEYS.has(k) ? undefined : v));
+}
+
+function sanitizeTrip(tr) {
+  if (!tr || typeof tr !== 'object' || Array.isArray(tr)) return null;
+  if (!Array.isArray(tr.days) || !Array.isArray(tr.spots) || !Array.isArray(tr.expenses) || !Array.isArray(tr.members)) return null;
+  tr.id = String(tr.id || uid('trip')).slice(0, 80);
+  tr.name = String(tr.name || 'Untitled trip').slice(0, 120);
+  tr.currency = String(tr.currency || 'JPY').trim().toUpperCase().slice(0, 5) || 'JPY';
+  tr.spots = tr.spots.filter(s => s && typeof s === 'object').map(s => ({
+    ...s,
+    id: String(s.id || uid('p')).slice(0, 80),
+    name: String(s.name || 'Place').slice(0, 160),
+    jp: String(s.jp || '').slice(0, 160),
+    city: String(s.city || '').slice(0, 100),
+    cat: CATS[s.cat] ? s.cat : 'sights',
+    lat: Number.isFinite(Number(s.lat)) && Math.abs(Number(s.lat)) <= 90 ? Number(s.lat) : NaN,
+    lon: Number.isFinite(Number(s.lon)) && Math.abs(Number(s.lon)) <= 180 ? Number(s.lon) : NaN,
+    note: String(s.note || '').slice(0, 2000),
+    hours: String(s.hours || '').slice(0, 200),
+    link: safeUrl(s.link),
+    gmaps: safeUrl(s.gmaps),
+    days: Array.isArray(s.days) ? s.days.map(x => String(x)).filter(Boolean) : []
+  }));
+  tr.days = tr.days.filter(d => d && typeof d === 'object').map(d => ({
+    ...d,
+    id: String(d.id || uid('d')).slice(0, 80),
+    date: String(d.date || '').slice(0, 20),
+    title: String(d.title || '').slice(0, 160),
+    place: String(d.place || '').slice(0, 160),
+    items: (Array.isArray(d.items) ? d.items : []).filter(it => it && typeof it === 'object').map(it => ({
+      ...it,
+      id: String(it.id || uid('i')).slice(0, 80),
+      time: String(it.time || '').slice(0, 40),
+      title: String(it.title || '').slice(0, 160),
+      note: String(it.note || '').slice(0, 2000),
+      spotId: String(it.spotId || '').slice(0, 80),
+      ...(it.cat && CATS[it.cat] ? { cat: it.cat } : {})
+    }))
+  }));
+  if (!tr.members.length) tr.members = [{ id: uid('m'), name: 'You' }];
+  if (!Array.isArray(tr.settlements)) tr.settlements = [];
+  if (typeof window !== 'undefined' && window.__tpPinSync?.reconcileTripPins) {
+    window.__tpPinSync.reconcileTripPins(tr);
+  }
+  return tr;
+}
+
 function loadDb() {
-  try { db = JSON.parse(localStorage.getItem(STORE_KEY)); } catch { db = null; }
+  try { db = safeJsonParse(localStorage.getItem(STORE_KEY)); } catch { db = null; }
   if (!db || db.version !== 3 || !Array.isArray(db.trips)) {
     db = { version: 3, trips: [structuredClone(SEED_TRIP)] };
     saveDb();
   }
-  // Older trips filed stations and airports under "Hotels & transport" (base). Give those places their own type once; hotels stay put.
   let moved = false;
-  db.trips.forEach(tr => (tr.spots || []).forEach(sp => { if (sp.cat === 'base') { const c = guessStopCat('', { name: sp.name, cat: 'base' }); if (c && c !== 'base') { sp.cat = c; moved = true; } } }));
+  db.trips.forEach(tr => (tr.spots || []).forEach(sp => {
+    if (sp.cat === 'base') {
+      const c = guessStopCat('', { name: sp.name, cat: 'base' });
+      if (c && c !== 'base') { sp.cat = c; moved = true; }
+    }
+  }));
+  if (typeof applySeedPatches === 'function' && db.trips.map(applySeedPatches).some(Boolean)) moved = true;
+  if (typeof window !== 'undefined' && window.__tpPinSync?.reconcileDatabase?.(db)) moved = true;
   if (moved) saveDb();
-  // merge researched places/notes into the example trip (once per trip, never overwrites user edits)
-  if (typeof applySeedPatches === 'function' && db.trips.map(applySeedPatches).some(Boolean)) saveDb();
+}
+let _saveTimer = 0;
+function flushDb() {
+  if (_saveTimer) { clearTimeout(_saveTimer); _saveTimer = 0; }
+  if (!db) return true;
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); return true; }
+  catch { toast('Could not save. Browser storage is full or blocked (private mode?).'); return false; }
 }
 function saveDb() {
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); if (typeof syncHook === 'function') syncHook(); return true; }
-  catch { toast('Could not save. Browser storage is full or blocked (private mode?).'); return false; }
+  if (typeof window !== 'undefined' && db && window.__tpPinSync?.reconcileDatabase) {
+    window.__tpPinSync.reconcileDatabase(db);
+  }
+  if (typeof syncHook === 'function') syncHook();
+  if (!_saveTimer) {
+    _saveTimer = setTimeout(() => { _saveTimer = 0; flushDb(); }, 16);
+  }
+  if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+    window.dispatchEvent(new CustomEvent('tp:trip-updated', { detail: { ts: Date.now() } }));
+  }
+  return true;
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', flushDb);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushDb(); });
 }
 const getTrip = id => db.trips.find(t => t.id === id);
 
@@ -326,7 +411,8 @@ const tripTotal = trip => trip.expenses.reduce((n, e) => n + e.amount, 0);
 /* ---------- Google Maps links ---------- */
 // Opens the place listing (reviews, hours, photos), not just a bare pin.
 function gmapsPlaceUrl(s) {
-  if (s.gmaps) return s.gmaps;
+  const clean = safeUrl(s.gmaps);
+  if (clean) return clean;
   const q = [s.jp || s.name, s.city].filter(Boolean).join(' ');
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q || `${s.lat},${s.lon}`)}`;
 }
@@ -370,9 +456,19 @@ function daySpots(trip, day) {
   return ids.map(id => trip.spots.find(s => s.id === id)).filter(Boolean);
 }
 
-/* ---------- geocoding (OpenStreetMap Nominatim, no key needed) ---------- */
-async function geocode(query) {
-  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=${language === 'zh' ? 'zh,ja,en' : 'en,ja'}&q=${encodeURIComponent(query)}`;
+/* ---------- geocoding (prefers GPS/context-ranked Geo Engine + Edge proxy, falls back to Nominatim) ---------- */
+async function geocode(query, ctx = {}) {
+  if (typeof window !== 'undefined' && window.__tpGeoEngine?.searchPlaces) {
+    const tr = ctx.trip || (typeof trip === 'function' ? trip() : null);
+    const ranked = await window.__tpGeoEngine.searchPlaces(query, {
+      trip: tr,
+      dayId: ctx.dayId,
+      lang: typeof language !== 'undefined' && language === 'zh' ? 'zh' : 'en',
+      limit: 8
+    });
+    if (ranked.length) return ranked;
+  }
+  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=${typeof language !== 'undefined' && language === 'zh' ? 'zh,ja,en' : 'en,ja'}&q=${encodeURIComponent(query)}`;
   const res = await fetch(url, { headers: { Accept: 'application/json' } });
   if (!res.ok) throw Error('Place search is unavailable right now.');
   return (await res.json()).map(r => ({ name: r.name || r.display_name.split(',')[0], label: r.display_name, lat: Number(r.lat), lon: Number(r.lon) }));

@@ -2,12 +2,25 @@ name = "trip-planner"
 main = "worker/src/index.js"
 compatibility_date = "2026-10-01"
 
-# Native Cloudflare Workers AI binding: 10,000 free Neurons/day, zero external API keys, works directly from Hong Kong.
+# Native Cloudflare Workers AI binding: 10,000 free Neurons/day, zero external API keys.
 [ai]
 binding = "AI"
 
+# Persistent edge quota storage (replaces volatile in-memory isolate buckets).
+# Create with: `npx wrangler kv namespace create QUOTA_KV` and set your namespace id below.
+# When omitted in local dev, worker/src/index.js falls back cleanly to an in-memory map.
+# [[kv_namespaces]]
+# binding = "QUOTA_KV"
+# id = "YOUR_KV_NAMESPACE_ID"
+
 [vars]
-ALLOWED_ORIGINS = "https://kfngtoby.github.io,http://localhost:5173"
+ALLOWED_ORIGINS = "https://kfngtoby.github.io,http://localhost:5173,http://localhost:4173,capacitor://localhost,ionic://localhost"
 FREE_DAILY_LIMIT = "3"
 FREE_MONTHLY_LIMIT = "10"
+GEO_DAILY_LIMIT = "120"
 VISION_MODEL = "@cf/qwen/qwen3.8-27b"
+APPLE_BUNDLE_ID = "app.tripcompanion.ios"
+
+# Required production secrets (NEVER commit to git):
+#   npx wrangler secret put ENTITLEMENT_SECRET
+#   npx wrangler secret put APPLE_APP_STORE_VERIFY_KEY   # Optional: Apple App Store Server API verification key

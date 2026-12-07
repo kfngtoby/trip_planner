@@ -1,0 +1,984 @@
+/* ==========================================================================
+   Trip Companion: iPhone 15+ iOS 18 Design System & One-Handed Ergonomics
+   Aesthetic: Seto Inland Sea editorial minimalism (cool stone paper,
+   deep marine ink, oceanic teal interactive focus, crisp tabular numerals).
+   ========================================================================== */
+
+:root {
+  --paper: #f4f6f8;
+  --surface-subtle: #eaf0f4;
+  --card: #ffffff;
+  --ink: #121b24;
+  --muted: #4f5d6b;
+  --line: #dde3e9;
+  --soft: #edf1f5;
+  --accent: #183a63;
+  --accent-vivid: #0e7490;
+  --accent-ink: #ffffff;
+  --pos: #157a52;
+  --neg: #c43c2c;
+
+  --tp-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Instrument Sans", "PingFang TC", "Hiragino Sans", "Noto Sans TC", sans-serif;
+  --display: var(--tp-font);
+  --body: var(--tp-font);
+
+  /* Strict 3-step body type hierarchy (iOS 18 HIG) */
+  --tp-text-lg: 17px;
+  --tp-text-base: 15px;
+  --tp-text-sm: 13px;
+
+  --r-sm: 10px;
+  --r-md: 16px;
+  --r-lg: 24px;
+
+  --tp-safe-t: env(safe-area-inset-top, 0px);
+  --tp-safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-t: var(--tp-safe-t);
+  --safe-b: var(--tp-safe-b);
+  --tabbar: 72px;
+
+  --tp-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --tp-shadow-sm: 0 1px 2px rgba(18, 27, 36, 0.05), 0 4px 12px rgba(18, 27, 36, 0.04);
+  --tp-shadow-md: 0 8px 28px rgba(18, 27, 36, 0.12), 0 1px 3px rgba(18, 27, 36, 0.06);
+  --tp-shadow-island: 0 10px 30px rgba(8, 14, 22, 0.32), 0 1px 2px rgba(8, 14, 22, 0.24);
+}
+
+html {
+  background: var(--paper);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  font-family: var(--tp-font);
+  font-size: var(--tp-text-base);
+  line-height: 1.48;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+/* Tabular numerals across all numeric trip data */
+.trip-meta,
+.stop-time,
+.stop-time-box,
+.leg-pill,
+.spend-top b,
+.bal-list b,
+.exp-row > b,
+.fx-out,
+.day-num,
+.tp-island-eta,
+.tp-island-progress-text,
+.tp-pw-price,
+.tp-pw-table td {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tactile iOS press physics (explicit transition properties only) */
+button,
+.btn,
+.trip-link,
+.tabbar a {
+  transition:
+    transform 160ms var(--tp-ease),
+    background-color 160ms var(--tp-ease),
+    border-color 160ms var(--tp-ease),
+    color 160ms var(--tp-ease),
+    box-shadow 160ms var(--tp-ease);
+}
+
+button:active:not(:disabled),
+.btn:active,
+.trip-link:active,
+.tabbar a:active {
+  transform: scale(0.97);
+}
+
+button,
+.btn {
+  min-height: 44px;
+  font-size: var(--tp-text-base);
+  font-weight: 600;
+  border-radius: 12px;
+  border-color: var(--line);
+}
+
+.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 2px 10px rgba(24, 58, 99, 0.22);
+}
+
+.primary:active:not(:disabled) {
+  background: #122d4e;
+}
+
+/* ---------- iPhone 15+ Safe-Area Header & Dynamic Island Clearance ---------- */
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  padding: calc(var(--tp-safe-t) + 10px) max(14px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px)) !important;
+  background: rgba(244, 246, 248, 0.86) !important;
+  backdrop-filter: saturate(180%) blur(18px) !important;
+  -webkit-backdrop-filter: saturate(180%) blur(18px) !important;
+  border-bottom: 1px solid rgba(18, 27, 36, 0.08);
+  transition: padding-top 200ms var(--tp-ease);
+}
+
+body.tp-has-island .bar {
+  padding-top: calc(var(--tp-safe-t) + 54px) !important;
+}
+
+.bar-title {
+  font-family: var(--tp-font);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+}
+
+.bar.trip-bar {
+  padding-left: max(10px, env(safe-area-inset-left, 0px)) !important;
+  padding-right: max(12px, env(safe-area-inset-right, 0px)) !important;
+}
+
+.bar.trip-bar > .title-wrap .trip-title,
+.bar.trip-bar > .title-wrap h1 {
+  font-size: var(--tp-text-lg) !important;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.back {
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--accent);
+}
+
+.language {
+  border: 1.5px solid rgba(24, 58, 99, 0.22);
+  background: rgba(255, 255, 255, 0.9);
+  padding: 2px 3px 2px 7px;
+}
+
+.language button {
+  min-height: 36px;
+  min-width: 40px;
+  font-size: var(--tp-text-sm);
+  font-weight: 700;
+}
+
+.language button[aria-pressed="true"] {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+/* Header pull-tab clears Dynamic Island when header is collapsed */
+body.tp-has-island.hdr-collapsed .hdr-pull-tab {
+  top: calc(var(--tp-safe-t) + 50px) !important;
+}
+
+body.tp-has-island.hdr-collapsed #trip-panels {
+  padding-top: calc(var(--tp-safe-t) + 48px) !important;
+}
+
+body.tp-has-island.hdr-collapsed .map-bar,
+body.tp-has-island.hdr-collapsed .map-tools,
+body.tp-has-island.hdr-collapsed .map-ctrls {
+  top: calc(var(--tp-safe-t) + 28px) !important;
+}
+
+/* ---------- Home Screen: Crisp Card Surfaces & Thumb Dock ---------- */
+main.home {
+  padding: 14px 16px calc(120px + var(--tp-safe-b));
+  max-width: 680px;
+}
+
+.trip-list {
+  gap: 12px;
+}
+
+.trip-row {
+  position: relative;
+  border-radius: var(--r-md);
+  border: 1px solid rgba(18, 27, 36, 0.08);
+  background: var(--card);
+  box-shadow: var(--tp-shadow-sm);
+  overflow: hidden;
+  touch-action: pan-y;
+}
+
+.trip-link {
+  padding: 16px 8px 0 18px;
+  gap: 6px;
+}
+
+.trip-name {
+  font-size: var(--tp-text-lg);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.28;
+}
+
+.trip-meta {
+  font-size: var(--tp-text-sm);
+  color: var(--muted);
+  gap: 4px 12px;
+}
+
+.trip-strip {
+  height: 5px;
+  margin: 10px -8px 0 -18px;
+}
+
+/* Home Pro Banner Entry (clean, non-cluttered typographic row) */
+.tp-home-pro-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  border: 1px solid rgba(24, 58, 99, 0.14);
+  background: linear-gradient(135deg, #ffffff 0%, #eef5f9 100%);
+  box-shadow: var(--tp-shadow-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.tp-home-pro-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  object-fit: cover;
+  flex: none;
+  box-shadow: 0 2px 8px rgba(18, 27, 36, 0.16);
+}
+
+.tp-home-pro-copy {
+  flex: 1 1 0;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.tp-home-pro-copy strong {
+  font-size: var(--tp-text-base);
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+}
+
+.tp-home-pro-copy span {
+  font-size: var(--tp-text-sm);
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.tp-home-pro-chev {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--accent-vivid);
+  flex: none;
+}
+
+/* Primary Thumb-Zone Bottom CTA Dock */
+.bottom-action {
+  padding: 10px 16px calc(12px + max(8px, var(--tp-safe-b)));
+  background: linear-gradient(to top, var(--paper) 64%, rgba(244, 246, 248, 0));
+}
+
+.bottom-action .wide {
+  min-height: 52px;
+  font-size: var(--tp-text-base);
+  font-weight: 700;
+  border-radius: 16px;
+}
+
+.bottom-action.above-tabs {
+  bottom: calc(74px + max(10px, var(--tp-safe-b)));
+  padding-bottom: 10px;
+}
+
+/* ---------- Floating Glass Tab Bar (iOS 18 Dock) ---------- */
+.tabbar {
+  position: fixed;
+  left: max(12px, env(safe-area-inset-left, 0px));
+  right: max(12px, env(safe-area-inset-right, 0px));
+  bottom: max(10px, var(--tp-safe-b));
+  z-index: 50;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 6px !important;
+  gap: 4px;
+  border-radius: 26px;
+  border: 1px solid rgba(255, 255, 255, 0.78) !important;
+  background: rgba(255, 255, 255, 0.86) !important;
+  backdrop-filter: saturate(190%) blur(20px) !important;
+  -webkit-backdrop-filter: saturate(190%) blur(20px) !important;
+  box-shadow: var(--tp-shadow-md);
+}
+
+.tabbar a {
+  min-height: 48px;
+  padding: 5px 4px 4px;
+  border-radius: 20px;
+  color: var(--muted);
+  font-size: var(--tp-text-sm);
+  font-weight: 600;
+  gap: 1px;
+}
+
+.tabbar a[aria-selected="true"] {
+  color: var(--accent);
+  background: rgba(24, 58, 99, 0.1);
+}
+
+.tab-ico {
+  font-size: 19px;
+  line-height: 1.15;
+}
+
+/* Ensure scrolling views clear the floating glass tab bar cleanly */
+.view {
+  padding-bottom: calc(108px + max(12px, var(--tp-safe-b)));
+}
+
+.view-expenses {
+  padding-bottom: calc(168px + max(12px, var(--tp-safe-b)));
+}
+
+.view-days,
+#panel-days {
+  height: auto !important;
+  min-height: calc(100dvh - 150px - var(--tp-safe-t));
+  overflow-y: visible !important;
+  padding-bottom: calc(114px + max(12px, var(--tp-safe-b))) !important;
+}
+
+/* Overview mobile map height: keeps Week tabs, day slider, and floating tab bar cleanly separated */
+@media (max-width: 759px) {
+  .view-map .map-shell,
+  #panel-map .map-shell {
+    height: clamp(236px, calc(100dvh - var(--tp-safe-t) - var(--tp-safe-b) - 460px), 400px) !important;
+    min-height: 236px !important;
+  }
+
+  body.hdr-collapsed .view-map .map-shell,
+  body.hdr-collapsed #panel-map .map-shell {
+    height: clamp(290px, calc(100dvh - var(--tp-safe-t) - var(--tp-safe-b) - 396px), 460px) !important;
+  }
+}
+
+/* ---------- Days & Stop Cards: Refined Craft ---------- */
+.day,
+.compact-day {
+  margin: 0 14px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid rgba(18, 27, 36, 0.08);
+  border-left: 5px solid var(--c);
+  background: var(--card);
+  box-shadow: var(--tp-shadow-sm);
+}
+
+/* Prevent visited.js prepended .visit-chk from crushing .stop-time in 3-col grid */
+.stop-in:not(.split-stop):has(> .visit-chk) {
+  grid-template-columns: 28px 54px 1fr;
+  gap: 8px 10px;
+  align-items: start;
+}
+
+.stop-in.has-reorder:not(.split-stop):has(> .visit-chk) {
+  grid-template-columns: 28px 54px 1fr auto;
+  gap: 8px 10px;
+  align-items: start;
+}
+
+.stop-in:not(.split-stop) > .visit-chk {
+  margin: 2px 0 0 0 !important;
+}
+
+.stop-in .stop-time {
+  white-space: nowrap;
+}
+
+.stop-time-box {
+  border-radius: 11px;
+  border: 1px solid rgba(18, 27, 36, 0.07);
+  background: var(--surface-subtle);
+  font-size: var(--tp-text-sm);
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.stop-event-card {
+  border-radius: 12px;
+  border: 1px solid rgba(18, 27, 36, 0.08);
+  background: var(--card);
+}
+
+.stop-row-btn {
+  min-height: 46px;
+}
+
+.stop-row-btn .stop-name {
+  font-size: var(--tp-text-base);
+  font-weight: 600;
+}
+
+/* ---------- Expenses Hero Card & Rows ---------- */
+.spend {
+  margin: 12px 14px 8px;
+  padding: 18px;
+  border-radius: var(--r-lg);
+  background: linear-gradient(150deg, #122236 0%, #1a385b 56%, #0f5f7a 100%);
+  box-shadow: 0 12px 28px rgba(18, 34, 54, 0.22);
+}
+
+.spend-top small {
+  font-size: var(--tp-text-sm);
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.spend-top b {
+  font-size: 28px;
+  letter-spacing: -0.03em;
+}
+
+.spend-top button {
+  min-height: 40px;
+  padding: 0 16px;
+  font-size: var(--tp-text-sm);
+  font-weight: 700;
+  color: var(--ink);
+  background: #ffffff;
+}
+
+.exp-list {
+  padding: 0 14px;
+}
+
+.exp-row {
+  padding: 12px 8px;
+  min-height: 62px;
+  border-bottom: 1px solid var(--line);
+}
+
+/* ---------- Native iOS 18 Bottom Sheet (<dialog id="sheet">) ---------- */
+dialog#sheet {
+  border-radius: 26px 26px 0 0;
+  box-shadow: 0 -10px 40px rgba(12, 20, 30, 0.22);
+  will-change: transform;
+}
+
+dialog#sheet[open] {
+  animation: tp-sheet-rise 220ms var(--tp-ease);
+}
+
+dialog#sheet::backdrop {
+  background: rgba(14, 22, 32, 0.44);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+dialog#sheet.tp-sheet-dragging {
+  transition: none !important;
+}
+
+dialog#sheet.tp-sheet-settling {
+  transition: transform 200ms var(--tp-ease);
+}
+
+.sheet-head {
+  padding: 20px 10px 10px 20px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.grab {
+  top: 8px;
+  width: 40px;
+  height: 5px;
+  margin-left: -20px;
+  border-radius: 999px;
+  background: #cbd4dd;
+}
+
+@keyframes tp-sheet-rise {
+  from {
+    transform: translateY(48px);
+    opacity: 0.2;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+/* ==========================================================================
+   Dynamic Island Live Pill (iPhone 15+ Top Safe-Area Anchor)
+   ========================================================================== */
+.tp-island-host {
+  position: fixed;
+  top: calc(var(--tp-safe-t) + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 620;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(364px, calc(100vw - 24px));
+  pointer-events: none;
+}
+
+.tp-island-pill {
+  pointer-events: auto;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  max-width: 100%;
+  padding: 6px 14px 6px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(13, 18, 25, 0.94);
+  backdrop-filter: saturate(180%) blur(18px);
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
+  color: #f8fafc;
+  box-shadow: var(--tp-shadow-island);
+  cursor: pointer;
+  touch-action: pan-x;
+  transition:
+    transform 200ms var(--tp-ease),
+    background-color 200ms var(--tp-ease),
+    border-color 200ms var(--tp-ease),
+    box-shadow 200ms var(--tp-ease);
+}
+
+.tp-island-pill:active {
+  transform: scale(0.96);
+}
+
+.tp-island-pill[data-tone="success"] {
+  border-color: rgba(52, 211, 153, 0.45);
+}
+
+.tp-island-pill[data-tone="warn"] {
+  border-color: rgba(251, 191, 36, 0.45);
+}
+
+.tp-island-pill[data-tone="pro"] {
+  border-color: rgba(56, 189, 248, 0.48);
+}
+
+.tp-island-glyph {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  background: rgba(255, 255, 255, 0.12);
+  color: #7dd3fc;
+}
+
+.tp-island-pill[data-tone="success"] .tp-island-glyph {
+  background: rgba(21, 122, 82, 0.35);
+  color: #6ee7b7;
+}
+
+.tp-island-pill[data-tone="warn"] .tp-island-glyph {
+  background: rgba(217, 119, 6, 0.35);
+  color: #fcd34d;
+}
+
+.tp-island-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.tp-island-label {
+  font-size: var(--tp-text-sm);
+  font-weight: 600;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 190px;
+}
+
+.tp-island-eta {
+  font-size: var(--tp-text-sm);
+  font-weight: 600;
+  color: #7dd3fc;
+  white-space: nowrap;
+  flex: none;
+}
+
+.tp-island-caret {
+  width: 14px;
+  height: 14px;
+  color: rgba(248, 250, 252, 0.56);
+  flex: none;
+  transition: transform 200ms var(--tp-ease);
+}
+
+/* Expanded Dynamic Island Live Activity Card */
+.tp-island-card {
+  pointer-events: auto;
+  width: 100%;
+  padding: 16px;
+  border-radius: 28px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(13, 18, 25, 0.96);
+  backdrop-filter: saturate(190%) blur(24px);
+  -webkit-backdrop-filter: saturate(190%) blur(24px);
+  color: #f8fafc;
+  box-shadow: 0 20px 50px rgba(8, 14, 22, 0.45);
+  display: grid;
+  gap: 12px;
+  transform-origin: top center;
+  animation: tp-island-expand 220ms var(--tp-ease);
+  touch-action: pan-y;
+}
+
+@keyframes tp-island-expand {
+  from {
+    opacity: 0.35;
+    transform: translateY(-6px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.tp-island-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tp-island-card-meta {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tp-island-sub {
+  font-size: var(--tp-text-sm);
+  color: #94a3b8;
+  font-weight: 500;
+}
+
+.tp-island-title {
+  font-size: var(--tp-text-lg);
+  font-weight: 700;
+  color: #ffffff;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.tp-island-close {
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+  border-radius: 999px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.12);
+  color: #e2e8f0;
+  font-size: 15px;
+  flex: none;
+}
+
+.tp-island-progress-wrap {
+  display: grid;
+  gap: 6px;
+}
+
+.tp-island-progress-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--tp-text-sm);
+  color: #cbd5e1;
+}
+
+.tp-island-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.tp-island-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #34d399);
+  transition: width 240ms var(--tp-ease);
+}
+
+.tp-island-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tp-island-act {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.09);
+  color: #f8fafc;
+  font-size: var(--tp-text-sm);
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.tp-island-act.is-primary {
+  background: #0e7490;
+  border-color: #2298b8;
+  color: #ffffff;
+}
+
+.tp-island-grab {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.24);
+  margin: 0 auto -4px;
+}
+
+/* Backdrop when Dynamic Island card is expanded */
+.tp-island-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 610;
+  background: rgba(10, 16, 24, 0.24);
+  transition: opacity 180ms var(--tp-ease);
+}
+
+/* ==========================================================================
+   Unified One-Handed Swipe Feedback & Undo Bar
+   ========================================================================== */
+.tp-swipe-target {
+  position: relative;
+  will-change: transform;
+}
+
+.tp-swipe-pill {
+  position: fixed;
+  z-index: 640;
+  pointer-events: none;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: var(--tp-text-sm);
+  font-weight: 700;
+  color: #ffffff;
+  box-shadow: var(--tp-shadow-md);
+  opacity: 0;
+  transform: scale(0.9);
+  transition: opacity 140ms var(--tp-ease), transform 140ms var(--tp-ease);
+}
+
+.tp-swipe-pill.is-visible {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.tp-swipe-pill[data-intent="delete"] {
+  background: var(--neg);
+}
+
+.tp-swipe-pill[data-intent="edit"] {
+  background: var(--accent-vivid);
+}
+
+.tp-swipe-active-del {
+  background-color: rgba(196, 60, 44, 0.1) !important;
+}
+
+.tp-swipe-active-edit {
+  background-color: rgba(14, 116, 144, 0.1) !important;
+}
+
+.tp-undo-bar {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: calc(86px + max(10px, var(--tp-safe-b)));
+  z-index: 700;
+  max-width: 480px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px 12px 16px;
+  border-radius: 16px;
+  background: #121b24;
+  color: #ffffff;
+  font-size: var(--tp-text-sm);
+  font-weight: 500;
+  box-shadow: 0 12px 32px rgba(12, 20, 30, 0.34);
+  animation: tp-sheet-rise 180ms var(--tp-ease);
+}
+
+.tp-undo-bar button {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 10px;
+  background: #38bdf8;
+  color: #082f49;
+  font-size: var(--tp-text-sm);
+  font-weight: 700;
+  flex: none;
+}
+
+/* ==========================================================================
+   Floating Thumb-Zone Quick Action Dial (iPhone 15 Pro / Pro Max Ergonomics)
+   ========================================================================== */
+.tp-fab-dock {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right, 0px));
+  bottom: calc(84px + max(10px, var(--tp-safe-b)));
+  z-index: 580;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  transition: transform 200ms var(--tp-ease), bottom 200ms var(--tp-ease);
+}
+
+.tp-fab-dock[hidden] {
+  display: none !important;
+}
+
+.tp-fab-dock.is-left {
+  right: auto;
+  left: max(16px, env(safe-area-inset-left, 0px));
+  align-items: flex-start;
+}
+
+.tp-fab-dock.tp-fab-raised {
+  bottom: calc(150px + max(10px, var(--tp-safe-b)));
+}
+
+.tp-fab-dock.tp-fab-home {
+  bottom: calc(88px + max(10px, var(--tp-safe-b)));
+}
+
+.tp-fab-trigger {
+  width: 54px;
+  height: 54px;
+  min-height: 54px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: linear-gradient(145deg, #183a63 0%, #0e7490 100%);
+  color: #ffffff;
+  box-shadow: 0 10px 26px rgba(18, 34, 54, 0.34), 0 2px 6px rgba(18, 34, 54, 0.2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tp-fab-trigger svg {
+  transition: transform 200ms var(--tp-ease);
+}
+
+.tp-fab-dock.is-open .tp-fab-trigger svg {
+  transform: rotate(45deg);
+}
+
+.tp-fab-menu {
+  display: flex;
+  flex-direction: column;
+  align-items: inherit;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: saturate(190%) blur(20px);
+  -webkit-backdrop-filter: saturate(190%) blur(20px);
+  box-shadow: 0 14px 36px rgba(18, 27, 36, 0.2);
+  animation: tp-sheet-rise 180ms var(--tp-ease);
+}
+
+.tp-fab-item {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 13px;
+  border: 1px solid rgba(18, 27, 36, 0.08);
+  background: #ffffff;
+  color: var(--ink);
+  font-size: var(--tp-text-sm);
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  box-shadow: 0 1px 3px rgba(18, 27, 36, 0.05);
+}
+
+.tp-fab-item.is-pro {
+  background: linear-gradient(135deg, #122236 0%, #0e7490 100%);
+  border-color: transparent;
+  color: #ffffff;
+}
+
+.tp-fab-hand {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--tp-text-sm);
+  font-weight: 500;
+}
+
+.tp-fab-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 575;
+  background: rgba(14, 22, 32, 0.16);
+}
+
+/* ==========================================================================
+   Reduced Motion & Desktop Refinement
+   ========================================================================== */
+@media (min-width: 760px) {
+  .tabbar {
+    max-width: 460px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

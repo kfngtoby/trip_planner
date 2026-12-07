@@ -16,9 +16,8 @@ const ZH={
   'Tottori sand dunes':'鳥取砂丘','Super Hakuto limited express':'超級白兔號特急','Sand Dunes photos':'砂丘攝影','Tottori Station':'鳥取站','Tottori Sand Dunes':'鳥取砂丘','Gyukotsu ramen':'牛骨拉麵','Hinma or Gottsuo':'Hinma 或 Gottsuo','Museum & Pokémon stop':'美術館與寶可夢','Sand Museum':'砂之美術館','Sandshrew manhole':'穿山鼠渠蓋','Hamasaka':'濱坂','Cards & return to Himeji':'卡牌購物後返回姬路','Card Kingdom':'卡牌王國','Tottori Station area':'鳥取站周邊','Super Hakuto':'超級白兔號',
   'Christmas in Okayama & Himeji':'岡山與姬路聖誕遊','Korakuen Garden':'後樂園','Garden walk & photos':'庭園散步攝影','Okayama Station shops':'岡山站商店','Fashion, cosmetics & cards':'時裝、美妝與卡牌','Aeon Mall Okayama':'岡山 AEON MALL','Card shopping near Okayama Station':'岡山站附近購買卡牌','Return to Himeji':'返回姬路','Himeji Castle exterior photos':'姬路城外觀攝影','Christmas dinner':'聖誕晚餐','Himeji Station area':'姬路站周邊',
   'Slowpoke day':'呆呆獸之旅','Check out & travel to Takamatsu':'退房後前往高松','Marine Liner':'Marine Liner 快速列車','Luggage drop & lunch':'寄存行李與午餐','APA Takamatsu Kawaramachi':'APA 高松瓦町酒店','Room check-in from 15:00':'15:00 起入住','Kotoden & Slowpoke Park':'琴電與呆呆獸公園','Kotoden Kotohira Line':'琴電琴平線','Slowpoke Park':'呆呆獸公園','1 hour + manhole':'1 小時＋渠蓋拍照','Pokémon Center Kagawa':'寶可夢中心香川','Slowpoke merchandise':'呆呆獸商品','Photos':'攝影','Cards':'卡牌','City-centre Slowpoke manhole':'市中心呆呆獸渠蓋','Dinner & shopping':'晚餐與購物','Olive-beef yakiniku':'橄欖牛燒肉','Niku no Kindo':'肉の近どう','Marugamemachi arcade':'丸龜町商店街','Cosmetics':'美妝',
-  'Takamatsu morning · Tokyo evening':'高松早晨・東京夜晚','Hotel checkout':'酒店退房','Checkout deadline: 10:00':'10:00 前退房','Ritsurin Garden':'栗林公園','Garden photos':'庭園攝影','Ritsurin-an':'栗林庵','Slowpoke booklet & stamps':'呆呆獸小冊子與印章','Postbox, lunch & shopping':'郵筒、午餐與購物','Slowpoke postbox':'呆呆獸郵筒','Takamatsu Central Post Office':'高松中央郵便局','Takamatsu Airport':'高松機場','Airport bus':'機場巴士','JR Takamatsu Station':'JR 高松站','Airport':'機場','Slowpoke merchandise & stamp':'呆呆獸商品與印章','JAL JL484 to Haneda':'JAL JL484 前往羽田','Tokyo Haneda':'東京羽田','Terminal 1':'第一客運大樓','Tokyo accommodation':'東京住宿',
-  'Evening':'傍晚','Morning':'上午','Lunch / afternoon':'午餐／下午','Afternoon':'下午','Late morning':'上午稍後','Lunch':'午餐','Early afternoon':'下午較早','Late afternoon':'下午稍後','Before sunset':'日落前','Bus':'巴士','Alternative:':'另一選擇：','Optional:':'可選：','Station':'站',
-  'Comfort Hotel Himeji · 4 nights':'姬路康福特酒店・4 晚','APA Takamatsu Kawaramachi · 1 night':'APA 高松瓦町酒店・1 晚','JAL Takamatsu → Haneda · 2 adults':'JAL 高松 → 羽田・2 位成人'
+  'Hotel checkout':'酒店退房','Checkout deadline: 10:00':'10:00 前退房','Airport':'機場','Airport bus':'機場巴士','Terminal 1':'第一客運大樓','Tokyo accommodation':'東京住宿',
+  'Evening':'傍晚','Morning':'上午','Lunch / afternoon':'午餐／下午','Afternoon':'下午','Late morning':'上午稍後','Lunch':'午餐','Early afternoon':'下午較早','Late afternoon':'下午稍後','Before sunset':'日落前','Bus':'巴士','Alternative:':'另一選擇：','Optional:':'可選：','Station':'站'
 };
 Object.assign(ZH,{
   'Himeji Castle (view from afar)':'姬路城（遠眺）','Hitotoki Christmas Market · Otemae Park':'大手前公園・聖誕市集','Piole Himeji (station mall)':'Piole 姬路商場','Grand Festa Himeji':'姬路 Grand Festa','Don Quijote Himeji RIOS':'唐吉訶德姬路 RIOS 店','Kappa-tei (kaiseki, budget)':'河童亭（懷石料理）','Card Labo Himeji':'卡牌實驗室姬路店','Toreca ST@RT Himeji':'Toreca ST@RT 姬路店',
@@ -62,7 +61,7 @@ const originalTexts=new WeakMap(),originalAttributes=new WeakMap();
 const EN=Object.fromEntries(Object.entries(ZH).map(([en,zh])=>[zh,en]));
 function sourceText(value){const trim=value.trim();return EN[trim]?value.replace(trim,EN[trim]):value;}
 // User-entered text (inside .user-text) is never machine-translated.
-const SKIP='script,style,.leaflet-control-attribution,[data-lang],.user-text,input,textarea';
+const SKIP='script,style,.maplibregl-ctrl-attrib,[data-lang],.user-text,input,textarea';
 function localize(){
   const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
   while(walker.nextNode()){
@@ -72,7 +71,7 @@ function localize(){
     const next=t(source);originalTexts.set(node,{source,last:next});if(next!==node.nodeValue)node.nodeValue=next;
   }
   for(const el of document.querySelectorAll('[aria-label],[placeholder],[title]')){
-    if(el.closest('.leaflet-control-attribution,.user-text'))continue;
+    if(el.closest('.maplibregl-ctrl-attrib,.user-text'))continue;
     const saved=originalAttributes.get(el)||{};
     for(const attr of ['aria-label','placeholder','title']){
       if(!el.hasAttribute(attr))continue;

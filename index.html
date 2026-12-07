@@ -7,51 +7,18 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="Trips">
+  <meta name="apple-mobile-web-app-title" content="Trip Companion">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' capacitor: https:; script-src 'self' 'unsafe-inline' blob: https://unpkg.com https://cdn.jsdelivr.net https://www.gstatic.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; font-src 'self' data: https:;">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon-192.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <meta name="description" content="Offline-first trip planner: itinerary, map, food and shopping discovery, expense splitting and CSV import/export.">
-  <title>Trips</title>
-  <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
-  <link rel="preconnect" href="https://unpkg.com" crossorigin>
-  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="style.css?v=121-add-jan1-kisarazu-fukubukuro">
-  <link rel="stylesheet" href="ios.css?v=121-add-jan1-kisarazu-fukubukuro">
-  <link rel="stylesheet" href="nearby-fixes.css?v=121-add-jan1-kisarazu-fukubukuro">
-  <link rel="stylesheet" href="disc-map-fix.css?v=121-add-jan1-kisarazu-fukubukuro">
-  <link rel="stylesheet" href="src/expense/expense-bridge.css?v=122-expense-ai">
-  <script defer src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-  <script defer src="firebase-config.js?v=121-add-jan1-kisarazu-fukubukuro"></script>
-  <script defer src="locale.js?v=121-add-jan1-kisarazu-fukubukuro"></script>
-  <script defer src="seed.js?v=122-expense-ai"></script>
-  <script defer src="seed-research.js?v=121-add-jan1-kisarazu-fukubukuro"></script>
-  <script defer src="store.js?v=121-add-jan1-kisarazu-fukubukuro"></script>
-  <script defer src="fashion-catalog.js?v=121-add-jan1-kisarazu-fukubukuro"></script>
-  <script defer src="places.js?v=121-add-jan1-kisarazu-fukubukuro"></script>
-  <script defer src="japan-chains.js?v=121-add-jan1-kisarazu-fukubukuro"></script>
-  <script defer src="reco.js?v=121-add-jan1-kisarazu-fukubukuro"></script>
-  <script defer src="fx.js?v=121-add-jan1-kisarazu-fukubukuro"></script>
-  <script defer src="receipt.js?v=121-add-jan1-kisarazu-fukubukuro"></script>
-  <script defer src="receipt-ocr-fixes.js?v=121-add-jan1-kisarazu-fukubukuro"></script>
-  <script defer src="locate.js?v=121-add-jan1-kisarazu-fukubukuro"></script>
-  <script defer src="splitter.js?v=121-add-jan1-kisarazu-fukubukuro"></script>
-  <script defer src="sync.js?v=121-add-jan1-kisarazu-fukubukuro"></script>
-  <script defer src="ai.js?v=121-add-jan1-kisarazu-fukubukuro"></script>
-  <script defer src="discovery.js?v=121-add-jan1-kisarazu-fukubukuro"></script>
-  <script defer src="csv.js?v=121-add-jan1-kisarazu-fukubukuro"></script>
-  <script defer src="xlsx.js?v=121-add-jan1-kisarazu-fukubukuro"></script>
-  <script defer src="xlsx-v2.js?v=121-add-jan1-kisarazu-fukubukuro"></script>
-  <script defer src="map-enhancements.js?v=121-add-jan1-kisarazu-fukubukuro"></script>
-  <script defer src="backup-coords.js?v=121-add-jan1-kisarazu-fukubukuro"></script>
-  <script defer src="app.js?v=121-add-jan1-kisarazu-fukubukuro"></script>
-  <script defer src="slowpoke.js?v=121-add-jan1-kisarazu-fukubukuro"></script>
-  <script defer src="nearby-fixes.js?v=121-add-jan1-kisarazu-fukubukuro"></script>
-  <script defer src="visited.js?v=121-add-jan1-kisarazu-fukubukuro"></script>
-  <script defer src="trip-ux-fixes.js?v=121-add-jan1-kisarazu-fukubukuro"></script>
-  <script defer src="ux-feedback-fixes.js?v=121-add-jan1-kisarazu-fukubukuro"></script>
-  <script defer src="pwa-onboarding.js?v=121-add-jan1-kisarazu-fukubukuro"></script>
-  <script type="module" src="src/expense/expense-bridge.js?v=122-expense-ai"></script>
+  <meta name="description" content="iOS-first offline travel companion: unified MapLibre GL map, synced itinerary, GPS-aware pinning, $0 Apple Vision OCR & group expense splitting.">
+  <title>Trip Companion</title>
+  <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin="anonymous">
+  <link rel="preconnect" href="https://unpkg.com" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" crossorigin="anonymous">
+  <script defer src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" crossorigin="anonymous"></script>
+  <script type="module" src="/src/main.js"></script>
 </head>
 <body>
   <div id="app"></div>
@@ -65,14 +32,5 @@
     </form>
   </dialog>
   <div id="toast" role="status" aria-live="polite" hidden></div>
-  <script>
-    // Offline support + installable app. Only works when served over https (or localhost).
-    if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-      // If an older version was already running, reload once when the new one takes over, so a deploy shows without a manual second reload.
-      const hadController = !!navigator.serviceWorker.controller; let reloaded = false;
-      navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloaded) { reloaded = true; location.reload(); } });
-      navigator.serviceWorker.register('sw.js').catch(() => {});
-    }
-  </script>
 </body>
 </html>

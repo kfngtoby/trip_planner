@@ -97,10 +97,11 @@ function expenseForm(id) {
   const defDay = e ? e.dayId : (today?.id || '');
   const billCur = e?.orig?.cur || (!e && tr.lastBillCur) || tr.currency;   // new expenses start in the last currency used on this trip
 
+  window.__tpPendingReceiptId = null;
   openSheet({
     title: e ? 'Edit expense' : 'Add expense', submit: 'Save',
     body: `
-      ${e ? '' : receiptScanHtml()}
+      ${receiptScanHtml()}
       <div class="amount-row"><label><span>${t('Bill currency')}</span><select name="billCur">${fxOptions(billCur, tr.currency)}</select></label>
         <label><span>${t('Amount')}</span><input name="billAmount" type="number" min="0" max="9999999999" step="${fxDecimals(billCur) === 0 ? 1 : '.01'}" inputmode="decimal" required value="${e ? (e.orig ? e.orig.amount : e.amount / 100) : ''}" placeholder="0.00"></label></div>
       <input type="hidden" name="amount" value="${e ? (e.amount / 100).toFixed(2) : ''}">
@@ -216,7 +217,7 @@ function expenseForm(id) {
         tr.expenses = tr.expenses.filter(x => x !== e); saveDb(); closeSheet(); renderExpensesTab();
       });
       root._shares = shares; root._total = total; root._fxDate = () => fxDate; root._fxManual = () => fxManual;
-      if (!e) initReceiptScan(root, tr);
+      initReceiptScan(root, tr);
       render();
       onCurrency();
       if (!e) billIn.focus();
@@ -238,8 +239,20 @@ function expenseForm(id) {
       tr.lastBillCur = cur;
       if (draft.mode === 'percent' || draft.mode === 'shares') rec.weights = Object.fromEntries(Object.keys(owed).map(id => [id, Number(draft.weights[id] ?? 1)])); else delete rec.weights;
       if (e && rec.weights === undefined) delete e.weights;
-      if (e) Object.assign(e, rec); else tr.expenses.push({ id: uid('e'), created: Date.now(), ...rec });
+      let savedExp;
+      if (e) {
+        Object.assign(e, rec);
+        savedExp = e;
+      } else {
+        savedExp = { id: uid('e'), created: Date.now(), ...rec };
+        tr.expenses.push(savedExp);
+      }
+      if (window.__tpPendingReceiptId) {
+        savedExp.receiptId = window.__tpPendingReceiptId;
+        window.__tpPendingReceiptId = null;
+      }
       saveDb(); closeSheet(); renderExpensesTab(); toast('Saved');
+      if (typeof window.__tpOnExpenseSaved === 'function') window.__tpOnExpenseSaved(savedExp, !e);
       if (!e && typeof rcContinue === 'function') rcContinue();   // more receipts queued from a multi-photo scan: open the next one
     }
   });

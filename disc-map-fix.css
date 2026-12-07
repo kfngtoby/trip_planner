@@ -1,24 +1,31 @@
-/* Fix Find Nearby Leaflet numbered dot markers regardless of Leaflet CSS load order */
-.disc-map .leaflet-tooltip.disc-pin {
-  background: transparent !important;
-  border: 0 !important;
-  box-shadow: none !important;
-  padding: 0 !important;
-  color: #fff !important;
-  font-size: 11px !important;
-  font-weight: 700 !important;
-  line-height: 1 !important;
-  pointer-events: none !important;
+/* Unified MapLibre GL numbered pin & anchor markers inside Find Nearby */
+.disc-gl-pin {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 2px solid #ffffff;
+  background: #e0528f;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.28);
+  cursor: pointer;
 }
-.disc-map .leaflet-tooltip.disc-pin::before {
-  display: none !important;
+.disc-gl-pin.closed {
+  background: #8a8a8a;
 }
-/* Prevent iOS Safari <dialog> compositing from hiding Leaflet tiles during zoom */
-.disc-map .leaflet-tile-pane,
-.disc-map .leaflet-tile {
-  -webkit-transform: translateZ(0);
-  -webkit-backface-visibility: hidden;
-  backface-visibility: hidden;
+.disc-gl-anchor {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  border: 2.5px solid #ffffff;
+  background: #2563eb;
+  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.25);
 }
 /* Searchable preference pins + whole-Japan live dropdown in Find Nearby */
 .disc-pref-wrap {

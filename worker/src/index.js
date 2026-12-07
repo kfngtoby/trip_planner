@@ -1,36 +1,255 @@
+/* Trip Companion Cloudflare Edge Worker
+   - Strict CORS origin allowlist (never `*` or blind reflection)
+   - Persistent Cloudflare KV rate limiting keyed on SHA-256 hashed CF-Connecting-IP (with local dev fallback)
+   - HMAC-SHA256 signed JWT Pro entitlements (`ENTITLEMENT_SECRET`, zero static client secrets)
+   - StoreKit 2 JWS transaction verification endpoint (`/api/entitlements/verify`)
+   - Edge-cached Photon geocoding (`/api/geo/search`) & Overpass POI (`/api/geo/nearby`) proxies with strict SSRF & QL-injection protection
+   - Workers AI receipt extraction (`POST /` and `POST /api/receipt/scan`) with true streaming body-byte caps */
+
 const ALLOWED_MIMES = new Set(['image/webp', 'image/jpeg', 'image/png']);
 const ALLOWED_CURRENCIES = new Set([
   'JPY', 'HKD', 'USD', 'EUR', 'GBP', 'CNY', 'TWD', 'KRW', 'THB',
   'SGD', 'AUD', 'CAD', 'MYR', 'VND', 'PHP', 'IDR', 'CHF', 'NZD'
 ]);
 const ALLOWED_CATS = new Set(['Food', 'Transport', 'Shopping', 'Stay', 'Tickets', 'Other']);
-const MAX_BYTES = 1024 * 1024; // 1 MB hard cap
-const memBuckets = new Map();
+const ALLOWED_PRO_PRODUCTS = new Set([
+  'com.tripcompanion.pro.monthly',
+  'com.tripcompanion.pro.annual'
+]);
+const ALLOWED_GEO_LANGS = new Set(['en', 'de', 'fr', 'it', 'ja', 'zh']);
 
-function corsHeaders(origin, allowedList) {
-  const ok = origin && allowedList.includes(origin);
-  return {
-    'Access-Control-Allow-Origin': ok ? origin : '',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, X-Device-Id, X-Pro-Token',
+// Hardcoded upstream allowlist (zero SSRF)
+const PHOTON_ENDPOINT = 'https://photon.komoot.io/api';
+const OVERPASS_ENDPOINTS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter'
+];
+
+// Explicit allowlisted category -> Overpass tag selectors (zero Overpass QL injection)
+const OVERPASS_CATEGORY_TAGS = Object.freeze({
+  any: [
+    '[amenity~"^(restaurant|cafe|fast_food)$"]',
+    '[shop~"^(clothes|fashion|second_hand|variety_store|discount|chemist|cosmetics|games|toys|hobby|trading_cards|department_store)$"]'
+  ],
+  food: ['[amenity~"^(restaurant|cafe|fast_food|ice_cream|pub)$"]'],
+  ramen: ['[amenity~"^(restaurant|fast_food)$"][cuisine~"ramen|noodle",i]'],
+  sushi: ['[amenity="restaurant"][cuisine~"sushi|sashimi",i]'],
+  dessert: ['[amenity~"^(cafe|ice_cream)$"]', '[shop~"^(bakery|pastry|confectionery)$"]'],
+  udon: ['[amenity~"^(restaurant|fast_food)$"][cuisine~"udon|soba",i]'],
+  yakiniku: ['[amenity="restaurant"][cuisine~"yakiniku|barbecue|steak",i]'],
+  clothes: ['[shop~"^(clothes|fashion|boutique|fashion_accessories|department_store)$"]'],
+  thrift: ['[shop="second_hand"]'],
+  tcg: ['[shop~"^(trading_cards|collector|games|toys|hobby|anime)$"]'],
+  budget: ['[shop~"^(variety_store|discount|department_store)$"]'],
+  beauty: ['[shop~"^(chemist|cosmetics|beauty|perfumery)$"]'],
+  pharmacy: ['[amenity="pharmacy"]', '[shop="chemist"]'],
+  arcade: ['[leisure="amusement_arcade"]', '[amenity="amusement_arcade"]'],
+  sights: ['[tourism~"^(attraction|museum|viewpoint|gallery)$"]', '[historic~"^(castle|shrine|temple|monument)$"]']
+});
+
+const MAX_RECEIPT_BYTES = 1024 * 1024; // 1 MB decoded image cap
+const MAX_JSON_BODY_BYTES = 1_450_000; // ~1.45 MB hard raw JSON byte cap (guards chunked requests)
+const MAX_VERIFY_BODY_BYTES = 64 * 1024;
+
+// Local dev fallback when QUOTA_KV isn't bound
+const memFallback = new Map();
+
+function securityHeaders(origin, allowedList, methods = 'GET, POST, OPTIONS', cacheControl = 'no-store') {
+  const ok = Boolean(origin && allowedList.includes(origin));
+  const h = {
+    'Access-Control-Allow-Methods': methods,
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Device-Id, X-Pro-Token',
     'Vary': 'Origin',
     'X-Content-Type-Options': 'nosniff',
-    'Cache-Control': 'no-store'
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
+    'Cache-Control': cacheControl
   };
+  if (ok) h['Access-Control-Allow-Origin'] = origin;
+  return h;
 }
 
-function checkRateLimit(key, dayLimit, monthLimit) {
-  const now = new Date();
-  const dayKey = `${key}:d:${now.toISOString().slice(0, 10)}`;
-  const monthKey = `${key}:m:${now.toISOString().slice(0, 7)}`;
-  const d = (memBuckets.get(dayKey) || 0) + 1;
-  const m = (memBuckets.get(monthKey) || 0) + 1;
-  if (d > dayLimit || m > monthLimit) {
-    return { allowed: false, dayUsed: d - 1, monthUsed: m - 1 };
+function b64urlEncode(bytes) {
+  const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  let bin = '';
+  for (let i = 0; i < arr.length; i++) bin += String.fromCharCode(arr[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function b64urlDecodeToBytes(str) {
+  const norm = String(str || '').replace(/-/g, '+').replace(/_/g, '/');
+  const pad = norm.length % 4 === 0 ? '' : '='.repeat(4 - (norm.length % 4));
+  const bin = atob(norm + pad);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function b64urlDecodeJson(str) {
+  try {
+    const bytes = b64urlDecodeToBytes(str);
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return null;
   }
-  memBuckets.set(dayKey, d);
-  memBuckets.set(monthKey, m);
-  return { allowed: true, dayUsed: d, monthUsed: m };
+}
+
+async function sha256Hex(input) {
+  const data = new TextEncoder().encode(String(input || ''));
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function importHmacKey(secret, usages) {
+  const raw = new TextEncoder().encode(String(secret || ''));
+  return crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, usages);
+}
+
+async function hmacSha256Hex(input, secret) {
+  const key = await importHmacKey(secret, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(String(input || '')));
+  return Array.from(new Uint8Array(sig), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * Mints an HS256-signed entitlement JWT using env.ENTITLEMENT_SECRET.
+ */
+export async function signEntitlementToken(payload, secret) {
+  if (!secret || secret.length < 16) throw new Error('ENTITLEMENT_SECRET not configured');
+  const headerB64 = b64urlEncode(new TextEncoder().encode(JSON.stringify({ alg: 'HS256', typ: 'JWT' })));
+  const bodyB64 = b64urlEncode(new TextEncoder().encode(JSON.stringify(payload)));
+  const signingInput = `${headerB64}.${bodyB64}`;
+  const key = await importHmacKey(secret, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(signingInput));
+  return `${signingInput}.${b64urlEncode(new Uint8Array(sig))}`;
+}
+
+/**
+ * Verifies an HS256 entitlement JWT in constant time via Web Crypto crypto.subtle.verify.
+ * Returns verified payload or null.
+ */
+export async function verifyEntitlementToken(token, secret) {
+  if (!token || !secret || secret.length < 16) return null;
+  const parts = String(token).trim().split('.');
+  if (parts.length !== 3) return null;
+  const [hB64, pB64, sB64] = parts;
+  const header = b64urlDecodeJson(hB64);
+  if (!header || header.alg !== 'HS256') return null;
+
+  let sigBytes;
+  try {
+    sigBytes = b64urlDecodeToBytes(sB64);
+  } catch {
+    return null;
+  }
+  const key = await importHmacKey(secret, ['verify']);
+  const valid = await crypto.subtle.verify(
+    'HMAC',
+    key,
+    sigBytes,
+    new TextEncoder().encode(`${hB64}.${pB64}`)
+  );
+  if (!valid) return null;
+
+  const payload = b64urlDecodeJson(pB64);
+  if (!payload || typeof payload !== 'object') return null;
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (typeof payload.exp !== 'number' || payload.exp <= nowSec) return null;
+  if (payload.tier !== 'pro') return null;
+  return payload;
+}
+
+function extractBearerToken(request) {
+  const auth = request.headers.get('Authorization') || '';
+  if (/^Bearer\s+/i.test(auth)) return auth.replace(/^Bearer\s+/i, '').trim();
+  const legacy = request.headers.get('X-Pro-Token') || '';
+  return legacy.trim();
+}
+
+/**
+ * Persistent KV rate limiter keyed strictly on hashed IP (never bypassable via client X-Device-Id rotation).
+ * Falls back gracefully to in-memory Map if env.QUOTA_KV is not bound locally.
+ */
+async function checkRateLimitKV(env, scope, ipHash, dayLimit, monthLimit) {
+  const now = new Date();
+  const dayKey = `rl:${scope}:${ipHash}:d:${now.toISOString().slice(0, 10)}`;
+  const monthKey = `rl:${scope}:${ipHash}:m:${now.toISOString().slice(0, 7)}`;
+
+  const kv = env.QUOTA_KV;
+  let dayCur = 0;
+  let monthCur = 0;
+
+  if (kv && typeof kv.get === 'function' && typeof kv.put === 'function') {
+    const [dRaw, mRaw] = await Promise.all([kv.get(dayKey), kv.get(monthKey)]);
+    dayCur = Number(dRaw) || 0;
+    monthCur = Number(mRaw) || 0;
+    if (dayCur + 1 > dayLimit || (monthLimit > 0 && monthCur + 1 > monthLimit)) {
+      return { allowed: false, dayUsed: dayCur, monthUsed: monthCur, dayLimit, monthLimit, backend: 'kv' };
+    }
+    const nextDay = dayCur + 1;
+    const nextMonth = monthCur + 1;
+    await Promise.all([
+      kv.put(dayKey, String(nextDay), { expirationTtl: 60 * 60 * 48 }),
+      monthLimit > 0 ? kv.put(monthKey, String(nextMonth), { expirationTtl: 60 * 60 * 24 * 35 }) : Promise.resolve()
+    ]);
+    return { allowed: true, dayUsed: nextDay, monthUsed: nextMonth, dayLimit, monthLimit, backend: 'kv' };
+  }
+
+  dayCur = memFallback.get(dayKey) || 0;
+  monthCur = memFallback.get(monthKey) || 0;
+  if (dayCur + 1 > dayLimit || (monthLimit > 0 && monthCur + 1 > monthLimit)) {
+    return { allowed: false, dayUsed: dayCur, monthUsed: monthCur, dayLimit, monthLimit, backend: 'memory-fallback' };
+  }
+  memFallback.set(dayKey, dayCur + 1);
+  if (monthLimit > 0) memFallback.set(monthKey, monthCur + 1);
+  return { allowed: true, dayUsed: dayCur + 1, monthUsed: monthCur + 1, dayLimit, monthLimit, backend: 'memory-fallback' };
+}
+
+/**
+ * Reads a JSON request body enforcing an exact byte ceiling even for chunked transfer encoding.
+ */
+async function readJsonWithByteLimit(request, maxBytes) {
+  const declared = Number(request.headers.get('Content-Length') || 0);
+  if (declared > maxBytes) {
+    return { ok: false, status: 413, error: 'Payload exceeds byte limit' };
+  }
+  if (!request.body) {
+    return { ok: false, status: 400, error: 'Empty request body' };
+  }
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        try { await reader.cancel(); } catch {}
+        return { ok: false, status: 413, error: 'Payload exceeds byte limit' };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return { ok: false, status: 400, error: 'Failed reading request stream' };
+  }
+
+  const combined = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    combined.set(c, offset);
+    offset += c.byteLength;
+  }
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(combined);
+    const data = JSON.parse(text);
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      return { ok: false, status: 400, error: 'Expected JSON object' };
+    }
+    return { ok: true, data };
+  } catch {
+    return { ok: false, status: 400, error: 'Invalid JSON body' };
+  }
 }
 
 function sanitizeOutput(raw) {
@@ -56,69 +275,452 @@ function extractJson(text) {
   try { return JSON.parse(match[0]); } catch { return null; }
 }
 
+function parseCoordParam(raw, min, max) {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < min || n > max) return NaN;
+  return n;
+}
+
+function sanitizeQueryString(raw) {
+  return String(raw || '')
+    .replace(/[\u0000-\u001F\u007F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120);
+}
+
+function normalizePhotonEdge(json) {
+  const seen = new Set();
+  return (json?.features || []).flatMap((f) => {
+    const p = f?.properties || {};
+    const coords = f?.geometry?.coordinates;
+    const lon = Array.isArray(coords) ? Number(coords[0]) : NaN;
+    const lat = Array.isArray(coords) ? Number(coords[1]) : NaN;
+    const name = String(p.name || p.street || p.city || p.locality || '').trim().slice(0, 140);
+    if (!name || !Number.isFinite(lat) || !Number.isFinite(lon)) return [];
+    const city = String(p.city || p.locality || p.county || p.state || '').trim().slice(0, 80);
+    const address = [p.street, p.housenumber, p.district, p.city, p.state, p.country].filter(Boolean).join(', ').slice(0, 200);
+    const key = `${name.toLowerCase()}@${lat.toFixed(3)},${lon.toFixed(3)}`;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [{
+      name,
+      city,
+      address: address || city,
+      label: [name, city, p.state && p.state !== city ? p.state : ''].filter(Boolean).join(', '),
+      lat: Math.round(lat * 1e6) / 1e6,
+      lon: Math.round(lon * 1e6) / 1e6,
+      osmValue: String(p.osm_value || '').slice(0, 40),
+      source: 'Photon Edge'
+    }];
+  });
+}
+
+function normalizeOverpassEdge(json, limit) {
+  const rows = [];
+  const seen = new Set();
+  for (const e of (json?.elements || [])) {
+    if (rows.length >= limit) break;
+    const t = e?.tags || {};
+    const name = String(t['name:en'] || t.name || t['name:ja'] || '').trim().slice(0, 140);
+    const lat = e.lat ?? e.center?.lat;
+    const lon = e.lon ?? e.center?.lon;
+    if (!name || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    const key = `${name.toLowerCase()}@${lat.toFixed(4)},${lon.toFixed(4)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const rawLink = String(t.website || t['contact:website'] || '').trim();
+    const link = /^https?:\/\//i.test(rawLink) ? rawLink.slice(0, 300) : '';
+    rows.push({
+      osmId: `osm:${e.type}:${e.id}`,
+      name,
+      jp: String(t['name:ja'] || t.name || '').slice(0, 140),
+      lat: Math.round(lat * 1e6) / 1e6,
+      lon: Math.round(lon * 1e6) / 1e6,
+      hours: String(t.opening_hours || '').slice(0, 120),
+      link,
+      address: [t['addr:city'], t['addr:suburb'], t['addr:street'], t['addr:housenumber']].filter(Boolean).join(' ').slice(0, 160),
+      label: [t.shop || t.amenity || t.tourism || t.leisure, String(t.cuisine || '').split(';')[0]].filter(Boolean).join(' · ').replaceAll('_', ' '),
+      source: 'OpenStreetMap Edge'
+    });
+  }
+  return rows;
+}
+
+async function handleReceiptScan(request, env, headers, ipHash) {
+  if (!env.AI) return Response.json({ error: 'Workers AI binding not configured' }, { status: 500, headers });
+
+  const parsedBody = await readJsonWithByteLimit(request, MAX_JSON_BODY_BYTES);
+  if (!parsedBody.ok) {
+    return Response.json({ error: parsedBody.error }, { status: parsedBody.status, headers });
+  }
+  const body = parsedBody.data;
+  const mime = String(body.mimeType || '');
+  const b64 = String(body.imageBase64 || '').replace(/\s+/g, '');
+
+  if (!ALLOWED_MIMES.has(mime) || !b64 || !/^[A-Za-z0-9+/=]+$/.test(b64)) {
+    return Response.json({ error: 'Unsupported MIME or malformed base64 image' }, { status: 400, headers });
+  }
+  const approxDecodedBytes = Math.floor((b64.length * 3) / 4);
+  if (approxDecodedBytes > MAX_RECEIPT_BYTES) {
+    return Response.json({ error: 'Decoded image exceeds 1MB limit' }, { status: 413, headers });
+  }
+
+  const token = extractBearerToken(request);
+  const verifiedPro = await verifyEntitlementToken(token, env.ENTITLEMENT_SECRET);
+  const isPro = Boolean(verifiedPro);
+
+  let rl = null;
+  if (!isPro) {
+    rl = await checkRateLimitKV(
+      env,
+      'vision',
+      ipHash,
+      Number(env.FREE_DAILY_LIMIT || 3),
+      Number(env.FREE_MONTHLY_LIMIT || 10)
+    );
+    if (!rl.allowed) {
+      return Response.json(
+        { error: 'Free AI scan limit reached (3/day, 10/month). Upgrade to Pro for unlimited scans.', quota: rl },
+        { status: 429, headers }
+      );
+    }
+  }
+
+  const model = env.VISION_MODEL || '@cf/qwen/qwen3.8-27b';
+  const prompt = 'Extract the final payable receipt total as strict JSON only: {"amount":number,"currency":"ISO3","merchant":"short store name","category":"Food|Transport|Shopping|Stay|Tickets|Other","date":"YYYY-MM-DD or empty"}. Handle printed, handwritten, Chinese, Japanese, and multilingual receipts.';
+
+  let aiRes;
+  let aiTimer;
+  try {
+    aiRes = await Promise.race([
+      env.AI.run(model, {
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: prompt },
+              { type: 'image_url', image_url: { url: `data:${mime};base64,${b64}` } }
+            ]
+          }
+        ],
+        max_tokens: 120,
+        temperature: 0
+      }),
+      new Promise((_, rej) => { aiTimer = setTimeout(() => rej(new Error('AI timeout')), 8500); })
+    ]);
+  } catch (err) {
+    return Response.json(
+      { error: err?.message === 'AI timeout' ? 'Vision inference timed out' : 'Vision service unavailable' },
+      { status: 504, headers }
+    );
+  } finally {
+    clearTimeout(aiTimer);
+  }
+
+  const rawText = aiRes?.response || aiRes?.choices?.[0]?.message?.content || '';
+  const parsed = sanitizeOutput(extractJson(rawText));
+  if (!parsed) {
+    return Response.json({ error: 'Could not extract valid receipt total' }, { status: 422, headers });
+  }
+  return Response.json({ ok: true, tier: isPro ? 'pro' : 'free', receipt: parsed, quota: rl }, { status: 200, headers });
+}
+
+/**
+ * StoreKit 2 JWS Receipt Verification endpoint.
+ * Validates JWS structure, bundleId, productId, and expiry.
+ * Enforces cryptographic verification via Apple App Store Server API / configured verifier before
+ * minting a signed HMAC-SHA256 Pro JWT — never trusts unverified client payloads.
+ */
+async function handleEntitlementVerify(request, env, headers, ipHash) {
+  const rl = await checkRateLimitKV(env, 'entitlement', ipHash, 30, 200);
+  if (!rl.allowed) {
+    return Response.json({ error: 'Too many verification attempts. Try again later.' }, { status: 429, headers });
+  }
+
+  const parsedBody = await readJsonWithByteLimit(request, MAX_VERIFY_BODY_BYTES);
+  if (!parsedBody.ok) {
+    return Response.json({ error: parsedBody.error }, { status: parsedBody.status, headers });
+  }
+
+  const jws = String(parsedBody.data.signedTransactionInfo || '').trim();
+  const parts = jws.split('.');
+  if (parts.length !== 3) {
+    return Response.json({ error: 'Invalid StoreKit 2 JWS transaction format' }, { status: 400, headers });
+  }
+
+  const jwsHeader = b64urlDecodeJson(parts[0]);
+  const jwsPayload = b64urlDecodeJson(parts[1]);
+  if (!jwsHeader || !jwsPayload || jwsHeader.alg !== 'ES256' || !Array.isArray(jwsHeader.x5c) || !jwsHeader.x5c.length) {
+    return Response.json({ error: 'Invalid StoreKit 2 JWS header or missing Apple x5c certificate chain' }, { status: 400, headers });
+  }
+
+  const expectedBundle = String(env.APPLE_BUNDLE_ID || 'app.tripcompanion.ios');
+  if (jwsPayload.bundleId !== expectedBundle) {
+    return Response.json({ error: 'Transaction bundleId mismatch' }, { status: 403, headers });
+  }
+  if (!ALLOWED_PRO_PRODUCTS.has(String(jwsPayload.productId || ''))) {
+    return Response.json({ error: 'Unsupported subscription productId' }, { status: 400, headers });
+  }
+  const expiresMs = Number(jwsPayload.expiresDate || 0);
+  if (!Number.isFinite(expiresMs) || expiresMs <= Date.now()) {
+    return Response.json({ error: 'Subscription transaction has expired' }, { status: 402, headers });
+  }
+
+  // Cryptographic verification gate: requires ENTITLEMENT_SECRET AND configured Apple verification endpoint/key.
+  // Never blindly mints production Pro JWTs from unverified x5c JWS strings.
+  if (!env.ENTITLEMENT_SECRET || !env.APPLE_APP_STORE_VERIFY_URL || !env.APPLE_APP_STORE_VERIFY_KEY) {
+    return Response.json({
+      ok: false,
+      verified: false,
+      error: 'Apple App Store Server API verification keys are not yet provisioned on this Worker deployment.',
+      parsedPreview: {
+        productId: jwsPayload.productId,
+        environment: String(jwsPayload.environment || 'Unknown'),
+        expiresAt: expiresMs
+      }
+    }, { status: 501, headers });
+  }
+
+  try {
+    const verifyRes = await fetch(env.APPLE_APP_STORE_VERIFY_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${env.APPLE_APP_STORE_VERIFY_KEY}`
+      },
+      body: JSON.stringify({ signedTransactionInfo: jws }),
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!verifyRes.ok) {
+      return Response.json({ error: 'Apple transaction signature verification rejected' }, { status: 401, headers });
+    }
+    const plan = jwsPayload.productId === 'com.tripcompanion.pro.monthly' ? 'monthly' : 'annual';
+    const nowSec = Math.floor(Date.now() / 1000);
+    const expSec = Math.min(Math.floor(expiresMs / 1000), nowSec + 60 * 60 * 24 * 7);
+    const token = await signEntitlementToken({
+      sub: String(jwsPayload.originalTransactionId || jwsPayload.transactionId || 'apple-user').slice(0, 64),
+      tier: 'pro',
+      plan,
+      iat: nowSec,
+      exp: expSec
+    }, env.ENTITLEMENT_SECRET);
+
+    return Response.json({
+      ok: true,
+      verified: true,
+      tier: 'pro',
+      plan,
+      expiresAt: expSec * 1000,
+      token
+    }, { status: 200, headers });
+  } catch {
+    return Response.json({ error: 'StoreKit verification service unavailable' }, { status: 503, headers });
+  }
+}
+
+async function handleGeoSearch(request, env, origin, allowedList, ipHash) {
+  const cacheHeaders = securityHeaders(origin, allowedList, 'GET, OPTIONS', 'public, max-age=3600, s-maxage=86400');
+  const url = new URL(request.url);
+  const q = sanitizeQueryString(url.searchParams.get('q'));
+  if (!q || q.length < 1) {
+    return Response.json({ error: 'Query parameter q (1-120 chars) is required' }, { status: 400, headers: cacheHeaders });
+  }
+
+  const lat = parseCoordParam(url.searchParams.get('lat'), -90, 90);
+  const lon = parseCoordParam(url.searchParams.get('lon'), -180, 180);
+  if (Number.isNaN(lat) || Number.isNaN(lon)) {
+    return Response.json({ error: 'Invalid lat/lon range' }, { status: 400, headers: cacheHeaders });
+  }
+
+  const limitRaw = Number(url.searchParams.get('limit') || 10);
+  const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(20, Math.round(limitRaw))) : 10;
+  const langParam = String(url.searchParams.get('lang') || 'en').toLowerCase();
+  const lang = ALLOWED_GEO_LANGS.has(langParam) ? langParam : 'en';
+
+  const rl = await checkRateLimitKV(env, 'geo', ipHash, Number(env.GEO_DAILY_LIMIT || 120), 0);
+  if (!rl.allowed) {
+    return Response.json({ error: 'Geo search rate limit exceeded. Try again shortly.' }, { status: 429, headers: securityHeaders(origin, allowedList, 'GET, OPTIONS', 'no-store') });
+  }
+
+  // Round bias coords to 2 decimals (~1.1 km) for higher Cloudflare edge cache hit ratio & location privacy
+  const upstreamParams = new URLSearchParams({ q, limit: String(limit) });
+  if (lang === 'en' || lang === 'de' || lang === 'fr') upstreamParams.set('lang', lang);
+  if (lat !== null && lon !== null) {
+    upstreamParams.set('lat', String(Math.round(lat * 100) / 100));
+    upstreamParams.set('lon', String(Math.round(lon * 100) / 100));
+  }
+
+  const cacheKeyUrl = `https://edge-cache.internal/api/geo/search?${upstreamParams.toString()}`;
+  const cache = typeof caches !== 'undefined' ? caches.default : null;
+  if (cache) {
+    const cached = await cache.match(cacheKeyUrl);
+    if (cached) {
+      return new Response(cached.body, {
+        status: cached.status,
+        headers: { ...cacheHeaders, 'Content-Type': 'application/json', 'X-Edge-Cache': 'HIT' }
+      });
+    }
+  }
+
+  try {
+    const res = await fetch(`${PHOTON_ENDPOINT}?${upstreamParams.toString()}`, {
+      headers: { Accept: 'application/json', 'User-Agent': 'TripCompanionEdge/2.0' },
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!res.ok) {
+      return Response.json({ error: 'Upstream geocoder unavailable' }, { status: 502, headers: securityHeaders(origin, allowedList, 'GET, OPTIONS', 'no-store') });
+    }
+    const json = await res.json();
+    const results = normalizePhotonEdge(json);
+    const bodyText = JSON.stringify({ ok: true, source: 'photon-edge', results });
+
+    if (cache) {
+      await cache.put(cacheKeyUrl, new Response(bodyText, {
+        status: 200,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600, s-maxage=86400' }
+      }));
+    }
+    return new Response(bodyText, { status: 200, headers: { ...cacheHeaders, 'Content-Type': 'application/json', 'X-Edge-Cache': 'MISS' } });
+  } catch {
+    return Response.json({ error: 'Geocoder request timed out' }, { status: 504, headers: securityHeaders(origin, allowedList, 'GET, OPTIONS', 'no-store') });
+  }
+}
+
+async function handleGeoNearby(request, env, origin, allowedList, ipHash) {
+  const cacheHeaders = securityHeaders(origin, allowedList, 'GET, OPTIONS', 'public, max-age=1800, s-maxage=43200');
+  const url = new URL(request.url);
+
+  const lat = parseCoordParam(url.searchParams.get('lat'), -90, 90);
+  const lon = parseCoordParam(url.searchParams.get('lon'), -180, 180);
+  if (lat === null || lon === null || Number.isNaN(lat) || Number.isNaN(lon)) {
+    return Response.json({ error: 'Valid lat (-90..90) and lon (-180..180) are required' }, { status: 400, headers: securityHeaders(origin, allowedList, 'GET, OPTIONS', 'no-store') });
+  }
+
+  const radiusRaw = Number(url.searchParams.get('radius') || 2000);
+  const radius = Number.isFinite(radiusRaw) ? Math.max(100, Math.min(15000, Math.round(radiusRaw))) : 2000;
+  const limitRaw = Number(url.searchParams.get('limit') || 20);
+  const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(25, Math.round(limitRaw))) : 20;
+  const catRaw = String(url.searchParams.get('category') || 'any').toLowerCase().trim();
+  const category = Object.prototype.hasOwnProperty.call(OVERPASS_CATEGORY_TAGS, catRaw) ? catRaw : 'any';
+
+  const rl = await checkRateLimitKV(env, 'geo', ipHash, Number(env.GEO_DAILY_LIMIT || 120), 0);
+  if (!rl.allowed) {
+    return Response.json({ error: 'Nearby POI rate limit exceeded. Try again shortly.' }, { status: 429, headers: securityHeaders(origin, allowedList, 'GET, OPTIONS', 'no-store') });
+  }
+
+  // Round to 3 decimals (~110m grid) for location privacy & Cloudflare Cache API reuse
+  const rLat = Math.round(lat * 1000) / 1000;
+  const rLon = Math.round(lon * 1000) / 1000;
+  const cacheKeyUrl = `https://edge-cache.internal/api/geo/nearby?lat=${rLat}&lon=${rLon}&radius=${radius}&category=${category}&limit=${limit}`;
+  const cache = typeof caches !== 'undefined' ? caches.default : null;
+  if (cache) {
+    const cached = await cache.match(cacheKeyUrl);
+    if (cached) {
+      return new Response(cached.body, {
+        status: cached.status,
+        headers: { ...cacheHeaders, 'Content-Type': 'application/json', 'X-Edge-Cache': 'HIT' }
+      });
+    }
+  }
+
+  const selectors = OVERPASS_CATEGORY_TAGS[category];
+  const ql = `[out:json][timeout:8];(${selectors.map((sel) => `nwr${sel}(around:${radius},${rLat},${rLon});`).join('')});out center ${Math.min(80, limit * 3)};`;
+
+  let overpassJson = null;
+  for (const endpoint of OVERPASS_ENDPOINTS) {
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'User-Agent': 'TripCompanionEdge/2.0'
+        },
+        body: new URLSearchParams({ data: ql }),
+        signal: AbortSignal.timeout(8000)
+      });
+      if (!res.ok) continue;
+      const j = await res.json();
+      if (j && Array.isArray(j.elements)) {
+        overpassJson = j;
+        break;
+      }
+    } catch {
+      // Fall through to secondary allowlisted Overpass mirror
+    }
+  }
+
+  if (!overpassJson) {
+    return Response.json({ error: 'Nearby POI upstream unavailable' }, { status: 502, headers: securityHeaders(origin, allowedList, 'GET, OPTIONS', 'no-store') });
+  }
+
+  const results = normalizeOverpassEdge(overpassJson, limit);
+  const bodyText = JSON.stringify({ ok: true, source: 'overpass-edge', category, results });
+
+  if (cache) {
+    await cache.put(cacheKeyUrl, new Response(bodyText, {
+      status: 200,
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=1800, s-maxage=43200' }
+    }));
+  }
+  return new Response(bodyText, { status: 200, headers: { ...cacheHeaders, 'Content-Type': 'application/json', 'X-Edge-Cache': 'MISS' } });
+}
+
 export default {
   async fetch(request, env) {
-    const allowedOrigins = String(env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
+    const allowedOrigins = String(env.ALLOWED_ORIGINS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
     const origin = request.headers.get('Origin') || '';
-    const headers = corsHeaders(origin, allowedOrigins);
+    const url = new URL(request.url);
+    const path = url.pathname.replace(/\/+$/, '') || '/';
+    const headers = securityHeaders(origin, allowedOrigins);
 
-    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
-    if (request.method !== 'POST') return Response.json({ error: 'Method not allowed' }, { status: 405, headers });
-    if (!allowedOrigins.includes(origin)) return Response.json({ error: 'Origin not allowed' }, { status: 403, headers });
-    if (!env.AI) return Response.json({ error: 'Workers AI binding not configured' }, { status: 500, headers });
-
-    const contentLength = Number(request.headers.get('Content-Length') || 0);
-    if (contentLength > MAX_BYTES) return Response.json({ error: 'Payload exceeds 1MB limit' }, { status: 413, headers });
-
-    let body;
-    try { body = await request.json(); } catch { return Response.json({ error: 'Invalid JSON body' }, { status: 400, headers }); }
-
-    const mime = String(body.mimeType || '');
-    const b64 = String(body.imageBase64 || '');
-    if (!ALLOWED_MIMES.has(mime) || !b64 || b64.length > MAX_BYTES * 1.4) {
-      return Response.json({ error: 'Unsupported or oversized image' }, { status: 400, headers });
-    }
-
-    const proToken = request.headers.get('X-Pro-Token') || '';
-    const isPro = Boolean(env.PRO_SHARED_SECRET && proToken === env.PRO_SHARED_SECRET);
-    if (!isPro) {
-      const ip = request.headers.get('CF-Connecting-IP') || 'anon';
-      const dev = (request.headers.get('X-Device-Id') || '').slice(0, 40);
-      const rl = checkRateLimit(
-        `${ip}:${dev}`,
-        Number(env.FREE_DAILY_LIMIT || 3),
-        Number(env.FREE_MONTHLY_LIMIT || 10)
-      );
-      if (!rl.allowed) {
-        return Response.json(
-          { error: 'Free AI scan limit reached (3/day, 10/month). Upgrade to Pro for unlimited scans.', quota: rl },
-          { status: 429, headers }
-        );
+    if (request.method === 'OPTIONS') {
+      if (origin && !allowedOrigins.includes(origin)) {
+        return new Response(null, { status: 403, headers });
       }
+      return new Response(null, { status: 204, headers });
     }
 
-    const model = env.VISION_MODEL || '@cf/qwen/qwen3.8-27b';
-    const prompt = 'Extract the final payable receipt total as strict JSON only: {"amount":number,"currency":"ISO3","merchant":"short store name","category":"Food|Transport|Shopping|Stay|Tickets|Other","date":"YYYY-MM-DD or empty"}. Handle printed, handwritten, Chinese, Japanese, and multilingual receipts.';
-
-    const aiRes = await env.AI.run(model, {
-      messages: [
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: prompt },
-            { type: 'image_url', image_url: { url: `data:${mime};base64,${b64}` } }
-          ]
+    if (path === '/api/health' && request.method === 'GET') {
+      return Response.json({
+        ok: true,
+        service: 'trip-companion-edge',
+        features: {
+          vision: Boolean(env.AI),
+          kvQuota: Boolean(env.QUOTA_KV),
+          geoProxy: true,
+          entitlements: Boolean(env.ENTITLEMENT_SECRET)
         }
-      ],
-      max_tokens: 120,
-      temperature: 0
-    });
-
-    const rawText = aiRes?.response || aiRes?.choices?.[0]?.message?.content || '';
-    const parsed = sanitizeOutput(extractJson(rawText));
-    if (!parsed) {
-      return Response.json({ error: 'Could not extract valid receipt total' }, { status: 422, headers });
+      }, { status: 200, headers });
     }
-    return Response.json({ ok: true, receipt: parsed }, { status: 200, headers });
+
+    if (!origin || !allowedOrigins.includes(origin)) {
+      return Response.json({ error: 'Origin not allowed' }, { status: 403, headers });
+    }
+
+    const rawIp = request.headers.get('CF-Connecting-IP') || 'anon-local';
+    const ipHash = (env.ENTITLEMENT_SECRET
+      ? await hmacSha256Hex(rawIp, env.ENTITLEMENT_SECRET)
+      : await sha256Hex(`${rawIp}:dev`)
+    ).slice(0, 24);
+
+    if ((path === '/' || path === '/api/receipt/scan') && request.method === 'POST') {
+      return handleReceiptScan(request, env, headers, ipHash);
+    }
+    if (path === '/api/entitlements/verify' && request.method === 'POST') {
+      return handleEntitlementVerify(request, env, headers, ipHash);
+    }
+    if (path === '/api/geo/search' && request.method === 'GET') {
+      return handleGeoSearch(request, env, origin, allowedOrigins, ipHash);
+    }
+    if (path === '/api/geo/nearby' && request.method === 'GET') {
+      return handleGeoNearby(request, env, origin, allowedOrigins, ipHash);
+    }
+
+    return Response.json({ error: 'Route or method not allowed' }, { status: 405, headers });
   }
 };

@@ -1,0 +1,47 @@
+name: iOS Capacitor Build & Swift Plugin Check
+
+on:
+  push:
+    branches: ['main']
+    paths:
+      - 'src/**'
+      - 'ios-native/**'
+      - 'capacitor.config.ts'
+      - 'vite.config.js'
+      - 'package.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios-capacitor:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies & build Vite PWA bundle
+        run: |
+          npm ci || npm install
+          npm run build
+
+      - name: Verify Swift native plugin syntax
+        run: |
+          swiftc -parse ios-native/TripCompanionPlugins/VisionOCRPlugin.swift
+          swiftc -parse ios-native/TripCompanionPlugins/TripLiveActivityPlugin.swift
+          swiftc -parse ios-native/TripCompanionPlugins/StoreKitPlugin.swift
+          plutil -lint ios-native/TripCompanionPlugins/PrivacyInfo.xcprivacy
+
+      - name: Scaffold & sync Capacitor iOS project (unsigned CI verification)
+        run: |
+          npx --yes @capacitor/cli@6 add ios || true
+          mkdir -p ios/App/App/TripCompanionPlugins
+          cp -R ios-native/TripCompanionPlugins/* ios/App/App/TripCompanionPlugins/
+          npx --yes @capacitor/cli@6 sync ios

@@ -34,11 +34,15 @@ async function lcShrink(file, max = 1400) {
   c.width = Math.round(bm.width * k); c.height = Math.round(bm.height * k); c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height); return c;
 }
 
-// Optional: Google Cloud Vision (text + landmark + web). Key is saved on this device only.
+// Optional: Google Cloud Vision (text + landmark + web). Key is sent via request header, never URL query.
 async function lcVision(canvas, key) {
   const body = { requests: [{ image: { content: canvas.toDataURL('image/jpeg', 0.8).split(',')[1] },
     features: [{ type: 'TEXT_DETECTION' }, { type: 'LANDMARK_DETECTION', maxResults: 3 }, { type: 'WEB_DETECTION', maxResults: 5 }] }] };
-  const res = await fetch('https://vision.googleapis.com/v1/images:annotate?key=' + encodeURIComponent(key), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const res = await fetch('https://vision.googleapis.com/v1/images:annotate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': key },
+    body: JSON.stringify(body)
+  });
   const j = (await res.json()).responses?.[0] || {};
   return { text: j.fullTextAnnotation?.text || '',
     landmarks: (j.landmarkAnnotations || []).map(l => ({ name: l.description, lat: l.locations?.[0]?.latLng?.latitude, lon: l.locations?.[0]?.latLng?.longitude })),
@@ -116,7 +120,19 @@ function wireLocate(root, show) {
     const btn = $q('#lc-go'); btn.disabled = true;
     try {
       const r = await locatePlace({ title: $q('#lc-title').value.trim(), hint: $q('#lc-hint').value.trim(), files: [...$q('#lc-photos').files], onStatus: m => st.textContent = t(m) });
-      $q('#lc-links').innerHTML = r.links.map(l => `<a class="btn" target="_blank" rel="noopener" href="${esc(l[1])}">${t(l[0])}</a>`).join(' ');
+      const wrap = $q('#lc-links');
+      wrap.replaceChildren();
+      r.links.forEach(([lbl, href]) => {
+        const clean = typeof safeUrl === 'function' ? safeUrl(href) : (/^https?:\/\//i.test(href) ? href : '');
+        if (!clean) return;
+        const a = document.createElement('a');
+        a.className = 'btn';
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.href = clean;
+        a.textContent = t(lbl);
+        wrap.append(a, document.createTextNode(' '));
+      });
       if (!r.places.length) { st.textContent = t('No candidates. Add a hint such as the area or shop name.'); return; }
       st.textContent = ''; show({ places: r.places, link: '', gmaps: '' });
     } catch (e) { st.textContent = e.message; } finally { btn.disabled = false; }

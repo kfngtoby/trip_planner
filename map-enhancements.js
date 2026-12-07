@@ -5,7 +5,7 @@
    single-row 4-action Days toolbar, split [Time Slot] | [Event Card] blocks where
    holding the Event Card drags ONLY the event while Time Slots stay fixed (reorderKeepingTimes),
    single-tap expands details, full-text display app-wide, Day scroll bar,
-   dirty-flagged persistent tab panels, lazy Leaflet loader,
+   dirty-flagged persistent tab panels, unified MapLibre GL engine,
    one-handed GPU zoom, and touch speedups. */
 
 const GL_STYLES = {
@@ -88,30 +88,7 @@ if (typeof allCatalog === 'function') {
   };
 }
 
-/* 3. Lazy-load Leaflet ONLY if the user opens Find Nearby (saves 150KB parse on cold start). */
-let leafletLoading = null;
-function ensureLeaflet() {
-  if (window.L && typeof window.L.map === 'function') return Promise.resolve();
-  if (leafletLoading) return leafletLoading;
-  leafletLoading = new Promise(resolve => {
-    const css = document.createElement('link');
-    css.rel = 'stylesheet';
-    css.href = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';
-    document.head.appendChild(css);
-    const js = document.createElement('script');
-    js.src = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';
-    js.onload = resolve;
-    js.onerror = resolve;
-    document.head.appendChild(js);
-  });
-  return leafletLoading;
-}
-if (typeof discover === 'function') {
-  const origDiscover = discover;
-  window.discover = function(tr, dayId, mode) {
-    ensureLeaflet().then(() => origDiscover(tr, dayId, mode));
-  };
-}
+/* 3. Unified MapLibre GL engine (zero Leaflet CDN requests). */
 
 /* 4. Header up/down collapse + split Event-Card hold-to-drag (keeping Time Slots fixed) + single-open day accordion + touch speedups. */
 const openStops = new Set();
@@ -767,11 +744,11 @@ window.refreshPlaces = function(refit = false) {
 window.renderMapTab = function() {
   const tr = trip();
   if (!tr || typeof maplibregl === 'undefined') {
-    if (origRenderMapTab) ensureLeaflet().then(() => origRenderMapTab());
+    if (origRenderMapTab) origRenderMapTab();
     return;
   }
   if (mapDay !== 'all' && mapDay !== 'none' && !tr.days.some(d => d.id === mapDay) && !(/^w\d+$/.test(mapDay) && +mapDay.slice(1) < weekCount(tr))) mapDay = 'all';
-  if (glMap) { try { glMap.remove(); } catch {} glMap = null; glReady = false; }
+  if (glMap) { try { glMap.remove(); } catch {} glMap = null; window.glMap = null; glReady = false; }
 
   const showInitOverlay = autoPreloadedTripId !== tr.id;
   $('#view').innerHTML = `
@@ -851,12 +828,22 @@ window.renderMapTab = function() {
     const b = e.target.closest('[data-open-place]'); if (b) openSpot(b.dataset.openPlace);
   };
   $('#fit-map').onclick = () => fitMap();
+  window.__tpSetMapUserPos = (pos) => {
+    if (!pos || !Number.isFinite(pos.lat) || !Number.isFinite(pos.lon)) return;
+    glUserPos = { lat: pos.lat, lon: pos.lon };
+    glSyncSources(false);
+    glMap?.easeTo({ center: [glUserPos.lon, glUserPos.lat], zoom: Math.max(glMap.getZoom(), 14.5), duration: 280 });
+  };
   $('#locate').onclick = () => {
+    if (window.__tpGeoEngine?.requestUserLocation) {
+      window.__tpGeoEngine.requestUserLocation()
+        .then(pos => window.__tpSetMapUserPos(pos))
+        .catch(() => toast(t('Location permission denied')));
+      return;
+    }
     if (!navigator.geolocation) { toast(t('Location unavailable')); return; }
     navigator.geolocation.getCurrentPosition(pos => {
-      glUserPos = { lat: pos.coords.latitude, lon: pos.coords.longitude };
-      glSyncSources(false);
-      glMap?.easeTo({ center: [glUserPos.lon, glUserPos.lat], zoom: Math.max(glMap.getZoom(), 14.5), duration: 280 });
+      window.__tpSetMapUserPos({ lat: pos.coords.latitude, lon: pos.coords.longitude });
     }, () => toast(t('Location permission denied')), { enableHighAccuracy: true, timeout: 10000 });
   };
   $('#route-toggle').onclick = () => { routeMode = !routeMode; if (routeMode) glHideSpotCard(); updatePins(); renderRoutePanel(); };
@@ -881,13 +868,13 @@ window.renderMapTab = function() {
   updateStyleBtn();
 
   const initSpots = filteredSpots(tr).filter(hasCoords);
-  const initCenter = initSpots.length ? [initSpots[0].lon, initSpots[0].lat] : [134.2, 34.9];
+  const initCenter = initSpots.length ? [initSpots[0].lon, initSpots[0].lat] : [139.7022, 35.6584];
 
   glMap = new maplibregl.Map({
     container: 'map',
     style: GL_STYLES[glStyleKey],
     center: initCenter,
-    zoom: 9,
+    zoom: 11,
     pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
     antialias: false,
     fadeDuration: 0,
@@ -897,6 +884,7 @@ window.renderMapTab = function() {
     pitchWithRotate: false,
     attributionControl: { compact: true }
   });
+  window.glMap = glMap;
   glMap.touchZoomRotate.disableRotation();
   glMap.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
 

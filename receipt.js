@@ -118,8 +118,10 @@ function rcGroupLines(items) {
   items.sort((a, b) => a.bbox.y1 - b.bbox.y1 || a.bbox.x0 - b.bbox.x0);
   const lines = [];
   for (const it of items) {
-    const h = it.bbox.y1 - it.bbox.y0, ln = lines.find(l => Math.abs(l.base - it.bbox.y1) < h * .5);
-    if (ln) ln.words.push(it); else lines.push({ base: it.bbox.y1, words: [it] });
+    const h = Math.max(1, it.bbox.y1 - it.bbox.y0);
+    const last = lines[lines.length - 1];
+    if (last && Math.abs(last.base - it.bbox.y1) < h * .5) last.words.push(it);
+    else lines.push({ base: it.bbox.y1, words: [it] });
   }
   return lines.map(l => { l.words.sort((a, b) => a.bbox.x0 - b.bbox.x0); return { text: l.words.map(w => w.text).join(' '), words: l.words, bbox: rcUnion(l.words.map(w => w.bbox)) }; })
     .sort((a, b) => a.bbox.y0 - b.bbox.y0);

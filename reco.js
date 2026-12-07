@@ -202,18 +202,30 @@ function recoHtml(tr) {
 }
 const liveKeyOf = ctx => ctx && ctx.center ? `${ctx.center.lat.toFixed(3)},${ctx.center.lon.toFixed(3)}` : '';
 
-// Small hollow markers for the suggestions, so you can see where they are next to your own places.
+// Small hollow MapLibre markers for suggestions next to planned pins.
 function drawRecoMarkers(tr) {
-  const lf = leaflet(); if (!lmap || !lf) return;
-  if (!reco.layer) reco.layer = lf.layerGroup().addTo(lmap);
-  reco.layer.clearLayers();
+  if (Array.isArray(reco.markers)) {
+    reco.markers.forEach(m => { try { m.remove(); } catch {} });
+  }
+  reco.markers = [];
+  const map = window.glMap;
+  if (!map || typeof maplibregl === 'undefined') return;
   const box = $('#fashion-guide'); if (!box || box.hidden) return;
   box.querySelectorAll('[data-reco-id]').forEach(li => {
     const it = recoFind(li.dataset.recoId); if (!it || !hasCoords(it)) return;
-    lf.circleMarker([it.lat, it.lon], { radius: 7, color: '#8a57c9', weight: 2.5, fillColor: '#fff', fillOpacity: 0.95, dashArray: '3 2' })
-      .bindTooltip(recoName(it), { direction: 'top', offset: [0, -6] })
-      .on('click', () => { li.scrollIntoView({ block: 'center', behavior: 'smooth' }); li.classList.add('flash'); setTimeout(() => li.classList.remove('flash'), 1200); })
-      .addTo(reco.layer);
+    const dot = document.createElement('button');
+    dot.type = 'button';
+    dot.className = 'reco-gl-dot';
+    dot.title = recoName(it);
+    dot.setAttribute('aria-label', recoName(it));
+    dot.style.cssText = 'width:14px;height:14px;border-radius:999px;border:2.5px solid #8a57c9;background:#fff;padding:0;cursor:pointer;';
+    dot.addEventListener('click', (e) => {
+      e.stopPropagation();
+      li.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      li.classList.add('flash');
+      setTimeout(() => li.classList.remove('flash'), 1200);
+    });
+    reco.markers.push(new maplibregl.Marker({ element: dot }).setLngLat([it.lon, it.lat]).addTo(map));
   });
 }
 function recoFind(id) { return allCatalog().find(x => x.id === id) || (reco.live || []).find(x => x.id === id); }
@@ -225,14 +237,18 @@ function wireReco(box, tr) {
     if (b.dataset.xhsKw) return xhsPanel(b.dataset.xhsKw);
     if (b.dataset.recoMode === 'day') { reco.mode = 'day'; renderFashionGuide(); }
     else if (b.dataset.recoMode === 'gps') {
-      if (!navigator.geolocation) return toast('Location is not available on this device.');
       b.textContent = t('Locating…');
-      navigator.geolocation.getCurrentPosition(p => {
-        reco.mode = 'gps'; reco.gps = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy }; reco.gpsAt = Date.now(); reco.showAll = false;
-        const lf = leaflet();
-        if (lmap && lf) { const ll = [reco.gps.lat, reco.gps.lon]; if (locate.dot) locate.dot.setLatLng(ll); else locate.dot = lf.circleMarker(ll, { radius: 8, color: '#fff', weight: 3, fillColor: '#2a7fb8', fillOpacity: 1 }).addTo(lmap); lmap.setView(ll, 14); }
+      try {
+        const loc = window.__tpGeoEngine?.requestUserLocation
+          ? await window.__tpGeoEngine.requestUserLocation()
+          : await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(p => res({ lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy }), rej, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 }));
+        reco.mode = 'gps'; reco.gps = { lat: loc.lat, lon: loc.lon, acc: loc.accuracy }; reco.gpsAt = Date.now(); reco.showAll = false;
+        if (typeof window.__tpSetMapUserPos === 'function') window.__tpSetMapUserPos(reco.gps);
         renderFashionGuide();
-      }, () => { toast('Location permission was denied.'); renderFashionGuide(); }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+      } catch {
+        toast('Location permission was denied.');
+        renderFashionGuide();
+      }
     }
     else if (b.dataset.recoAdd) addReco(tr, b.dataset.recoAdd);
     else if (b.hasAttribute('data-reco-more')) { reco.showAll = true; renderFashionGuide(); }
@@ -251,8 +267,28 @@ function wireReco(box, tr) {
 function addReco(tr, id) {
   const it = recoFind(id); if (!it) return;
   const ctx = recoContext(tr), day = ctx?.day;
-  tr.spots.push({ id: uid('p'), name: it.name, jp: it.jp || '', city: it.city || ctx?.city || '', cat: 'fashion', lat: it.lat, lon: it.lon,
-    note: it.note || '', hours: '', link: '', gmaps: '', days: day ? [day.id] : [], subs: it.subs || [], reco: it.id, chain: it.chain && it.chain !== it.id ? it.chain : '' });
+  const spotData = {
+    id: uid('p'),
+    name: it.name,
+    jp: it.jp || '',
+    city: it.city || ctx?.city || '',
+    cat: 'fashion',
+    lat: it.lat,
+    lon: it.lon,
+    note: it.note || '',
+    hours: '',
+    link: '',
+    gmaps: '',
+    days: day ? [day.id] : [],
+    subs: it.subs || [],
+    reco: it.id,
+    chain: it.chain && it.chain !== it.id ? it.chain : ''
+  };
+  if (day && window.__tpPinSync?.addSpotToDayAndSync) {
+    window.__tpPinSync.addSpotToDayAndSync(tr, day.id, spotData);
+  } else {
+    tr.spots.push(spotData);
+  }
   saveDb(); refreshPlaces(); toast(day ? `Saved · Day ${tr.days.indexOf(day) + 1}` : 'Saved');
 }
 

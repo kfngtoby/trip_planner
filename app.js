@@ -18,6 +18,9 @@ function route() {
   if (trip) { current = { tripId: id, tab: ['map', 'days', 'expenses'].includes(tab) ? tab : 'map' }; renderTrip(); }
   else { current = { tripId: null, tab: 'map' }; renderHome(); }
   window.scrollTo(0, 0);
+  if (typeof CustomEvent === 'function') {
+    window.dispatchEvent(new CustomEvent('tp:route-change', { detail: { ...current } }));
+  }
 }
 
 const langToggle = () => `<div class="language" role="group" aria-label="Language"><span class="lang-globe" aria-hidden="true">🌐</span><button type="button" data-lang="en">EN</button><button type="button" data-lang="zh">中文</button></div>`;
@@ -60,19 +63,19 @@ function tripForm(trip) {
     title: editing ? 'Rename trip' : 'New trip',
     submit: editing ? 'Save' : 'Create trip',
     body: `
-      <label>Trip name<input name="name" required maxlength="80" value="${esc(trip?.name || '')}" placeholder="e.g. Summer trip"></label>
+      <label>Trip name<input name="name" required maxlength="80" value="${esc(trip?.name || '')}" placeholder="e.g. Kyoto Autumn Trip"></label>
       ${editing ? `<label>Currency<input name="currency" maxlength="5" value="${esc(trip.currency)}"></label>` : `
       <div class="pair"><label>Start date<input name="start" type="date" required value="${todayIso()}"></label>
-      <label>Number of days<input name="count" type="number" min="1" max="60" value="3" required inputmode="numeric"></label></div>
-      <label>Currency<input name="currency" maxlength="5" value="HKD"></label>`}`,
+      <label>Number of days<input name="count" type="number" min="1" max="60" value="4" required inputmode="numeric"></label></div>
+      <label>Currency<input name="currency" maxlength="5" value="JPY"></label>`}`,
     onOpen: root => root.querySelector('[name=name]').focus(),
     onSubmit: f => {
       const name = f.get('name').trim(); if (!name) return sheetError('A name is required.');
-      const currency = (f.get('currency') || 'HKD').trim().toUpperCase() || 'HKD';
+      const currency = (f.get('currency') || 'JPY').trim().toUpperCase() || 'JPY';
       if (editing) { Object.assign(trip, { name, currency }); saveDb(); route(); return; }
       const count = Math.min(60, Math.max(1, parseInt(f.get('count'), 10) || 1));
       const start = f.get('start') || todayIso();
-      const nt = { id: uid('trip'), name, currency, members: [{ id: uid('m'), name: 'You' }], spots: [], expenses: [],
+      const nt = { id: uid('trip'), name, currency, members: [{ id: uid('m'), name: 'You' }], spots: [], expenses: [], settlements: [],
         days: Array.from({ length: count }, (_, i) => ({ id: uid('d'), date: addDays(start, i), title: '', place: '', items: [] })) };
       db.trips.push(nt); saveDb(); closeSheet(); go(`#/trip/${nt.id}/days`);
     }
@@ -104,21 +107,21 @@ async function importTrip(e) {
   const file = e.target.files[0]; if (!file) return;
   try {
     if (file.size > 3e6) throw Error('Backup file is too large.');
-    const data = JSON.parse(await file.text());
-    const trip = data.trip;
-    if (data.version !== 3 || !trip || !Array.isArray(trip.days) || !Array.isArray(trip.spots) || !Array.isArray(trip.expenses) || !Array.isArray(trip.members))
-      throw Error('Not a trip backup.');
+    const data = typeof safeJsonParse === 'function' ? safeJsonParse(await file.text()) : JSON.parse(await file.text());
+    if (!data || data.version !== 3) throw Error('Not a trip backup.');
+    const trip = typeof sanitizeTrip === 'function' ? sanitizeTrip(data.trip) : data.trip;
+    if (!trip) throw Error('Not a trip backup.');
     if (getTrip(trip.id)) trip.id = uid('trip');
     db.trips.push(trip); saveDb(); toast('Saved'); route();
   } catch (err) { toast(err.message); } finally { e.target.value = ''; }
 }
 
 function exportKml(trip) {
-  const styles = Object.entries(CATS).map(([k, c]) => { const h = c.color.slice(1); return `<Style id="${k}"><IconStyle><color>ff${h.slice(4)}${h.slice(2, 4)}${h.slice(0, 2)}</color></IconStyle></Style>`; }).join('');
+  const styles = Object.entries(CATS).map(([k, c]) => { const h = c.color.slice(1); return `<Style id="${esc(k)}"><IconStyle><color>ff${h.slice(4)}${h.slice(2, 4)}${h.slice(0, 2)}</color></IconStyle></Style>`; }).join('');
   const folders = [...trip.days.map(d => ({ name: `${fmtDate(d.date)} ${d.title}`, spots: trip.spots.filter(s => s.days[0] === d.id) })),
     { name: 'Other places', spots: trip.spots.filter(s => !trip.days.some(d => d.id === s.days[0])) }]
     .filter(f => f.spots.some(hasCoords))
-    .map(f => `<Folder><name>${esc(f.name)}</name>${f.spots.filter(hasCoords).map(s => `<Placemark><name>${esc(s.name)}</name><description>${esc([s.city, s.note, s.link].filter(Boolean).join('\n'))}</description><styleUrl>#${s.cat}</styleUrl><Point><coordinates>${s.lon},${s.lat},0</coordinates></Point></Placemark>`).join('')}</Folder>`).join('');
+    .map(f => `<Folder><name>${esc(f.name)}</name>${f.spots.filter(hasCoords).map(s => `<Placemark><name>${esc(s.name)}</name><description>${esc([s.city, s.note, s.link].filter(Boolean).join('\n'))}</description><styleUrl>#${esc(CATS[s.cat] ? s.cat : 'sights')}</styleUrl><Point><coordinates>${s.lon},${s.lat},0</coordinates></Point></Placemark>`).join('')}</Folder>`).join('');
   download(`${slug(trip.name)}.kml`, `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${esc(trip.name)}</name>${styles}${folders}</Document></kml>`, 'application/vnd.google-earth.kml+xml');
 }
 
@@ -295,15 +298,18 @@ function deleteDay(dayId) {
   if (d.items.length && !confirm(`${t('Delete day')}? (${d.items.length} ${t('stops')})`)) return;
   const snap = snapshot(tr);
   tr.days = tr.days.filter(x => x.id !== dayId);
-  tr.spots.forEach(s => s.days = s.days.filter(x => x !== dayId));
   tr.expenses.forEach(e => { if (e.dayId === dayId) e.dayId = ''; });
+  if (window.__tpPinSync?.reconcileTripPins) window.__tpPinSync.reconcileTripPins(tr);
+  else tr.spots.forEach(s => s.days = s.days.filter(x => x !== dayId));
   openSet().delete(dayId); saveDb(); closeSheet(); renderDaysTab(); undoToast('Day deleted', snap);
 }
-// Swipe-to-remove / quick remove for one stop (Undo restores it).
+// Quick remove for one stop (Undo restores it) with immediate Overview<->Days pin sync.
 function removeItem(dayId, itemId) {
   const tr = trip(), d = tr.days.find(x => x.id === dayId); if (!d || !d.items.some(x => x.id === itemId)) return;
   const snap = snapshot(tr), view = $('#view'), top = view ? view.scrollTop : 0;
-  d.items = d.items.filter(x => x.id !== itemId); saveDb(); renderDaysTab();
+  if (window.__tpPinSync?.deleteStopAndSync) window.__tpPinSync.deleteStopAndSync(tr, dayId, itemId);
+  else d.items = d.items.filter(x => x.id !== itemId);
+  saveDb(); renderDaysTab();
   if (view) view.scrollTop = top; undoToast('Stop removed', snap);
 }
 
@@ -313,7 +319,7 @@ function dayForm(dayId) {
     title: 'Edit day', submit: 'Save',
     body: `<label>Date<input type="date" name="date" required value="${esc(d.date)}"></label>
       <label>Day title<input name="title" maxlength="120" value="${esc(d.title)}"></label>
-      <label>Area<input name="place" maxlength="120" value="${esc(d.place)}" placeholder="e.g. Kobe"></label>
+      <label>Area<input name="place" maxlength="120" value="${esc(d.place)}" placeholder="e.g. Kyoto"></label>
       <button type="button" class="danger wide del-big" id="del-day">${TRASH} ${t('Delete day')}${d.items.length ? ` · ${d.items.length} ${t('stops')}` : ''}</button>`,
     onOpen: root => root.querySelector('#del-day').onclick = () => deleteDay(dayId),
     onSubmit: f => {
@@ -325,7 +331,8 @@ function dayForm(dayId) {
 }
 
 function itemForm(dayId, itemId) {
-  const tr = trip(), d = tr.days.find(x => x.id === dayId), pending = { spot: null };
+  const tr = trip(), d = tr.days.find(x => x.id === dayId) || tr.days[0], pending = { spot: null };
+  if (!d) return;
   const it = itemId ? d.items.find(x => x.id === itemId) : { time: '', title: '', note: '', spotId: '' };
   openSheet({
     title: itemId ? 'Edit stop' : 'Add stop', submit: 'Save',
@@ -339,11 +346,10 @@ function itemForm(dayId, itemId) {
         <input id="pp-q" class="pp-q" type="search" autocomplete="off" autocapitalize="off" enterkeyhint="search" placeholder="${esc(t('Search saved places, or type a new one'))}">
         <ul class="pp-list" id="pp-list" role="listbox" hidden></ul>
         <small class="field-hint">${t('Links this stop to a pin on the map. Leave empty for a plain stop.')}</small></div>
-      <label>Day<select name="dayId">${tr.days.map((x, i) => `<option value="${esc(x.id)}" ${x.id === dayId ? 'selected' : ''}>Day ${i + 1} · ${esc(fmtDate(x.date))}</option>`).join('')}</select></label>
-      <p class="field-hint">${itemId ? t('Reorder: drag the ⠿ handle on the Days tab. Remove: tap the bin or swipe the stop to the right.') : ''}</p>`,
+      <label>Day<select name="dayId">${tr.days.map((x, i) => `<option value="${esc(x.id)}" ${x.id === d.id ? 'selected' : ''}>Day ${i + 1} · ${esc(fmtDate(x.date))}</option>`).join('')}</select></label>
+      <p class="field-hint">${itemId ? t('Swipe left on a stop to remove (with Undo) or swipe right to quick-edit.') : ''}</p>`,
     onOpen: root => {
       placePicker(root, tr, pending); if (!itemId) root.querySelector('[name=title]').focus();
-      // "Auto" shows what the type would be guessed as, and follows the title, notes and place while typing.
       const sel = root.querySelector('[name=cat]'), auto = sel.options[0], val = n => root.querySelector(`[name=${n}]`).value;
       const upd = () => { const id = val('spotId'), sp = (pending.spot && pending.spot.id === id ? pending.spot : tr.spots.find(x => x.id === id)) || null;
         auto.textContent = `${t('Auto')}: ${CATS[guessStopCat(val('title'), sp, val('note'))].label}`; };
@@ -351,25 +357,20 @@ function itemForm(dayId, itemId) {
     },
     onSubmit: f => {
       const title = f.get('title').trim(); if (!title) return sheetError('A name is required.');
-      if (pending.spot && f.get('spotId') === pending.spot.id) tr.spots.push(pending.spot); // a place created in the picker is only kept when the stop is saved
+      if (pending.spot && f.get('spotId') === pending.spot.id) tr.spots.push(pending.spot);
       Object.assign(it, { time: f.get('time').trim(), title, note: f.get('note').trim(), spotId: f.get('spotId') });
-      if (CATS[f.get('cat')]) it.cat = f.get('cat'); else delete it.cat;   // empty = Auto: guessed again whenever it is shown or exported
+      if (CATS[f.get('cat')]) it.cat = f.get('cat'); else delete it.cat;
       const target = tr.days.find(x => x.id === f.get('dayId')) || d;
       if (!itemId) { it.id = uid('i'); target.items.push(it); }
       else if (target !== d) { d.items = d.items.filter(x => x !== it); target.items.push(it); }
-      // keep the place's day tag in sync so it shows up under that day on the map
-      const s = tr.spots.find(x => x.id === it.spotId);
-      if (s && !s.days.includes(target.id)) s.days.push(target.id);
+      if (window.__tpPinSync?.reconcileTripPins) window.__tpPinSync.reconcileTripPins(tr);
       openSet().add(target.id); saveDb(); closeSheet(); renderDaysTab();
     }
   });
 }
 
 
-/* ================= PLACE PICKER (stop editor) =================
-   Replaces the long dropdown. Type to filter saved places; with nothing typed it suggests places named in the stop's
-   title or notes, then this day's places. If nothing fits, add the typed name as a new place, or search the map for it
-   (OpenStreetMap) and keep the result with its pin. A new place is only saved when the stop is saved. */
+/* ================= PLACE PICKER (stop editor) ================= */
 function placePicker(root, tr, pending) {
   const box = root.querySelector('#place-pick'), hid = box.querySelector('[name=spotId]'), chip = box.querySelector('#pp-chip'),
     q = box.querySelector('#pp-q'), list = box.querySelector('#pp-list');
@@ -388,7 +389,7 @@ function placePicker(root, tr, pending) {
   const choose = s => { hid.value = s.id; q.value = ''; found = null; hide(); paintChip(); };
   const hide = () => { list.hidden = true; act = -1; };
 
-  const hits = text => { // saved places named in the stop's title / notes, best first
+  const hits = text => {
     const hay = norm(text); if (!hay.trim()) return [];
     return tr.spots.map(s => {
       const names = [s.name, s.jp].map(norm).filter(Boolean);
@@ -424,9 +425,9 @@ function placePicker(root, tr, pending) {
       if (r.note) return `<li class="pp-note" role="presentation">${esc(r.note)}</li>`;
       n++;
       if (r.s) return `<li role="option"><button type="button" class="pp-row" data-i="${n}">${label(r.s)}</button></li>`;
-      if (r.hit) return `<li role="option"><button type="button" class="pp-row" data-i="${n}"><span class="pp-ico">📍</span><span class="pp-txt"><strong>${esc(r.hit.name)}</strong><small>${esc(r.hit.label)}</small></span></button></li>`;
+      if (r.hit) return `<li role="option"><button type="button" class="pp-row" data-i="${n}"><span class="pp-ico">📍</span><span class="pp-txt"><strong>${esc(r.hit.name)}</strong><small>${esc(r.hit.reason || r.hit.label)}</small></span></button></li>`;
       const text = q.value.trim();
-      return `<li role="option"><button type="button" class="pp-row pp-act" data-i="${n}"><span class="pp-ico">${r.act === 'new' ? '＋' : '🔎'}</span><span class="pp-txt"><strong>${r.act === 'new' ? esc(t('Add as a new place')) : esc(t('Find on the map'))}: “${esc(text)}”</strong><small>${r.act === 'new' ? esc(t('No pin yet. You can set it later.')) : esc(t('Searches OpenStreetMap and keeps the pin.'))}</small></span></button></li>`;
+      return `<li role="option"><button type="button" class="pp-row pp-act" data-i="${n}"><span class="pp-ico">${r.act === 'new' ? '＋' : '🔎'}</span><span class="pp-txt"><strong>${r.act === 'new' ? esc(t('Add as a new place')) : esc(t('Find on the map'))}: “${esc(text)}”</strong><small>${r.act === 'new' ? esc(t('No pin yet. You can set it later.')) : esc(t('Smart GPS & route-aware search with pin preview.'))}</small></span></button></li>`;
     }).join('');
     list.hidden = false; if (act >= rows.length) act = -1;
     mark();
@@ -440,16 +441,24 @@ function placePicker(root, tr, pending) {
   const run = async i => {
     const r = rows[i]; if (!r) return;
     if (r.s) return choose(r.s);
-    if (r.hit) { const x = r.hit; return create(x.name, { lat: x.lat, lon: x.lon, city: x.label.split(',').map(z => z.trim()).find((z, k) => k > 0 && /[市町村区]|city|ward/i.test(z)) || '' }); }
+    if (r.hit) {
+      let x = r.hit;
+      if (window.__tpGeoEngine?.openPinConfirmHarness) {
+        const confirmed = await window.__tpGeoEngine.openPinConfirmHarness(x, { defaultCat: guessCat(x.name), confirmLabel: t('Use this pin') });
+        if (!confirmed) return;
+        x = confirmed;
+      }
+      const city = x.city || (x.label || x.address || '').split(',').map(z => z.trim()).find((z, k) => k > 0 && /[市町村区]|city|ward/i.test(z)) || '';
+      return create(x.name, { lat: x.lat, lon: x.lon, city, cat: x.cat || guessCat(x.name) });
+    }
     if (r.act === 'new') return create(q.value.trim());
     if (r.act === 'find') {
       const my = ++token, text = q.value.trim(); found = [{ note: t('Searching…') }]; render();
-      try { const res = await geocode(text); if (my !== token) return; found = res.length ? res.map(hit => ({ hit })) : [{ note: t('No results. Try the Japanese name or add the city.') }]; }
+      try { const res = await geocode(text, { trip: tr, dayId: dayNow() }); if (my !== token) return; found = res.length ? res.map(hit => ({ hit })) : [{ note: t('No results. Try the Japanese name or add the city.') }]; }
       catch (e) { if (my !== token) return; found = [{ note: t(e.message) }]; }
       render();
     }
   };
-  // keep focus in the field while a row is tapped (iOS does not focus buttons), so the list is not hidden before the tap lands
   list.addEventListener('pointerdown', e => e.preventDefault());
   list.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) run(Number(b.dataset.i)); });
   chip.addEventListener('click', e => {
@@ -462,66 +471,30 @@ function placePicker(root, tr, pending) {
   q.addEventListener('blur', () => setTimeout(hide, 120));
   q.addEventListener('keydown', e => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (list.hidden) render(); if (rows.length) { act = (act + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length; mark(); list.querySelectorAll('.pp-row')[act]?.scrollIntoView({ block: 'nearest' }); } }
-    else if (e.key === 'Enter') { e.preventDefault(); if (act >= 0) run(act); else if (rows.length && q.value.trim()) run(0); } // Enter must not submit the whole stop form
-    else if (e.key === 'Escape' && !list.hidden) { e.preventDefault(); e.stopPropagation(); hide(); } // close the list, not the whole sheet
+    else if (e.key === 'Enter') { e.preventDefault(); if (act >= 0) run(act); else if (rows.length && q.value.trim()) run(0); }
+    else if (e.key === 'Escape' && !list.hidden) { e.preventDefault(); e.stopPropagation(); hide(); }
   });
   paintChip();
 }
 
-/* ================= SWIPE RIGHT TO REMOVE A STOP =================
-   Drag a stop to the right: a red "Remove" layer shows behind it; let go past about a third of the width and it is removed
-   (Undo appears). Vertical scrolling is untouched (touch-action: pan-y). A tap or left-click on the row opens the editor. */
 let lastSwipe = 0;
 function wireSwipe() {
-  let st = null;
-  const reset = (row, instant) => { row.style.transition = instant ? 'none' : 'transform .18s ease-out'; row.style.transform = ''; row.parentElement.classList.remove('swiping', 'armed'); };
-  document.addEventListener('click', e => { if (Date.now() - lastSwipe < 350) { e.stopPropagation(); e.preventDefault(); } }, true); // a drag must not count as a tap
-  document.body.addEventListener('pointerdown', e => {
-    const row = e.target.closest('.stop-in'); if (!row || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    if (e.target.closest('a,input,select,textarea,.reorder')) return;
-    st = { row, id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, on: false, w: row.offsetWidth };
-  });
-  document.body.addEventListener('pointermove', e => {
-    if (!st || e.pointerId !== st.id) return;
-    const dx = e.clientX - st.x, dy = e.clientY - st.y;
-    if (!st.on) {
-      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { st = null; return; }          // it is a scroll
-      if (dx < -12) { st = null; return; }                                                   // leftwards: not ours
-      if (dx > 10 && dx > Math.abs(dy) * 1.2) { st.on = true; try { st.row.setPointerCapture(e.pointerId); } catch {} st.row.style.transition = 'none'; st.row.parentElement.classList.add('swiping'); }
-      else return;
-    }
-    st.dx = Math.max(0, dx); st.row.style.transform = `translateX(${st.dx}px)`;
-    st.row.parentElement.classList.toggle('armed', st.dx > st.w * 0.35);
-  });
-  const end = e => {
-    if (!st || e.pointerId !== st.id) return;
-    const { row, dx, on, w } = st; st = null; if (!on) return;
-    lastSwipe = Date.now();
-    if (e.type !== 'pointercancel' && dx > w * 0.35) {
-      row.style.transition = 'transform .16s ease-in'; row.style.transform = `translateX(${w}px)`;
-      const [dId, iId] = row.dataset.stop.split('|'); setTimeout(() => removeItem(dId, iId), 160);
-    } else reset(row);
-  };
-  document.body.addEventListener('pointerup', end);
-  document.body.addEventListener('pointercancel', end);
+  // Superseded by unified iOS one-handed gesture engine (src/ui/one-handed-gestures.js)
+  // which handles swipe-left Delete (w/ Undo) + swipe-right Quick Edit consistently across Home, Days & Expenses.
 }
 
-/* ================= DRAG TO REORDER =================
-   Days tab → Reorder: hold the ⠿ handle and drag a stop onto another stop in its day; the two swap places (the one underneath glides
-   into the dragged stop's old slot) and the order is saved on release. Arrow Up / Down on a focused handle does the same for keyboard users. */
+/* ================= DRAG TO REORDER ================= */
 function wireDrag() {
   let g = null;
-  const mv = (li, v) => li.querySelectorAll('.stop-main,.reorder').forEach(el => { el.style.transform = v; }); // the time column stays put
+  const mv = (li, v) => li.querySelectorAll('.stop-main,.reorder').forEach(el => { el.style.transform = v; });
   document.addEventListener('click', e => { if (e.target.closest('.drag-handle')) { e.stopPropagation(); e.preventDefault(); } }, true);
   document.body.addEventListener('keydown', e => {
     const h = e.target.closest?.('.drag-handle'); if (!h || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
     e.preventDefault(); const [a, b] = h.dataset.drag.split('|'); moveItem(a, b, e.key === 'ArrowUp' ? -1 : 1);
     document.querySelector(`[data-drag="${h.dataset.drag}"]`)?.focus();
   });
-  // iOS: while a stop is held, the page must not scroll or rubber-band under the finger
   document.addEventListener('touchmove', e => { if (g) e.preventDefault(); }, { passive: false });
   const haptic = () => { try { navigator.vibrate?.(8); } catch {} };
-  // Where each stop's details sit if stops `a` and `b` trade places (slots keep their own gaps, so unequal heights still line up).
   const swapShifts = (g, a, b) => {
     const order = g.lis.map((_, i) => i); [order[a], order[b]] = [order[b], order[a]];
     const tops = []; let y = g.rects[0].top;
@@ -532,20 +505,20 @@ function wireDrag() {
     const dy = (g.y - g.y0) + ((g.sc ? g.sc.scrollTop : 0) - g.s0);
     mv(g.li, `translateY(${dy}px) scale(1.03)`);
     const c = g.rects[g.from].top + g.rects[g.from].h / 2 + dy; let to = g.from, best = Infinity;
-    g.rects.forEach((r, i) => { const dist = Math.abs(c - (r.top + r.h / 2)); if (dist < best) { best = dist; to = i; } });  // the stop under the dragged one
+    g.rects.forEach((r, i) => { const dist = Math.abs(c - (r.top + r.h / 2)); if (dist < best) { best = dist; to = i; } });
     if (to !== g.to) {
       haptic(); g.to = to;
       const sh = to === g.from ? null : swapShifts(g, g.from, to);
       g.lis.forEach((x, i) => {
         if (x === g.li) return;
-        x.classList.toggle('swap-target', !!sh && i === to);           // the stop being replaced: it glides to the dragged stop's old slot
-        mv(x, sh && Math.abs(sh[i]) > 0.5 ? `translateY(${sh[i]}px)` : '');  // stops in between only move when heights differ
+        x.classList.toggle('swap-target', !!sh && i === to);
+        mv(x, sh && Math.abs(sh[i]) > 0.5 ? `translateY(${sh[i]}px)` : '');
       });
     }
   };
   const tick = () => {
     if (!g) return;
-    if (g.sc) { const r = g.sc.getBoundingClientRect(), edge = 80;                 // auto-scroll, faster nearer the edge
+    if (g.sc) { const r = g.sc.getBoundingClientRect(), edge = 80;
       if (g.y < r.top + edge) g.sc.scrollTop -= Math.ceil(16 * (1 - Math.max(0, g.y - r.top) / edge));
       else if (g.y > r.bottom - edge) g.sc.scrollTop += Math.ceil(16 * (1 - Math.max(0, r.bottom - g.y) / edge)); }
     update(); g.raf = requestAnimationFrame(tick);
@@ -555,7 +528,7 @@ function wireDrag() {
     const li = h.closest('li.stop'), ol = li && li.parentElement; if (!li || !ol) return;
     const lis = [...ol.children].filter(x => x.classList.contains('stop')), from = lis.indexOf(li), sc = $('#view'), s0 = sc ? sc.scrollTop : 0;
     const rects = lis.map(x => { const r = x.getBoundingClientRect(); return { top: r.top + s0, h: r.height }; });
-    const gaps = rects.map((r, i) => i < rects.length - 1 ? rects[i + 1].top - r.top - r.h : 0);   // space after each slot (travel legs, margins)
+    const gaps = rects.map((r, i) => i < rects.length - 1 ? rects[i + 1].top - r.top - r.h : 0);
     g = { id: e.pointerId, h, li, ol, lis, rects, gaps, from, to: from, y0: e.clientY, y: e.clientY, s0, sc, raf: 0 };
     try { h.setPointerCapture(e.pointerId); } catch {}
     li.classList.add('dragging'); ol.classList.add('drag-on'); haptic(); g.raf = requestAnimationFrame(tick);
@@ -565,18 +538,17 @@ function wireDrag() {
     if (!g || e.pointerId !== g.id) return;
     const { h, li, ol, lis, from, to, sc } = g; cancelAnimationFrame(g.raf); g = null; lastSwipe = Date.now();
     const cancel = e.type === 'pointercancel' || to === from;
-    if (cancel) {                                                                     // glide back into place
+    if (cancel) {
       li.classList.add('settling'); mv(li, '');
       lis.forEach(x => { if (x !== li) { mv(x, ''); x.classList.remove('swap-target'); } });
       setTimeout(() => { li.classList.remove('dragging', 'settling'); ol.classList.remove('drag-on'); }, 220);
       return;
     }
-    const grab = li.querySelector('.stop-main')?.getBoundingClientRect().top;          // where the stop is on screen now
+    const grab = li.querySelector('.stop-main')?.getBoundingClientRect().top;
     li.classList.remove('dragging'); ol.classList.remove('drag-on'); lis.forEach(x => { mv(x, ''); x.classList.remove('swap-target'); });
     const [dId, iId] = h.dataset.drag.split('|'), d = trip().days.find(x => x.id === dId); if (!d) return;
     const top = sc ? sc.scrollTop : 0; swapKeepingTimes(d.items, from, to);
     saveDb(); renderDaysTab(); if (sc) sc.scrollTop = top;
-    // FLIP: start the moved stop where the finger left it and let it settle into its new slot
     const nh = document.querySelector(`[data-drag="${h.dataset.drag}"]`), nli = nh?.closest('li.stop');
     if (nli && grab != null) {
       const parts = [...nli.querySelectorAll('.stop-main,.reorder')], now = parts[0]?.getBoundingClientRect().top;
@@ -593,6 +565,79 @@ function wireDrag() {
   document.body.addEventListener('pointercancel', end);
 }
 
+/* Unified App Helper Bridge for One-Handed Gestures, FAB & Dynamic Island */
+if (typeof window !== 'undefined') {
+  window.__tpApp = {
+    getCurrent: () => ({ ...current }),
+    getTrip: () => trip(),
+    editTrip: (id) => { const tr = getTrip(id); if (tr) tripForm(tr); },
+    deleteTripWithUndo: (id) => {
+      const idx = db?.trips?.findIndex(x => x.id === id);
+      if (idx == null || idx < 0) return;
+      const [removed] = db.trips.splice(idx, 1);
+      saveDb();
+      route();
+      const el = $('#toast');
+      if (!el) return;
+      el.replaceChildren(document.createTextNode(`${t('Deleted')}: ${removed.name} `));
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'text-btn'; b.style.cssText = 'color:#fff;text-decoration:underline;padding:0 4px';
+      b.textContent = t('Undo');
+      b.onclick = () => {
+        db.trips.splice(Math.min(idx, db.trips.length), 0, removed);
+        saveDb(); el.hidden = true; route();
+      };
+      el.append(b); el.hidden = false;
+      clearTimeout(toast.timer);
+      toast.timer = setTimeout(() => {
+        el.hidden = true;
+        if (typeof syncDeleteTrip === 'function' && !db.trips.some(x => x.id === id)) syncDeleteTrip(id);
+      }, 6000);
+    },
+    editStop: (dayId, itemId) => itemForm(dayId, itemId),
+    deleteStopWithUndo: (dayId, itemId) => removeItem(dayId, itemId),
+    openAddStop: (dayId) => {
+      const tr = trip();
+      if (!tr || !tr.days?.length) { tripForm(); return; }
+      const d = tr.days.find(x => x.id === dayId) || (typeof daysFilter !== 'undefined' && tr.days.find(x => x.id === daysFilter)) || todayDay(tr) || tr.days[0];
+      if (d) itemForm(d.id);
+    },
+    openQuickScan: () => {
+      const tr = trip();
+      if (!tr) return;
+      if (typeof window.expenseForm === 'function') {
+        window.expenseForm();
+        setTimeout(() => document.getElementById('rc-file')?.click(), 60);
+      }
+    },
+    openFindNearby: () => {
+      const tr = trip();
+      if (!tr) return;
+      const d = (typeof overviewDay === 'function' ? overviewDay(tr) : null) || tr.days?.[0];
+      if (d && typeof window.discover === 'function') window.discover(tr, d.id, 'shop');
+    },
+    switchTab: (tab) => {
+      if (!current.tripId || !['map', 'days', 'expenses'].includes(tab)) return;
+      go(`#/trip/${current.tripId}/${tab}`);
+    },
+    markStopVisited: (dayId, itemId) => {
+      const tr = trip();
+      const d = tr?.days?.find(x => x.id === dayId);
+      const it = d?.items?.find(x => x.id === itemId);
+      if (!it) return;
+      const next = !it.visited;
+      it.visited = next;
+      if (it.spotId) {
+        const sp = tr.spots?.find(s => s.id === it.spotId);
+        if (sp) sp.visited = next;
+      }
+      saveDb();
+      if (current.tab === 'days') renderDaysTab();
+      else if (current.tab === 'map' && typeof updatePins === 'function') updatePins();
+    }
+  };
+}
+
 /* ================= GLOBAL WIRING ================= */
 document.addEventListener('DOMContentLoaded', () => {
   loadDb();
@@ -605,7 +650,7 @@ document.addEventListener('DOMContentLoaded', () => {
     else if (ds.editDay) dayForm(ds.editDay);
     else if (ds.addItem) itemForm(ds.addItem);
     else if (ds.delDay) deleteDay(ds.delDay);
-    else if (ds.editItem) { if (e.target.closest('a')) return; const [dId, iId] = ds.editItem.split('|'); itemForm(dId, iId); } // anywhere on the row opens the editor, except links
+    else if (ds.editItem) { if (e.target.closest('a')) return; const [dId, iId] = ds.editItem.split('|'); itemForm(dId, iId); }
     else if (ds.mv) { const [a, b, c] = ds.mv.split('|'); moveItem(a, b, Number(c)); }
     else if (ds.delItem) { const [a, b] = ds.delItem.split('|'); removeItem(a, b); }
     else if (ds.sort) dayAction('sort', ds.sort);
@@ -618,8 +663,7 @@ document.addEventListener('DOMContentLoaded', () => {
     sheetHandlers.onSubmit(new FormData(e.target), e.target);
   };
   $('#sheet-close').onclick = closeSheet;
-  $('#sheet').addEventListener('click', e => { if (e.target === $('#sheet')) closeSheet(); }); // tap backdrop
-  wireSwipe();
+  $('#sheet').addEventListener('click', e => { if (e.target === $('#sheet')) closeSheet(); });
   wireDrag();
   window.addEventListener('hashchange', route);
   window.addEventListener('langchange', () => { if (!$('#sheet').open) route(); });

@@ -1,13 +1,20 @@
-/* 4-Agent Expense Bridge:
-   - Senior Engineer: Web Worker 1024px WebP compression + IndexedDB receipt storage + live Workers AI scan
-   - UX Designer: One-handed iOS swipe-left Delete (3s Undo toast), swipe-right Edit, 40x40 receipt thumbnails + lightbox
-   - Code Reviewer: 100% textContent/DOM-node rendering (zero innerHTML XSS), safe URL.revokeObjectURL lifecycle
-   - Cost Manager: Free-tier AI scan quota meter (3/day, 10/month) + unlimited local IndexedDB receipt attachment */
+/* Expense Bridge:
+   - Off-main-thread WebP compression (strips EXIF/GPS, with main-thread Canvas fallback that ALSO strips EXIF/GPS)
+   - SHA-256 cognition cache + IndexedDB receipt storage (images & PDFs)
+   - 3-stage $0-first pipeline:
+     1) SHA-256 local cache (<5ms)
+     2) $0 On-Device Apple Vision OCR on native iOS / PDF text extraction
+     3) Cloudflare Workers AI Edge Cognition (3/day, 10/mo Free; Unlimited Pro) + paywall prompt when limit reached
+   - Emits 'tp:receipt-scan' & 'tp:scan-progress' for live Dynamic Island feedback
+   - One-handed iOS 17+ gestures: swipe-left Delete (Undo), swipe-right Edit, Enlarge/Shrink density toggle, Lightbox */
 
 import {
   requestPersistentStorage,
   saveReceiptBlob,
-  deleteReceiptBlob
+  deleteReceiptBlob,
+  getCachedCognition,
+  setCachedCognition,
+  revokeReceiptScope
 } from './receipt-db.js';
 import {
   scanReceiptWithEdge,
@@ -18,10 +25,19 @@ import {
   attachExpenseRowGestures,
   mountReceiptThumb
 } from './expense-gestures.js';
+import { recognizeReceiptOnDevice } from '../ios/apple-vision-ocr.js';
+import { isPro, openPaywall } from '../monetization/entitlements.js';
 
+const DENSE_KEY = 'tp_exp_dense_v1';
 let worker = null;
-let pendingReceiptId = null;
 let undoTimer = null;
+
+function emitScanProgress(status, label, tone = 'info') {
+  if (typeof window === 'undefined' || typeof CustomEvent !== 'function') return;
+  const detail = { status, label, tone };
+  window.dispatchEvent(new CustomEvent('tp:scan-progress', { detail }));
+  window.dispatchEvent(new CustomEvent('tp:receipt-scan', { detail }));
+}
 
 function getWorker() {
   if (!worker && typeof Worker !== 'undefined') {
@@ -30,20 +46,60 @@ function getWorker() {
   return worker;
 }
 
-function compressInWorker(file) {
-  return new Promise((resolve, reject) => {
-    const w = getWorker();
-    if (!w) return reject(new Error('Web Worker unavailable'));
-    const id = String(Date.now()) + Math.random().toString(36).slice(2);
-    const onMsg = (ev) => {
-      if (ev.data?.id !== id) return;
-      w.removeEventListener('message', onMsg);
-      if (ev.data.ok) resolve(ev.data);
-      else reject(new Error(ev.data.error || 'Compression failed'));
-    };
-    w.addEventListener('message', onMsg);
-    w.postMessage({ id, type: 'compress', payload: { file, maxDim: 1024, thumbDim: 96, quality: 0.78 } });
+async function sha256HexFallback(blob) {
+  if (!crypto?.subtle) return '';
+  const buf = await blob.arrayBuffer();
+  const digest = await crypto.subtle.digest('SHA-256', buf);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * Main-thread Canvas fallback that ALWAYS re-encodes images to WebP/JPEG so EXIF & GPS metadata
+ * are stripped even if Web Workers / OffscreenCanvas are unavailable. Never uploads raw File bytes.
+ */
+async function compressOnCanvasFallback(file, maxDim = 1024, thumbDim = 96, quality = 0.78) {
+  const bmp = await createImageBitmap(file);
+  const drawScaled = (dim, q) => new Promise((resolve, reject) => {
+    const scale = Math.min(1, dim / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(bmp.width * scale));
+    c.height = Math.max(1, Math.round(bmp.height * scale));
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    c.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else c.toBlob((jpg) => jpg ? resolve(jpg) : reject(new Error('Canvas encode failed')), 'image/jpeg', q);
+    }, 'image/webp', q);
   });
+  try {
+    const [fullBlob, thumbBlob] = await Promise.all([
+      drawScaled(maxDim, quality),
+      drawScaled(thumbDim, 0.7)
+    ]);
+    const hash = await sha256HexFallback(fullBlob);
+    return { fullBlob, thumbBlob, hash };
+  } finally {
+    bmp.close?.();
+  }
+}
+
+async function compressSafely(file) {
+  try {
+    return await new Promise((resolve, reject) => {
+      const w = getWorker();
+      if (!w) return reject(new Error('Web Worker unavailable'));
+      const id = String(Date.now()) + Math.random().toString(36).slice(2);
+      const onMsg = (ev) => {
+        if (ev.data?.id !== id) return;
+        w.removeEventListener('message', onMsg);
+        if (ev.data.ok) resolve(ev.data);
+        else reject(new Error(ev.data.error || 'Compression failed'));
+      };
+      w.addEventListener('message', onMsg);
+      w.postMessage({ id, type: 'compress', payload: { file, maxDim: 1024, thumbDim: 96, quality: 0.78 } });
+    });
+  } catch {
+    return compressOnCanvasFallback(file);
+  }
 }
 
 function showUndoToast(label, onUndo, onCommit) {
@@ -73,11 +129,41 @@ function showUndoToast(label, onUndo, onCommit) {
   }, 3200);
 }
 
+function applyExtractedReceipt(r) {
+  const form = document.getElementById('sheet-form');
+  if (!form || !r) return;
+  const curSel = form.querySelector('[name=billCur]');
+  const amtIn = form.querySelector('[name=billAmount]');
+  const nameIn = form.querySelector('[name=name]');
+  const catSel = form.querySelector('[name=category]');
+
+  if (curSel && r.currency && [...curSel.options].some((o) => o.value === r.currency)) {
+    curSel.value = r.currency;
+    curSel.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  if (amtIn && r.amount > 0) {
+    amtIn.value = String(r.amount);
+    amtIn.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  if (nameIn && r.merchant && !nameIn.value.trim()) {
+    nameIn.value = r.merchant;
+  }
+  if (catSel && r.category && [...catSel.options].some((o) => o.value === r.category)) {
+    catSel.value = r.category;
+  }
+}
+
 function enhanceExpensesList() {
   if (typeof window.trip !== 'function') return;
   const tr = window.trip();
   if (!tr) return;
+
+  revokeReceiptScope('thumb:');
   const expById = new Map((tr.expenses || []).map((e) => [e.id, e]));
+  const listEl = document.querySelector('.exp-list');
+  if (listEl) {
+    listEl.classList.toggle('tp-exp-compact', localStorage.getItem(DENSE_KEY) === '1');
+  }
 
   document.querySelectorAll('.exp-row[data-edit-expense]').forEach((row) => {
     if (row.dataset.tpEnhanced) return;
@@ -86,7 +172,6 @@ function enhanceExpensesList() {
     const exp = expById.get(id);
     if (!exp) return;
 
-    // 1. Mount 40x40 IndexedDB receipt thumbnail beside expense row
     if (exp.receiptId) {
       const slot = document.createElement('span');
       slot.className = 'exp-thumb-slot';
@@ -94,7 +179,6 @@ function enhanceExpensesList() {
       mountReceiptThumb(slot, exp.receiptId).catch(() => {});
     }
 
-    // 2. One-handed iOS swipe gestures (left=Delete w/ Undo, right=Quick Edit)
     attachExpenseRowGestures(row, {
       onEdit: () => {
         if (typeof window.expenseForm === 'function') window.expenseForm(id);
@@ -120,10 +204,10 @@ function enhanceExpensesList() {
     });
   });
 
-  // 3. Bottom thumb-zone quick-scan button next to Add expense
   const dock = document.querySelector('.bottom-action.above-tabs');
   if (dock && !dock.querySelector('#tp-quick-scan')) {
     dock.classList.add('tp-thumb-dock');
+
     const scanBtn = document.createElement('button');
     scanBtn.type = 'button';
     scanBtn.id = 'tp-quick-scan';
@@ -133,8 +217,79 @@ function enhanceExpensesList() {
       if (typeof window.expenseForm === 'function') window.expenseForm();
       setTimeout(() => document.getElementById('rc-file')?.click(), 60);
     });
-    dock.prepend(scanBtn);
+
+    const denseBtn = document.createElement('button');
+    denseBtn.type = 'button';
+    denseBtn.id = 'tp-dense-toggle';
+    denseBtn.className = 'tp-scan-pill tp-dense-btn';
+    const updateDenseLabel = () => {
+      const compact = localStorage.getItem(DENSE_KEY) === '1';
+      denseBtn.textContent = compact ? '⤢' : '⤡';
+      denseBtn.setAttribute('aria-label', compact ? 'Enlarge expense cards' : 'Shrink expense cards');
+    };
+    updateDenseLabel();
+    denseBtn.addEventListener('click', () => {
+      const next = localStorage.getItem(DENSE_KEY) === '1' ? '0' : '1';
+      localStorage.setItem(DENSE_KEY, next);
+      document.querySelector('.exp-list')?.classList.toggle('tp-exp-compact', next === '1');
+      updateDenseLabel();
+    });
+
+    dock.prepend(scanBtn, denseBtn);
   }
+}
+
+async function handlePdfReceipt(file, setStatus) {
+  if (typeof window.rcPreparePdf !== 'function') return false;
+  setStatus('Reading PDF receipt…');
+  emitScanProgress('scanning', 'Reading PDF receipt…');
+  const prep = await window.rcPreparePdf(file);
+  const blob = await new Promise((res) => prep.canvas.toBlob(res, 'image/webp', 0.82));
+  if (!blob) return false;
+  const { fullBlob, thumbBlob, hash } = await compressSafely(blob);
+  const rid = `rc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  await saveReceiptBlob(rid, fullBlob, thumbBlob, { name: file.name, type: fullBlob.type, isPdf: true });
+  window.__tpPendingReceiptId = rid;
+
+  if (prep.lines?.length && typeof window.rcParseLines === 'function') {
+    const cands = window.rcParseLines(prep.lines);
+    const text = prep.lines.map((l) => l.text).join('\n');
+    const lang = typeof window.rcLanguage === 'function' ? window.rcLanguage(text) : 'en';
+    const tr = typeof window.trip === 'function' ? window.trip() : null;
+    const cur = typeof window.rcCurrency === 'function' ? window.rcCurrency(text, lang, tr?.currency) : null;
+    if (cands?.[0]?.val > 0) {
+      const receipt = { amount: cands[0].val, currency: cur?.code || tr?.currency || 'JPY', merchant: '', category: 'Other' };
+      applyExtractedReceipt(receipt);
+      setStatus(`✓ PDF parsed on-device (${receipt.currency} ${receipt.amount})`);
+      emitScanProgress('done', `✓ ${receipt.currency} ${receipt.amount}`, 'success');
+      return true;
+    }
+  }
+
+  const cached = await getCachedCognition(hash);
+  if (cached) {
+    applyExtractedReceipt(cached);
+    setStatus(`✓ Instant cache hit · ${cached.currency} ${cached.amount}`);
+    emitScanProgress('done', `✓ ${cached.currency} ${cached.amount}`, 'success');
+    return true;
+  }
+
+  const q = getQuotaStatus();
+  const pro = isPro();
+  setStatus(pro ? 'PDF attached · Edge AI scanning (Pro)…' : `PDF attached · Scanning (${Math.max(0, q.dayLimit - q.dayUsed)} free AI scans left today)…`);
+  emitScanProgress('scanning', 'Scanning receipt…');
+  const res = await scanReceiptWithEdge(fullBlob, VISION_WORKER_URL);
+  if (res.ok && res.receipt) {
+    await setCachedCognition(hash, res.receipt);
+    applyExtractedReceipt(res.receipt);
+    setStatus(`✓ Scanned ${res.receipt.currency} ${res.receipt.amount}`);
+    emitScanProgress('done', `✓ ${res.receipt.currency} ${res.receipt.amount}`, 'success');
+    return true;
+  }
+  if (res.limitReached) openPaywall('edge_ai_scan');
+  setStatus(`PDF attached locally · ${res.error || 'Enter amount manually.'}`);
+  emitScanProgress('error', 'Receipt saved locally', 'warn');
+  return true;
 }
 
 function attachEdgeScanInterceptor() {
@@ -142,71 +297,74 @@ function attachEdgeScanInterceptor() {
     const input = ev.target;
     if (!input || input.id !== 'rc-file') return;
     const file = input.files?.[0];
-    if (!file || !file.type.startsWith('image/')) return;
+    if (!file) return;
 
-    // Take over image scan with Web Worker + IndexedDB + Workers AI
+    const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+    const isImg = file.type.startsWith('image/');
+    if (!isPdf && !isImg) return;
+
     ev.stopImmediatePropagation();
     const statusEl = document.getElementById('rc-status');
     const setStatus = (txt) => { if (statusEl) statusEl.textContent = txt; };
 
     try {
-      setStatus('Compressing receipt on-device…');
-      const { fullBlob, thumbBlob } = await compressInWorker(file);
+      if (isPdf) {
+        await handlePdfReceipt(file, setStatus);
+        return;
+      }
+
+      setStatus('Stripping EXIF & compressing on-device…');
+      emitScanProgress('scanning', 'Compressing receipt…');
+      const { fullBlob, thumbBlob, hash } = await compressSafely(file);
       const rid = `rc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       await saveReceiptBlob(rid, fullBlob, thumbBlob, { name: file.name, type: fullBlob.type });
-      pendingReceiptId = rid;
+      window.__tpPendingReceiptId = rid;
 
+      // Stage 1: Instant SHA-256 local cache (<5ms)
+      const cached = await getCachedCognition(hash);
+      if (cached) {
+        applyExtractedReceipt(cached);
+        setStatus(`✓ Instant cache hit · ${cached.currency} ${cached.amount}${cached.merchant ? ` · ${cached.merchant}` : ''}`);
+        emitScanProgress('done', `✓ ${cached.currency} ${cached.amount}`, 'success');
+        return;
+      }
+
+      // Stage 2: $0 On-Device Apple Vision OCR (native iOS Capacitor shell)
+      const tr = typeof window.trip === 'function' ? window.trip() : null;
+      const nativeVision = await recognizeReceiptOnDevice(fullBlob, { defaultCurrency: tr?.currency || 'JPY' });
+      if (nativeVision.ok && nativeVision.receipt) {
+        await setCachedCognition(hash, nativeVision.receipt);
+        applyExtractedReceipt(nativeVision.receipt);
+        setStatus(`✓ Apple Vision ($0 on-device) · ${nativeVision.receipt.currency} ${nativeVision.receipt.amount}`);
+        emitScanProgress('done', `✓ ${nativeVision.receipt.currency} ${nativeVision.receipt.amount}`, 'success');
+        return;
+      }
+
+      // Stage 3: Cloudflare Workers AI Edge Cognition
       const q = getQuotaStatus();
-      setStatus(`Attached locally · Scanning (${q.dayLimit - q.dayUsed} free AI scans left today)…`);
+      const pro = isPro();
+      setStatus(pro ? 'Attached locally · Edge AI scanning (Pro)…' : `Attached locally · Identifying (${Math.max(0, q.dayLimit - q.dayUsed)} free AI scans left today)…`);
+      emitScanProgress('scanning', 'Edge AI reading receipt…');
       const res = await scanReceiptWithEdge(fullBlob, VISION_WORKER_URL);
 
       if (res.ok && res.receipt) {
-        const r = res.receipt;
-        const form = document.getElementById('sheet-form');
-        const curSel = form?.querySelector('[name=billCur]');
-        const amtIn = form?.querySelector('[name=billAmount]');
-        const nameIn = form?.querySelector('[name=name]');
-        const catSel = form?.querySelector('[name=category]');
-
-        if (curSel && r.currency && [...curSel.options].some((o) => o.value === r.currency)) {
-          curSel.value = r.currency;
-          curSel.dispatchEvent(new Event('change', { bubbles: true }));
-        }
-        if (amtIn && r.amount > 0) {
-          amtIn.value = String(r.amount);
-          amtIn.dispatchEvent(new Event('input', { bubbles: true }));
-        }
-        if (nameIn && r.merchant && !nameIn.value.trim()) {
-          nameIn.value = r.merchant;
-        }
-        if (catSel && r.category && [...catSel.options].some((o) => o.value === r.category)) {
-          catSel.value = r.category;
-        }
+        await setCachedCognition(hash, res.receipt);
+        applyExtractedReceipt(res.receipt);
         const qAfter = getQuotaStatus();
-        setStatus(`✓ Scanned ${r.currency} ${r.amount}${r.merchant ? ` · ${r.merchant}` : ''} (${qAfter.dayUsed}/${qAfter.dayLimit} today)`);
+        setStatus(pro
+          ? `✓ Scanned ${res.receipt.currency} ${res.receipt.amount}${res.receipt.merchant ? ` · ${res.receipt.merchant}` : ''} (Pro)`
+          : `✓ Scanned ${res.receipt.currency} ${res.receipt.amount}${res.receipt.merchant ? ` · ${res.receipt.merchant}` : ''} (${qAfter.dayUsed}/${qAfter.dayLimit} today)`);
+        emitScanProgress('done', `✓ ${res.receipt.currency} ${res.receipt.amount}`, 'success');
       } else {
+        if (res.limitReached) openPaywall('edge_ai_scan');
         setStatus(`Receipt attached locally · ${res.error || 'Enter amount manually.'}`);
+        emitScanProgress('error', 'Saved locally', 'warn');
       }
     } catch (err) {
       setStatus(`Receipt error: ${err?.message || 'Enter amount manually.'}`);
+      emitScanProgress('error', 'Scan error', 'warn');
     }
   }, true);
-
-  // Attach pendingReceiptId to the newly saved expense when Save succeeds
-  document.getElementById('sheet-form')?.addEventListener('submit', () => {
-    if (!pendingReceiptId || typeof window.trip !== 'function') return;
-    const rid = pendingReceiptId;
-    const tr = window.trip();
-    const prevLen = tr?.expenses?.length || 0;
-    setTimeout(() => {
-      if (tr && tr.expenses.length > prevLen) {
-        tr.expenses[tr.expenses.length - 1].receiptId = rid;
-        pendingReceiptId = null;
-        if (typeof window.saveDb === 'function') window.saveDb();
-        if (typeof window.renderExpensesTab === 'function') window.renderExpensesTab();
-      }
-    }, 30);
-  });
 }
 
 function boot() {

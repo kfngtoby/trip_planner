@@ -24,9 +24,23 @@ const syncLabel = () => !syncEnabled() ? '' : !SYNC.user ? t('Not signed in') : 
 
 function genShareCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const len = 10;
   let out = '';
-  for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const buf = new Uint8Array(len);
+    crypto.getRandomValues(buf);
+    for (let i = 0; i < len; i++) out += chars[buf[i] % chars.length];
+    return out;
+  }
+  for (let i = 0; i < len; i++) out += chars[Math.floor(Math.random() * chars.length)];
   return out;
+}
+
+function parseRemoteTripJson(rawJson) {
+  const parsed = typeof safeJsonParse === 'function' ? safeJsonParse(rawJson) : JSON.parse(rawJson);
+  const clean = typeof sanitizeTrip === 'function' ? sanitizeTrip(parsed) : parsed;
+  if (clean && window.__tpPinSync?.reconcileTripPins) window.__tpPinSync.reconcileTripPins(clean);
+  return clean;
 }
 
 const isReadOnlyViewer = tr => !!(tr && tr.shareId && tr.shareMode === 'view' && tr.shareOwnerUid && SYNC.user && tr.shareOwnerUid !== SYNC.user.uid);
@@ -59,7 +73,8 @@ function listenSharedTrip(code) {
     const r = doc.data();
     if (!r || !r.json) return;
     try {
-      const remote = JSON.parse(r.json);
+      const remote = parseRemoteTripJson(r.json);
+      if (!remote) return;
       remote.shareId = code;
       remote.shareMode = r.shareMode || 'edit';
       remote.shareOwnerUid = r.ownerUid || '';
@@ -136,9 +151,17 @@ function syncApply(docs, first) {
       continue;
     }
     if (tomb > r.updatedAt) continue;
-    const remoteWins = r.updatedAt > lt || (first && id === 'trip-setouchi' && !SYNC.hadMeta);
+    const remoteWins = r.updatedAt > lt || (first && id === SEED_TRIP?.id && !SYNC.hadMeta);
     if (remoteWins && r.updatedAt !== lt) {
-      try { const tr = JSON.parse(r.json); tr.updatedAt = r.updatedAt; if (local) Object.assign(local, tr); else db.trips.push(tr); delete db.deleted[id]; SYNC.hashes[id] = tripHash(tr); changed = true; } catch {}
+      try {
+        const tr = parseRemoteTripJson(r.json);
+        if (!tr) continue;
+        tr.updatedAt = r.updatedAt;
+        if (local) Object.assign(local, tr); else db.trips.push(tr);
+        delete db.deleted[id];
+        SYNC.hashes[id] = tripHash(tr);
+        changed = true;
+      } catch {}
     }
   }
   SYNC.applying = false;
@@ -192,7 +215,8 @@ async function enableShareForTrip(tripId) {
       updatedAt: now,
       ownerUid: SYNC.user.uid,
       memberUids: [SYNC.user.uid],
-      shareMode: mode
+      shareMode: mode,
+      joinEnabled: true
     });
     tr.shareId = code;
     tr.shareMode = mode;
@@ -227,20 +251,24 @@ async function setShareMode(tripId, mode) {
 
 async function joinSharedTrip(rawCode) {
   const code = String(rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (code.length < 4) throw Error('Enter a valid share code.');
+  if (code.length < 6) throw Error('Enter a valid share code.');
   if (!SYNC.user) throw Error('Please sign in with Google first.');
   await fbLoad();
   const ref = sharedRef(code);
-  const doc = await ref.get();
-  if (!doc.exists) throw Error('Share code not found.');
-  const data = doc.data();
-  const memberUids = Array.isArray(data.memberUids) ? data.memberUids : [];
-  if (!memberUids.includes(SYNC.user.uid)) {
+  // Join first (permitted by strict Firestore rules without pre-read), then read the document
+  try {
     await ref.update({
       memberUids: firebase.firestore.FieldValue.arrayUnion(SYNC.user.uid)
     });
+  } catch (err) {
+    // Existing member may re-join (memberUids size unchanged), so fall through to read
+    if (err?.code === 'not-found') throw Error('Share code not found.');
   }
-  const tr = JSON.parse(data.json);
+  const doc = await ref.get();
+  if (!doc.exists) throw Error('Share code not found.');
+  const data = doc.data();
+  const tr = parseRemoteTripJson(data.json);
+  if (!tr) throw Error('Shared trip payload is invalid.');
   tr.shareId = code;
   tr.shareMode = data.shareMode || 'edit';
   tr.shareOwnerUid = data.ownerUid || '';

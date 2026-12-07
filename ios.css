@@ -2,7 +2,7 @@
 html,body{overscroll-behavior-y:none}
 a,button,.btn,label,summary,[role="tab"],[role="button"],.day-head,.chip,.trip-link,.back,.pill{touch-action:manipulation}
 #map{touch-action:none}
-.leaflet-tile-pane,.base-muted{filter:none!important;-webkit-filter:none!important}
+.base-muted{filter:none!important;-webkit-filter:none!important}
 .base-muted{opacity:.88}
 button,.btn,.tabbar a,.day-head,.stop,.day-chips button,.cat-chip,.days-tick,.stop-row-btn,.stop-time-box{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .bar,.view-days .toolbar{background:var(--paper)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
