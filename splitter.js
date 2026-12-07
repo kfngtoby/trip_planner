@@ -54,8 +54,8 @@ function renderExpensesTab() {
   const list = [...tr.expenses].sort((a, b) => (dayIdx(b.dayId) - dayIdx(a.dayId)) || (b.created || 0) - (a.created || 0));
   $('#view').innerHTML = `
     <section class="spend">
-      <div class="spend-top"><span><small>Spent</small><b>${esc(tr.currency)} ${money(tripTotal(tr))}</b></span>
-        <button id="settle" ${tr.expenses.length ? '' : 'disabled'}>Settle up</button></div>
+      <div class="spend-top"><span><small>${t('Spent')}</small><b>${esc(tr.currency)} ${money(tripTotal(tr))}</b></span>
+        <button id="settle" ${tr.expenses.length ? '' : 'disabled'}>${t('Settle up')}</button></div>
       <ul class="bal-list">${tr.members.map(m => `<li><span class="user-text">${esc(m.name)}</span><b class="${net[m.id] > 0 ? 'positive' : net[m.id] < 0 ? 'negative' : ''}">${signed(net[m.id])}</b></li>`).join('')}</ul>
       <button id="members" class="text-btn">${t('Members')} (${tr.members.length})</button>
     </section>
@@ -64,11 +64,11 @@ function renderExpensesTab() {
       const payers = Object.entries(e.paid).filter(([, v]) => v > 0).map(([id]) => memberName(tr, id)).join(' + ');
       return `<li><button class="exp-row" data-edit-expense="${esc(e.id)}">
         <i class="dot" style="--c:${di < 0 ? '#9aa0a8' : DAY_COLORS[di % DAY_COLORS.length]}"></i>
-        <span class="exp-text"><strong class="user-text">${esc(e.name)}</strong>
-          <small><span class="user-text">${esc(payers)}</span> <span>${t('paid')}</span> · <span>${esc(e.category)}</span>${di >= 0 ? ` · ${esc(fmtDate(tr.days[di].date, { day: 'numeric', month: 'short' }))}` : ''}</small></span>
+        <span class="exp-text"><strong class="user-text">${esc(L(e, 'name'))}</strong>
+          <small><span class="user-text">${esc(payers)}</span> <span>${t('paid')}</span> · <span>${esc(t(e.category))}</span>${di >= 0 ? ` · ${esc(fmtDate(tr.days[di].date, { day: 'numeric', month: 'short' }))}` : ''}</small></span>
         <b>${money(e.amount)}${e.orig ? `<small class="orig">${esc(e.orig.cur)} ${e.orig.amount.toLocaleString(undefined, { maximumFractionDigits: 2 })}</small>` : ''}</b></button></li>`; }).join('')}</ul>`
-    : `<p class="empty">No expenses</p>`}
-    <div class="bottom-action above-tabs"><button class="primary wide" id="add-expense">Add expense</button></div>`;
+    : `<p class="empty">${t('No expenses')}</p>`}
+    <div class="bottom-action above-tabs"><button class="primary wide" id="add-expense">${t('Add expense')}</button></div>`;
   $('#add-expense').onclick = () => expenseForm();
   $('#members').onclick = membersSheet;
   $('#settle').onclick = settleSheet;
@@ -571,6 +571,7 @@ function expPreviewHtml(res, fallback) {
 }
 
 function expImportSheet(tr) {
+  if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
   let pending = null;
   openSheet({
     title: t('Import expenses'), submit: null,

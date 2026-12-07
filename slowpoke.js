@@ -11,7 +11,7 @@
   root.id = 'slowpoke';
   root.setAttribute('role', 'img');
   root.setAttribute('aria-label', 'Slowpoke');
-  root.innerHTML = '<div class="sp-flip"><img class="sp-img" src="icons/slowpoke.png" alt="" draggable="false"></div>';
+  root.innerHTML = '<div class="sp-flip"><img class="sp-img" src="slowpoke.png" alt="" draggable="false"></div>';
   document.body.appendChild(root);
   const flip = root.querySelector('.sp-flip');
   // If the mascot image can't load (missing upload, stale cache), hide it instead of showing a broken-image box.
@@ -19,19 +19,44 @@
 
   let x = 0, y = 0, homeY = 0, dragging = false, timer = 0, facingRight = false;
 
-  // Stand on the bottom edge of the top bar (falls back to the top of the screen).
-  function rightLimit() { const l = document.querySelector('.bar .language'); return l ? Math.max(8, l.getBoundingClientRect().left - W - 6) : innerWidth - W - 4; }
-  function barBottom() { const b = document.querySelector('.bar'); return b ? b.getBoundingClientRect().bottom : 56; }
+  const isHomeView = () => Boolean(document.querySelector('main.home') && document.querySelector('.bar:not(.trip-bar)'));
+  function leftLimit() {
+    const h1 = document.querySelector('.bar:not(.trip-bar) h1');
+    return h1 ? Math.ceil(h1.getBoundingClientRect().right) + 10 : 140;
+  }
+  function rightLimit() {
+    const l = document.querySelector('.bar:not(.trip-bar) .language');
+    return l ? Math.floor(l.getBoundingClientRect().left) - W - 10 : innerWidth - W - 10;
+  }
+  function barBottom() { const b = document.querySelector('.bar:not(.trip-bar)'); return b ? b.getBoundingClientRect().bottom : 56; }
   const place = () => { root.style.transform = `translate3d(${x}px,${y}px,0)`; };
   const face = right => { if (right !== facingRight) { facingRight = right; flip.style.transform = right ? 'scaleX(-1)' : ''; } };
 
+  function syncBounds(snapHomeY = true) {
+    const lo = leftLimit(), hi = rightLimit();
+    const show = isHomeView() && hi > lo + 4;
+    root.hidden = !show;
+    if (!show) {
+      clearTimeout(timer);
+      root.classList.remove('walking');
+      return false;
+    }
+    homeY = Math.max(0, barBottom() - H + 6);
+    x = clamp(x || lo, lo, hi);
+    y = snapHomeY ? clamp(y || homeY, Math.max(0, homeY - 6), homeY) : clamp(y, 0, innerHeight - H);
+    root.style.transition = 'none';
+    place();
+    return true;
+  }
+
   function wander() {
     clearTimeout(timer);
-    if (dragging || reduce || document.hidden) { timer = setTimeout(wander, 3000); return; }
-    const tx = clamp(x + rnd(-170, 170), 4, rightLimit());
-    const ty = clamp(homeY - rnd(0, 14), 0, innerHeight - H);
+    if (!syncBounds() || dragging || reduce || document.hidden) { timer = setTimeout(wander, 2500); return; }
+    const lo = leftLimit(), hi = rightLimit();
+    const tx = clamp(x + rnd(-120, 120), lo, hi);
+    const ty = clamp(homeY - rnd(0, 6), 0, innerHeight - H);
     const dist = Math.hypot(tx - x, ty - y);
-    if (dist < 12) { timer = setTimeout(wander, 600); return; }
+    if (dist < 8) { timer = setTimeout(wander, 900); return; }
     const secs = dist / rnd(20, 36);          // slowpoke is not in a hurry
     face(tx > x);
     root.classList.add('walking');
@@ -59,28 +84,38 @@
   root.addEventListener('pointermove', e => {
     if (!dragging) return;
     if (Math.abs(e.clientX - lastX) > 1) { face(e.clientX > lastX); lastX = e.clientX; }
-    x = clamp(e.clientX - dx, 0, innerWidth - W);
+    x = clamp(e.clientX - dx, leftLimit(), rightLimit());
     y = clamp(e.clientY - dy, 0, innerHeight - H);
     moved = true; place();
   });
   const drop = () => {
     if (!dragging) return;
     dragging = false; root.classList.remove('held');
-    if (moved) homeY = y; else { root.classList.remove('hop'); void root.offsetWidth; root.classList.add('hop'); }
+    if (moved) homeY = clamp(y, 0, Math.max(0, barBottom() - H + 6));
+    else { root.classList.remove('hop'); void root.offsetWidth; root.classList.add('hop'); }
     timer = setTimeout(wander, moved ? 2500 : 1200);
   };
   root.addEventListener('pointerup', drop);
   root.addEventListener('pointercancel', drop);
 
-  addEventListener('resize', () => {
-    x = clamp(x, 0, innerWidth - W); y = clamp(y, 0, innerHeight - H);
-    root.style.transition = 'none'; place();
-  });
+  const kick = () => {
+    if (syncBounds() && !dragging) { clearTimeout(timer); timer = setTimeout(wander, 700); }
+  };
+  addEventListener('resize', () => syncBounds(true));
+  addEventListener('hashchange', kick);
+  addEventListener('langchange', () => setTimeout(kick, 40));
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !dragging) { clearTimeout(timer); timer = setTimeout(wander, 800); } });
 
-  // start at a random spot along the top bar
-  homeY = Math.max(0, barBottom() - H + 8);
-  x = rnd(8, Math.max(9, rightLimit())); y = homeY;
-  root.style.transition = 'none'; place();
+  const appRoot = document.getElementById('app');
+  if (appRoot && typeof MutationObserver === 'function') {
+    new MutationObserver(() => syncBounds(true)).observe(appRoot, { childList: true });
+  }
+
+  // start centered in the open gap of the Home header (or hidden when not on Home)
+  syncBounds(true);
+  if (!root.hidden) {
+    x = clamp((leftLimit() + rightLimit()) / 2, leftLimit(), rightLimit());
+    place();
+  }
   timer = setTimeout(wander, 1200);
 })();

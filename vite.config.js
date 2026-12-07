@@ -113,7 +113,7 @@ function legacyAppPlugin() {
     },
     generateBundle() {
       const root = process.cwd();
-      for (const asset of ['manifest.webmanifest', 'exceljs.min.js', 'slowpoke.png', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png']) {
+      for (const asset of ['exceljs.min.js', 'slowpoke.png', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png']) {
         const p = path.join(root, asset);
         if (fs.existsSync(p)) {
           this.emitFile({ type: 'asset', fileName: asset, source: fs.readFileSync(p) });

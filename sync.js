@@ -402,7 +402,7 @@ async function signOutNow() { try { await SYNC.fb.auth.signOut(); toast(t('Signe
 function accountHtml() {
   if (!syncEnabled()) return '';
   return SYNC.user
-    ? `<div class="account"><span>${esc(SYNC.user.email || SYNC.user.displayName || '')}</span><small data-sync-status>${esc(syncLabel())}</small><button class="text-btn" id="acct-sync">${t('Sync now')}</button><button class="text-btn" id="acct-join">Join shared trip</button><button class="text-btn" id="acct-out">${t('Sign out')}</button></div>`
+    ? `<div class="account"><span>${esc(SYNC.user.email || SYNC.user.displayName || '')}</span><small data-sync-status>${esc(syncLabel())}</small><button class="text-btn" id="acct-sync">${t('Sync now')}</button><button class="text-btn" id="acct-join">${t('Join shared trip')}</button><button class="text-btn" id="acct-out">${t('Sign out')}</button></div>`
     : `<div class="account"><span>${t('Sync trips between your phones')}</span><button class="text-btn" id="acct-in">${t('Sign in with Google')}</button></div>`;
 }
 function renderAccount() {
@@ -413,27 +413,4 @@ function renderAccount() {
   el.querySelector('#acct-sync')?.addEventListener('click', syncPush);
   el.querySelector('#acct-join')?.addEventListener('click', () => joinSharedTripSheet());
 }
-
-/* Inject "Share trip" into the trip options menu without modifying app.js. */
-function installSyncTripMenuPatch() {
-  if (typeof window.tripMenu === 'function') {
-    const origTripMenu = window.tripMenu;
-    window.tripMenu = function (id) {
-      origTripMenu(id);
-      if (!syncEnabled()) return;
-      const menu = document.querySelector('#sheet-body .menu');
-      if (!menu) return;
-      const tr = getTrip(id);
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.textContent = tr?.shareId ? `Share trip (${tr.shareId})` : 'Share trip';
-      btn.onclick = () => shareTripSheet(id);
-      menu.insertBefore(btn, menu.firstChild);
-    };
-  }
-}
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', installSyncTripMenuPatch, { once: true });
-} else {
-  queueMicrotask(installSyncTripMenuPatch);
-}
+window.addEventListener('langchange', () => renderAccount());

@@ -13,7 +13,7 @@
    Header colours: green = fill these (Day, Time, Type, Stop), light green = fills itself (Date), dark = optional.
    Other sheets: Trip Info (name, dates, travelers, confirmations), How to fill, Lists (dropdown sources). */
 
-const XLSX_LIB = 'vendor/exceljs.min.js';
+const XLSX_LIB = 'exceljs.min.js';
 const XL = { dark: 'FF06291B', green: 'FF099250', auto: 'FF5E9B7A', band: 'FFF5F8F4', line: 'FFDEE6E0', ink: 'FF06291B', mute: 'FF6B7A70', lime: 'FFD7F36B', link: 'FF1155CC' };
 const XLSX_TAG_COLS = ['Tag 1', 'Tag 2', 'Tag 3'];
 const XLSX_COLS = ['Day', 'Date', 'Time', 'Type', 'Stop', 'Location', 'Location link', 'Coordinates', 'Notes', ...XLSX_TAG_COLS, 'Day title', 'Area', 'Hours', 'Website'];
@@ -247,7 +247,7 @@ async function xlsxReadGrid(ExcelJS, buf) {
 // ExcelJS is ~0.9 MB, so it loads on the first export and is kept in the offline cache (sw.js).
 // Tries the copy shipped with the app first, then two CDNs (a host that skipped the vendor/ folder, a stale cache or a
 // blocked file no longer breaks the export). Each try checks that ExcelJS really arrived.
-const XLSX_SOURCES = [XLSX_LIB, 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js', 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js'];
+const XLSX_SOURCES = [XLSX_LIB, 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js'];
 let xlsxLoading = null;
 function xlsxLoad() {
   if (window.ExcelJS?.Workbook) return Promise.resolve();

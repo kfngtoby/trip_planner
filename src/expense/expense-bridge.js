@@ -230,6 +230,7 @@ function enhanceExpensesList() {
     });
   });
 
+  const isZh = () => (typeof window.language === 'string' ? window.language === 'zh' : document.documentElement.lang.startsWith('zh'));
   const dock = document.querySelector('.bottom-action.above-tabs');
   if (dock && !dock.querySelector('#tp-quick-scan')) {
     dock.classList.add('tp-thumb-dock');
@@ -239,7 +240,7 @@ function enhanceExpensesList() {
     scanBtn.id = 'tp-quick-scan';
     scanBtn.className = 'tp-scan-pill';
     const scanTxt = document.createElement('span');
-    scanTxt.textContent = 'Scan';
+    scanTxt.textContent = isZh() ? '掃描' : 'Scan';
     scanBtn.append(
       makeBridgeSvg(['M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M4 16v2a2 2 0 0 0 2 2h2M16 20h2a2 2 0 0 0 2-2v-2', 'M7 12h10'], 18),
       scanTxt
@@ -263,7 +264,9 @@ function enhanceExpensesList() {
           : ['M8 6h13M8 12h13M8 18h13', 'M3 6h1M3 12h1M3 18h1'],
         18
       ));
-      denseBtn.setAttribute('aria-label', compact ? 'Enlarge expense cards' : 'Shrink expense cards');
+      denseBtn.setAttribute('aria-label', compact
+        ? (isZh() ? '展開開支卡片' : 'Enlarge expense cards')
+        : (isZh() ? '精簡開支列表' : 'Shrink expense cards'));
     };
     updateDenseLabel();
     denseBtn.addEventListener('click', () => {
@@ -334,16 +337,28 @@ function attachEdgeScanInterceptor() {
   document.addEventListener('change', async (ev) => {
     const input = ev.target;
     if (!input || input.id !== 'rc-file') return;
-    const file = input.files?.[0];
+    const files = [...(input.files || [])];
+    const file = files[0];
     if (!file) return;
 
     const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
     const isImg = file.type.startsWith('image/');
     if (!isPdf && !isImg) return;
 
+    const hasAiChannel = isNativeIOS() || Boolean(VISION_WORKER_URL && navigator.onLine);
+    if (files.length > 1 && !hasAiChannel) return;
+
     ev.stopImmediatePropagation();
     const statusEl = document.getElementById('rc-status');
     const setStatus = (txt) => { if (statusEl) statusEl.textContent = txt; };
+
+    const fallbackToLegacyOcr = () => {
+      if (typeof window.__tpRunLegacyReceiptOcr === 'function') {
+        window.__tpRunLegacyReceiptOcr(files);
+        return true;
+      }
+      return false;
+    };
 
     try {
       if (isPdf) {
@@ -378,7 +393,11 @@ function attachEdgeScanInterceptor() {
         return;
       }
 
-      // Stage 3: Cloudflare Workers AI Edge Cognition
+      // Stage 3: Cloudflare Workers AI Edge Cognition (only when configured & online; otherwise run local Tesseract OCR)
+      if (!VISION_WORKER_URL || !navigator.onLine) {
+        if (fallbackToLegacyOcr()) return;
+      }
+
       const q = getQuotaStatus();
       const pro = isPro();
       setStatus(pro ? 'Attached locally · Edge AI scanning (Pro)…' : `Attached locally · Identifying (${Math.max(0, q.dayLimit - q.dayUsed)} free AI scans left today)…`);
@@ -393,14 +412,18 @@ function attachEdgeScanInterceptor() {
           ? `✓ Scanned ${res.receipt.currency} ${res.receipt.amount}${res.receipt.merchant ? ` · ${res.receipt.merchant}` : ''} (Pro)`
           : `✓ Scanned ${res.receipt.currency} ${res.receipt.amount}${res.receipt.merchant ? ` · ${res.receipt.merchant}` : ''} (${qAfter.dayUsed}/${qAfter.dayLimit} today)`);
         emitScanProgress('done', `✓ ${res.receipt.currency} ${res.receipt.amount}`, 'success');
-      } else {
+      } else if (!fallbackToLegacyOcr()) {
         if (res.limitReached) openPaywall('edge_ai_scan');
         setStatus(`Receipt attached locally · ${res.error || 'Enter amount manually.'}`);
         emitScanProgress('error', 'Saved locally', 'warn');
       }
     } catch (err) {
-      setStatus(`Receipt error: ${err?.message || 'Enter amount manually.'}`);
-      emitScanProgress('error', 'Scan error', 'warn');
+      if (!fallbackToLegacyOcr()) {
+        setStatus(`Receipt error: ${err?.message || 'Enter amount manually.'}`);
+        emitScanProgress('error', 'Scan error', 'warn');
+      }
+    } finally {
+      try { input.value = ''; } catch {}
     }
   }, true);
 }
@@ -417,6 +440,16 @@ function boot() {
       return out;
     };
   }
+  window.addEventListener('langchange', () => {
+    const isZh = (typeof window.language === 'string' ? window.language === 'zh' : document.documentElement.lang.startsWith('zh'));
+    const scanSpan = document.querySelector('#tp-quick-scan span');
+    if (scanSpan) scanSpan.textContent = isZh ? '掃描' : 'Scan';
+    const denseBtn = document.getElementById('tp-dense-toggle');
+    if (denseBtn) {
+      const compact = localStorage.getItem(DENSE_KEY) === '1';
+      denseBtn.setAttribute('aria-label', compact ? (isZh ? '展開開支卡片' : 'Enlarge expense cards') : (isZh ? '精簡開支列表' : 'Shrink expense cards'));
+    }
+  });
   enhanceExpensesList();
 }
 

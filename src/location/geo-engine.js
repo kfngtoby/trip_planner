@@ -429,10 +429,11 @@ export function openPinConfirmHarness(candidate, opts = {}) {
     const grab = document.createElement('div');
     grab.style.cssText = 'width:38px;height:4px;border-radius:999px;background:var(--line-strong,rgba(100,116,139,.35));margin:0 auto 10px;';
 
+    const isZh = document.documentElement.lang.startsWith('zh') || (() => { try { return localStorage.getItem('trip-lang') === 'zh'; } catch { return false; } })();
     const header = document.createElement('div');
     header.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;';
     const title = document.createElement('h3');
-    title.textContent = 'Confirm Pin Location';
+    title.textContent = isZh ? '確認地點位置' : 'Confirm Pin Location';
     title.style.cssText = 'margin:0;font-size:17px;font-weight:700;letter-spacing:-.01em;';
 
     const badge = document.createElement('span');
@@ -443,10 +444,10 @@ export function openPinConfirmHarness(candidate, opts = {}) {
     };
     badge.style.cssText = `font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;font-variant-numeric:tabular-nums;${confColors[state.confidence] || confColors.medium}`;
     badge.textContent = state.confidence === 'high'
-      ? `High match · ${state.score}%`
+      ? `${isZh ? '高準確度' : 'High match'} · ${state.score}%`
       : state.confidence === 'medium'
-        ? `Verify pin · ${state.score}%`
-        : `Low confidence · ${state.score}%`;
+        ? `${isZh ? '請確認圖釘' : 'Verify pin'} · ${state.score}%`
+        : `${isZh ? '低信心度' : 'Low confidence'} · ${state.score}%`;
     header.append(title, badge);
 
     // Interactive mini MapLibre preview
@@ -457,8 +458,8 @@ export function openPinConfirmHarness(candidate, opts = {}) {
     coordPill.style.cssText = 'position:absolute;left:8px;bottom:8px;z-index:2;background:rgba(15,23,42,.82);color:#fff;font-size:12px;padding:4px 8px;border-radius:8px;font-variant-numeric:tabular-nums;pointer-events:none;';
     const updateCoordPill = () => {
       coordPill.textContent = isValidCoord(state.lat, state.lon)
-        ? `${state.lat.toFixed(5)}, ${state.lon.toFixed(5)} · Drag pin to fine-tune`
-        : 'No coordinates set';
+        ? `${state.lat.toFixed(5)}, ${state.lon.toFixed(5)} · ${isZh ? '拖曳圖釘微調位置' : 'Drag pin to fine-tune'}`
+        : (isZh ? '未有位置' : 'No coordinates set');
     };
     updateCoordPill();
     mapBox.append(coordPill);
@@ -470,17 +471,17 @@ export function openPinConfirmHarness(candidate, opts = {}) {
     nameInput.type = 'text';
     nameInput.value = state.name;
     nameInput.maxLength = 160;
-    nameInput.setAttribute('aria-label', 'Place name');
-    nameInput.placeholder = 'Place name';
+    nameInput.setAttribute('aria-label', isZh ? '地點名稱' : 'Place name');
+    nameInput.placeholder = isZh ? '地點名稱' : 'Place name';
     nameInput.style.cssText = 'width:100%;min-height:44px;padding:10px 12px;border-radius:12px;border:1px solid var(--line-strong,rgba(15,23,42,.16));background:var(--surface,#fff);color:var(--ink,#111827);font-size:16px;font-weight:600;box-sizing:border-box;';
 
     const addrLine = document.createElement('p');
     addrLine.style.cssText = 'margin:0;font-size:13px;color:var(--muted,#52606d);line-height:1.4;';
-    addrLine.textContent = state.address || state.city || 'Verified map coordinate';
+    addrLine.textContent = state.address || state.city || (isZh ? '已驗證地圖座標' : 'Verified map coordinate');
 
     const distLine = document.createElement('p');
     distLine.style.cssText = 'margin:0;font-size:13px;font-weight:600;color:var(--accent-vivid,#0e7490);font-variant-numeric:tabular-nums;';
-    distLine.textContent = state.reason || (candidate?.distanceKm != null ? `${formatDistance(candidate.distanceKm)} away` : 'Ready to pin');
+    distLine.textContent = state.reason || (candidate?.distanceKm != null ? `${formatDistance(candidate.distanceKm)} ${isZh ? '距離' : 'away'}` : (isZh ? '準備標記' : 'Ready to pin'));
 
     metaWrap.append(nameInput, addrLine, distLine);
 
@@ -489,12 +490,12 @@ export function openPinConfirmHarness(candidate, opts = {}) {
 
     const cancelBtn = document.createElement('button');
     cancelBtn.type = 'button';
-    cancelBtn.textContent = 'Cancel';
+    cancelBtn.textContent = isZh ? '取消' : 'Cancel';
     cancelBtn.style.cssText = 'min-height:48px;border-radius:14px;border:1px solid var(--line-strong,rgba(15,23,42,.15));background:var(--surface-2,transparent);color:var(--ink,inherit);font-size:15px;font-weight:600;';
 
     const confirmBtn = document.createElement('button');
     confirmBtn.type = 'button';
-    confirmBtn.textContent = opts.confirmLabel || 'Confirm Pin';
+    confirmBtn.textContent = opts.confirmLabel || (isZh ? '確認圖釘' : 'Confirm Pin');
     confirmBtn.style.cssText = 'min-height:48px;border-radius:14px;border:0;background:var(--accent,#183a63);color:var(--accent-ink,#fff);font-size:15px;font-weight:700;';
 
     foot.append(cancelBtn, confirmBtn);
@@ -520,10 +521,11 @@ export function openPinConfirmHarness(candidate, opts = {}) {
 
     // Mount lightweight MapLibre GL mini-map with draggable confirmation marker
     if (typeof window !== 'undefined' && window.maplibregl && isValidCoord(state.lat, state.lon)) {
+      const isDark = Boolean(window.matchMedia?.('(prefers-color-scheme: dark)')?.matches);
       try {
         miniMap = new window.maplibregl.Map({
           container: mapBox,
-          style: 'https://tiles.openfreemap.org/styles/positron',
+          style: isDark ? 'https://tiles.openfreemap.org/styles/dark' : 'https://tiles.openfreemap.org/styles/positron',
           center: [state.lon, state.lat],
           zoom: 15.2,
           attributionControl: false,

@@ -26,11 +26,17 @@ Object.assign(ZH,{
   'APA Hotel Takamatsu Kawaramachi':'APA 高松瓦町酒店','Kotoden Takamatsu-Chikko Station':'琴電高松築港站','Marugamemachi Arcade · Slowpoke spots':'丸龜町商店街・呆呆獸景點','animate Takamatsu':'animate 高松店','Don Quijote Takamatsu Marugamemachi':'唐吉訶德高松丸龜町店','Takamatsu Mitsukoshi':'高松三越','Udon Baka Ichidai':'手打十段烏冬 Baka 一代','Merikenya Takamatsu Ekimae':'Merikenya 高松站前店','Niku no Kindo · olive beef yakiniku':'肉の近どう・橄欖牛燒肉','Yotteya · honetsukidori yatai':'Yotteya・骨付鳥屋台','Matsushita Seimenjo':'松下製麵所','Ritsurin Garden · Slowpoke stamps':'栗林公園・呆呆獸印章','Takamatsu Airport · Slowpoke corner':'高松機場・呆呆獸專區','Slowpoke Postbox · Central Post Office':'中央郵便局・呆呆獸郵筒','Slowpoke Park Ayagawa':'綾川呆呆獸公園','Takinomiya Michi-no-Eki':'道之驛瀧宮','Yamagoe Udon':'山越烏冬','Kotohira-gu Shrine':'金刀比羅宮','Nakano Udon School':'中野烏冬學校',
   'No allocated expenses':'尚無已分攤開支','No transfers':'無需轉賬','Full screen':'全螢幕','Reset bearing to north':'重設為北方'
 });
+const ZH_MONTHS = { Jan: '1月', Feb: '2月', Mar: '3月', Apr: '4月', May: '5月', Jun: '6月', Jul: '7月', Aug: '8月', Sep: '9月', Oct: '10月', Nov: '11月', Dec: '12月' };
 function t(value){
   if(language!=='zh')return value;
   const text=String(value),trim=text.trim();
   if(ZH[trim])return text.replace(trim,ZH[trim]);
-  let out=trim.replace(/^Day (\d+).*$/,'第 $1 天').replace(/^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (\d+) Dec$/, '12月$1日').replace(/^By (\d+:\d+)$/,'$1 前').replace(/^(\d+) Dec$/,'12月$1日');
+  const dayWithSub = trim.match(/^Day (\d+)\s*·\s*(.+)$/);
+  if (dayWithSub) return text.replace(trim, `第 ${dayWithSub[1]} 天 · ${t(dayWithSub[2])}`);
+  let out=trim.replace(/^Day (\d+)$/,'第 $1 天')
+    .replace(/^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),?\s+(\d+)\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)$/, (_, d, m) => `${ZH_MONTHS[m] || m}${d}日`)
+    .replace(/^(\d+)\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)$/, (_, d, m) => `${ZH_MONTHS[m] || m}${d}日`)
+    .replace(/^By (\d+:\d+)$/,'$1 前');
   if(out!==trim)return text.replace(trim,out);
   if(trim.includes('\n'))return text.split('\n').map(t).join('\n');
   for(const separator of [' · ',' → ',' / ',' & ',' + '])if(trim.includes(separator))return text.replace(trim,trim.split(separator).map(t).join(separator));
@@ -58,7 +64,8 @@ Object.assign(ZH,{
 Object.assign(ZH,{'On map':'地圖','All':'全部','Clear':'清除'});
 
 const originalTexts=new WeakMap(),originalAttributes=new WeakMap();
-const EN=Object.fromEntries(Object.entries(ZH).map(([en,zh])=>[zh,en]));
+let EN={};
+function rebuildEnMap(){ EN=Object.fromEntries(Object.entries(ZH).map(([en,zh])=>[zh,en])); }
 function sourceText(value){const trim=value.trim();return EN[trim]?value.replace(trim,EN[trim]):value;}
 // User-entered text (inside .user-text) is never machine-translated.
 const SKIP='script,style,.maplibregl-ctrl-attrib,[data-lang],.user-text,input,textarea';
@@ -163,6 +170,7 @@ Object.assign(ZH,{'Choose CSV file':'選擇 CSV 檔案','Quick entry is built in
 Object.assign(ZH,{'Export Excel':'匯出 Excel','Building Excel…':'正在建立 Excel…','Could not load the Excel library. Connect once, then try again.':'無法載入 Excel 元件，請連線後再試一次。'});
 Object.assign(ZH,{'Whole trip':'整個行程','Whole week':'全週','Day of the trip':'行程中的哪一天','Tap the receipt where the total is':'在收據上點選總額位置','Receipt total':'收據總額','Found on the receipt':'在收據上找到','Tap the total on the receipt to change it':'如不正確，請在收據上點選總額','No total found. Tap the total on the receipt.':'找不到總額，請在收據上點選總額。'});
 Object.assign(ZH,{'Receipt photo':'收據相片','Zoom':'放大','Picked by you':'由你選擇','No amount there. Tap the number itself, or zoom in.':'該處沒有金額，請點選數字本身，或先放大。'});
+
 Object.assign(ZH,{'File ready':'檔案已準備好','Save or share file':'儲存或分享檔案','Could not open the share sheet.':'無法開啟分享選單。','Download the blank template':'下載空白範本','Headers and one empty row per trip day. Fill it in with Excel, Numbers or Google Sheets, then save as CSV.':'含標題列，每個行程日一行空白。用 Excel、Numbers 或 Google 試算表填寫後，另存為 CSV。','Download blank template':'下載空白範本','Import the filled-in file':'匯入已填好的檔案','You see a preview before anything is saved.':'儲存前會先顯示預覽。','shows filled-in example rows.':'會顯示已填好的示例。','Could not load the Excel library. Try again in a moment.':'無法載入 Excel 元件，請稍後再試。'});
 
 Object.assign(ZH,{'Import / template':'匯入／範本','Import from file':'從檔案匯入','Download Excel / Sheets template':'下載 Excel／Google 試算表範本','Plain CSV template instead':'改用純 CSV 範本','Choose file':'選擇檔案','Reading Excel…':'正在讀取 Excel…','An Excel file with colours, dropdowns and one row per trip day. Opens in Excel, Numbers and Google Sheets (File → Import → Upload) with the formatting kept.':'附顏色與下拉選單的 Excel 檔，每個旅程日一列。可在 Excel、Numbers、Google 試算表（檔案 → 匯入 → 上傳）開啟，格式會保留。','Choose the .xlsx (in Google Sheets: File → Download → Microsoft Excel) or a .csv. You see a preview before anything is saved.':'選擇 .xlsx（Google 試算表：檔案 → 下載 → Microsoft Excel）或 .csv。儲存前會先預覽。'});
@@ -170,5 +178,17 @@ Object.assign(ZH,{'Import / template':'匯入／範本','Import from file':'從�
 Object.assign(ZH,{
   'Flight':'航班','Train':'火車','Transfer':'接駁交通','Hotel & stay':'住宿','Food & drink':'餐飲','Sights & culture':'景點・文化','Activity & tour':'活動・旅遊團',
   'Hobby & collectibles':'興趣・收藏','Special interest':'特別主題','Free time':'自由活動','Type':'類型','Auto':'自動',
-  'Mark visited':'標記已去過','✓ Visited':'✓ 已去過'
+  'Mark visited':'標記已去過','✓ Visited':'✓ 已去過',
+  'Edit':'編輯','Stop':'行程','Sort':'排序','Scan':'掃描','Scan receipt(s)':'掃描收據',
+  'Import & Export':'匯入與匯出','Lock editing (read-only)':'鎖定編輯（唯讀）','Unlock editing':'解除編輯鎖定',
+  'Lock private vault':'鎖定私密保險庫','Export trip backup (.json)':'匯出旅程備份 (.json)',
+  'Swipe left on a stop to remove (with Undo) or swipe right to quick-edit.':'向左滑動行程可移除（支援撤銷），向右滑動可快速編輯。',
+  'Delete':'刪除','Quick edit':'快速編輯',
+  'Trip is locked (read-only). Unlock editing first.':'行程已鎖定（唯讀）。請先解除編輯鎖定。',
+  'Map tiles loading…':'正在載入地圖…','Switching to standard map tiles…':'正在切換至標準地圖…',
+  'Location permission denied':'定位權限被拒絕','Location unavailable':'無法取得定位',
+  'Import expenses':'匯入開支','expenses':'筆開支','No expenses found in the file.':'檔案中找不到開支。',
+  'Use this pin':'使用此圖釘'
 });
+
+rebuildEnMap();

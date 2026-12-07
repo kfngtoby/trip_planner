@@ -2064,7 +2064,7 @@ li.has-visit-chk > .place-row {
 .day-num {
   display: grid;
   flex: none;
-  width: 64px;
+  width: 80px;
   color: var(--c, var(--accent));
   font-size: var(--t-base);
   font-weight: 700;
@@ -2739,6 +2739,16 @@ dialog.tp-pw-dialog.tp-sheet-settling {
   min-height: 48px;
 }
 
+.menu button.menu-sub-btn {
+  justify-content: space-between;
+}
+
+.menu .chev-r {
+  font-size: 18px;
+  line-height: 1;
+  color: var(--muted);
+}
+
 .menu-section-head {
   font-size: 12px;
   font-weight: 700;
@@ -2919,6 +2929,17 @@ dialog.tp-pw-dialog.tp-sheet-settling {
   min-height: 54px;
 }
 
+.amount-row input[name="billAmount"]::-webkit-inner-spin-button,
+.amount-row input[name="billAmount"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.amount-row .cur-search {
+  min-height: 54px;
+  font-weight: 700;
+}
+
 .amount-row input[name="name"] {
   min-height: 54px;
 }
@@ -3041,12 +3062,12 @@ dialog.tp-pw-dialog.tp-sheet-settling {
 .member-list button { flex: none; }
 
 .scan-box { display: grid; gap: 8px; margin-bottom: 10px; }
-.scan-btn { cursor: pointer; background: var(--surface-2); }
+.scan-btn { cursor: pointer; background: var(--surface-2); white-space: nowrap; }
 .scan-btn input { display: none; }
 #rc-status { min-height: 18px; }
 #rc-bar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; display: none; }
 #rc-bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width 200ms var(--ease); }
-.scan-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.scan-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
 
 .fx-row { display: grid; gap: 6px; margin: -2px 0 8px; }
 .fx-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 10px; }
@@ -3487,6 +3508,7 @@ dialog.tp-vault-dialog {
 .tp-pw-seg-opt.is-selected { background: var(--surface); border-color: var(--line-strong); box-shadow: var(--shadow-card); }
 .tp-pw-seg-name { font-size: 13px; font-weight: 700; color: var(--ink); line-height: 1.2; }
 .tp-pw-seg-meta { font-size: 12px; font-weight: 600; color: var(--accent-vivid); margin-top: 2px; }
+.tp-pw-seg-sub { font-size: 11px; font-weight: 700; color: var(--pos); margin-top: 1px; }
 
 .tp-pw-price-line {
   display: flex;
@@ -3580,13 +3602,13 @@ dialog.tp-vault-dialog {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 14px;
+  gap: 6px 10px;
   flex-wrap: wrap;
 }
 
 .tp-pw-link-btn {
-  min-height: 38px;
-  padding: 0 8px;
+  min-height: 36px;
+  padding: 0 6px;
   border: 0;
   background: transparent;
   color: var(--accent);

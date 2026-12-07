@@ -34,7 +34,8 @@
       list.hidden = true;
 
       const labelFor = val => opts.find(o => o.value === val)?.label || val;
-      input.value = labelFor(sel.value);
+      const closedLabel = val => (sel.name === 'billCur' ? val : labelFor(val));
+      input.value = closedLabel(sel.value);
       let activeIdx = -1;
 
       function highlight(idx) {
@@ -65,7 +66,7 @@
 
       function pick(val) {
         sel.value = val;
-        input.value = labelFor(val);
+        input.value = closedLabel(val);
         list.hidden = true;
         sel.dispatchEvent(new Event('change', { bubbles: true }));
       }
@@ -77,11 +78,11 @@
       input.addEventListener('input', () => renderList(input.value));
       input.addEventListener('keydown', e => {
         if (e.key === 'Escape') {
-          input.value = labelFor(sel.value);
+          input.value = closedLabel(sel.value);
           list.hidden = true;
         } else if (e.key === 'ArrowDown') {
           e.preventDefault();
-          if (list.hidden) renderList(input.value === labelFor(sel.value) ? '' : input.value);
+          if (list.hidden) renderList(input.value === closedLabel(sel.value) ? '' : input.value);
           else highlight(activeIdx + 1);
         } else if (e.key === 'ArrowUp') {
           e.preventDefault();
@@ -96,7 +97,7 @@
         } else if (e.key === 'Tab' && !list.hidden) {
           const btns = [...list.querySelectorAll('.cur-opt')];
           const chosen = btns[activeIdx] || btns[0];
-          if (chosen && input.value.trim() !== labelFor(sel.value)) {
+          if (chosen && input.value.trim() !== closedLabel(sel.value)) {
             pick(chosen.dataset.curVal);
           } else {
             list.hidden = true;
@@ -112,11 +113,11 @@
       input.addEventListener('blur', () => {
         setTimeout(() => {
           list.hidden = true;
-          input.value = labelFor(sel.value);
+          input.value = closedLabel(sel.value);
         }, 120);
       });
       sel.addEventListener('change', () => {
-        input.value = labelFor(sel.value);
+        input.value = closedLabel(sel.value);
       });
 
       sel.classList.add('cur-native-hidden');
@@ -359,6 +360,7 @@
   if (typeof window.tripForm === 'function') {
     window.tripForm = function (tr) {
       const editing = !!tr;
+      if (editing && typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
       const zh = typeof language !== 'undefined' && language === 'zh';
       openSheet({
         title: editing ? (zh ? '編輯行程' : 'Rename trip') : (zh ? '新增 / 匯入行程' : 'New / Import trip'),

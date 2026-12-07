@@ -298,7 +298,7 @@ async function runUnitTests() {
 function runDistIntegrity() {
   step('3. Dist Bundle, CSP & Workbox SW Integrity Checks');
 
-  const required = ['dist/index.html', 'dist/sw.js', 'dist/manifest.webmanifest'];
+  const required = ['dist/index.html', 'dist/sw.js', 'dist/manifest.webmanifest', 'dist/exceljs.min.js'];
   for (const rel of required) {
     assert.ok(fs.existsSync(path.join(ROOT, rel)), `Missing required build artifact: ${rel}`);
   }
@@ -307,8 +307,17 @@ function runDistIntegrity() {
   assert.ok(html.includes("child-src 'self' blob:"), 'CSP must allow child-src self blob: for MapLibre GL workers');
   assert.ok(html.includes("worker-src 'self' blob:"), 'CSP must allow worker-src self blob:');
   assert.ok(html.includes("connect-src 'self' data: blob:"), 'CSP must allow connect-src data: blob: for MapLibre GL v4');
+  assert.ok(html.includes('https://apis.google.com'), 'CSP must allow Google Identity apis.google.com');
+  assert.ok(html.includes("'wasm-unsafe-eval'"), "CSP must allow 'wasm-unsafe-eval' for Tesseract OCR");
+  assert.ok(html.includes('frame-src'), 'CSP must declare frame-src for Firebase Auth');
   assert.ok(!/script-src[^;]*\*/.test(html), 'CSP script-src must not contain wildcard *');
-  assert.ok(!/unsafe-eval/.test(html), 'CSP must not allow unsafe-eval');
+  assert.ok(!/(?<!wasm-)unsafe-eval/.test(html), 'CSP must not allow unsafe-eval (except wasm-unsafe-eval)');
+  assert.ok(!/assets\/manifest/.test(html), 'Manifest href must stay unhashed at root for PWA reliability');
+
+  const xlsxSrc = fs.readFileSync(path.join(ROOT, 'xlsx.js'), 'utf8');
+  assert.ok(!xlsxSrc.includes('vendor/exceljs.min.js'), 'xlsx.js must load root exceljs.min.js');
+  const fbSrc = fs.readFileSync(path.join(ROOT, 'firebase-config.js'), 'utf8');
+  assert.ok(!/measurementId\s*:/.test(fbSrc) && !/\bG-[A-Z0-9]+\b/.test(fbSrc), 'firebase-config.js must omit GA measurementId');
 
   const refs = [...html.matchAll(/(?:src|href)="([^"?#]+)/g)]
     .map((m) => m[1])
@@ -332,7 +341,7 @@ function runDistIntegrity() {
   assert.ok(sw.includes('tiles-gl-v2'), 'Workbox SW must use validated tiles-gl-v2 cache');
   assert.ok(sw.includes('tiles-style-v2'), 'Workbox SW must use StaleWhileRevalidate tiles-style-v2 cache');
   assert.ok(sw.includes('statuses:[200]') || sw.includes('statuses: [200]'), 'Workbox SW must restrict tile/CDN caching to HTTP 200');
-  console.log(`PASS: Dist assets (${refs.length}), strict MapLibre CSP, Dark Mode CSS (!important=${importantCount}), and Workbox SW verified.`);
+  console.log(`PASS: Dist assets (${refs.length}), strict MapLibre/Firebase CSP, unhashed manifest, Dark Mode CSS (!important=${importantCount}), and Workbox SW verified.`);
 }
 
 /* ==========================================================================
@@ -412,6 +421,14 @@ async function runNodePlaywrightE2E(baseUrl, chromePath) {
     assert.ok(mig.ids.includes('trip-tokyo-kyoto-demo'), 'Showcase trip must be present after migration');
     assert.ok(mig.ids.includes('trip-custom-e2e'), 'User trip must be preserved after migration');
 
+    // Verify Firebase config & Sign In control on Home (without GA measurementId)
+    const acctReady = await page.evaluate(() => ({
+      hasCfg: Boolean(window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.apiKey && !window.FIREBASE_CONFIG.measurementId),
+      hasSignIn: Boolean(document.getElementById('acct-in'))
+    }));
+    assert.equal(acctReady.hasCfg, true, 'window.FIREBASE_CONFIG must be present without measurementId');
+    assert.equal(acctReady.hasSignIn, true, 'Google Sign-In button (#acct-in) must render on Home');
+
     // Vault card renders on Home alongside showcase trip; wrong passphrase rejects safely
     await page.waitForSelector('#tp-vault-card', { timeout: 5000 });
     await page.locator('#tp-vault-card').click();
@@ -454,8 +471,9 @@ async function runNodePlaywrightE2E(baseUrl, chromePath) {
     assert.ok(initial.canvasW > 200 && initial.canvasH > 200, `Map canvas too small: ${JSON.stringify(initial)}`);
     assert.equal(initial.layerExists, true);
     assert.equal(initial.spotCount, 17);
+    assert.equal(await page.locator('#map-style').count(), 0, 'Floating #map-style toggle must be removed');
 
-    // Verify Edit-Lock blocks stop edits/deletes until unlocked
+    // Verify Edit-Lock blocks stop, trip, CSV, and Expense edits until unlocked
     const lockRes = await page.evaluate(() => {
       const tr = window.trip();
       const d0 = tr.days[0];
@@ -463,16 +481,42 @@ async function runNodePlaywrightE2E(baseUrl, chromePath) {
       window.__tpVault.toggleEditLock(tr.id);
       const bannerLocked = document.getElementById('tp-lock-banner')?.textContent || '';
       window.__tpApp.editStop(d0.id, d0.items[0].id);
-      const sheetOpenWhileLocked = Boolean(document.getElementById('sheet')?.open);
+      const stopSheetLocked = Boolean(document.getElementById('sheet')?.open);
+      window.tripForm?.(tr);
+      const tripSheetLocked = Boolean(document.getElementById('sheet')?.open);
+      window.csvImportSheet?.(tr);
+      const csvSheetLocked = Boolean(document.getElementById('sheet')?.open);
+      window.expImportSheet?.(tr);
+      const expSheetLocked = Boolean(document.getElementById('sheet')?.open);
       window.__tpApp.deleteStopWithUndo(d0.id, d0.items[0].id);
       const after = d0.items.length;
       window.__tpVault.toggleEditLock(tr.id);
-      return { before, after, sheetOpenWhileLocked, bannerLocked, unlockedClean: !document.getElementById('tp-lock-banner') };
+      return {
+        before, after, stopSheetLocked, tripSheetLocked, csvSheetLocked, expSheetLocked,
+        bannerLocked, unlockedClean: !document.getElementById('tp-lock-banner')
+      };
     });
     assert.ok(lockRes.bannerLocked.includes('Read-only'), `Expected read-only banner, got ${lockRes.bannerLocked}`);
-    assert.equal(lockRes.sheetOpenWhileLocked, false, 'Locked trip must block stop editing');
+    assert.equal(lockRes.stopSheetLocked, false, 'Locked trip must block stop editing');
+    assert.equal(lockRes.tripSheetLocked, false, 'Locked trip must block trip editing');
+    assert.equal(lockRes.csvSheetLocked, false, 'Locked trip must block CSV import');
+    assert.equal(lockRes.expSheetLocked, false, 'Locked trip must block expense import');
     assert.equal(lockRes.after, lockRes.before, 'Locked trip must block stop deletion');
     assert.equal(lockRes.unlockedClean, true, 'Unlocking showcase trip must remove lock banner');
+
+    // Verify "+ Add place" reachable chip, header Share button, and streamlined ⋯ menu + Import & Export
+    await page.waitForSelector('.bar.trip-bar [data-trip-share]', { timeout: 5000 });
+    await page.locator('#cat-legend [data-add-place]').click();
+    await page.waitForSelector('#sheet[open]', { timeout: 5000 });
+    await page.locator('#sheet-close').click();
+
+    await page.locator('.bar.trip-bar [data-trip-menu]').click();
+    await page.waitForSelector('#sheet[open] .menu', { timeout: 5000 });
+    const menuCount = await page.locator('#sheet .menu button').count();
+    assert.ok(menuCount <= 7, `Trip menu should stay streamlined (<= 7 items), got ${menuCount}`);
+    await page.locator('#sheet .menu [data-act="io"]').click();
+    await page.waitForSelector('#sheet[open] .menu [data-act="export"]', { timeout: 5000 });
+    await page.locator('#sheet-close').click();
 
     // Left-click place row in Overview
     await page.locator('#place-list [data-open-place]').first().click();
@@ -534,11 +578,71 @@ async function runNodePlaywrightE2E(baseUrl, chromePath) {
     assert.equal(afterTabs.layerExists, true);
     assert.equal(afterTabs.spotCount, 17);
 
-    // Style toggle keeps pins
-    await page.locator('#map-style').click();
+    // Dark Mode auto-switches map style cleanly and preserves all 17 pins, then restores Light Mode
+    await page.emulateMedia({ colorScheme: 'dark' });
     await page.waitForFunction(
-      () => window.glMap && window.glMap.getLayer('trip-spots-icons') && (window.glMap.getSource('trip-spots')?._data?.features?.length || 0) === 17,
+      () => {
+        const m = window.glMap;
+        if (!m || !m.getLayer('trip-spots-icons')) return false;
+        if ((m.getSource('trip-spots')?._data?.features?.length || 0) !== 17) return false;
+        if (document.querySelector('.map-shell')?.classList.contains('is-loading')) return false;
+        const bg = m.getStyle?.()?.layers?.find((l) => l.type === 'background')?.paint?.['background-color'];
+        return Boolean(m.getLayer('osm-raster-layer') || (bg && /12/.test(String(bg))));
+      },
       { timeout: 12000 }
+    );
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.waitForFunction(
+      () => window.glMap && window.glMap.getLayer('trip-spots-icons') && (window.glMap.getSource('trip-spots')?._data?.features?.length || 0) === 17 && !document.querySelector('.map-shell')?.classList.contains('is-loading'),
+      { timeout: 12000 }
+    );
+
+    // Full EN -> 中文 -> EN translation round-trip across Home, Overview, Days & Expenses
+    await page.locator('.bar.trip-bar a.back').click();
+    await page.waitForSelector('[data-lang="zh"]', { timeout: 5000 });
+    await page.locator('[data-lang="zh"]').click();
+    await page.waitForFunction(
+      () => document.body.innerText.includes('東京・京都精選示範（4 日遊）'),
+      { timeout: 5000 }
+    );
+    const zhHomeText = await page.locator('main.home').innerText();
+    assert.ok(!/\b4 Days\b/.test(zhHomeText), 'Home day count must localize to Chinese');
+
+    await page.locator('a.trip-link[href="#/trip/trip-tokyo-kyoto-demo/map"]').click();
+    await page.waitForSelector('#place-list', { timeout: 5000 });
+    const zhOverview = await page.evaluate(() => ({
+      addPlace: document.querySelector('#cat-legend [data-add-place]')?.textContent || '',
+      day1Chip: document.querySelector('#week-bar [data-pos="1"]')?.textContent || '',
+      places: document.getElementById('place-list')?.innerText || ''
+    }));
+    assert.ok(zhOverview.addPlace.includes('新增地點'), `Expected localized add place chip, got ${zhOverview.addPlace}`);
+    assert.ok(zhOverview.day1Chip.includes('週五'), `Expected localized Day 1 weekday tick, got ${zhOverview.day1Chip}`);
+    assert.ok(zhOverview.places.includes('明治神宮'), 'Overview place list must render Traditional Chinese spot names');
+    await page.locator('#week-bar [data-pos="1"]').click();
+    const zhDay1Label = await page.locator('#slider-label').innerText();
+    assert.ok(zhDay1Label.includes('第 1 天'), `Expected 第 1 天 slider label, got ${zhDay1Label}`);
+    await page.locator('#week-bar [data-pos="0"]').click();
+
+    await page.locator('.tabbar a[href$="/days"]').click();
+    await page.waitForSelector('.day-num', { timeout: 5000 });
+    const zhDaysText = await page.locator('main[data-panel="days"]').innerText();
+    assert.ok(zhDaysText.includes('第 1 天'), 'Days tab must render 第 1 天');
+    assert.ok(zhDaysText.includes('10月16日'), 'Days tab must keep full localized dates in 中文');
+    assert.ok(zhDaysText.includes('澀谷、明治神宮與原宿'), 'Days tab must render localized day titles');
+    assert.ok(!zhDaysText.includes('每日行程'), 'Days regex must not corrupt Day N into 每日行程');
+
+    await page.locator('.tabbar a[href$="/expenses"]').click();
+    await page.waitForSelector('.spend', { timeout: 5000 });
+    const zhExpText = await page.locator('main[data-panel="expenses"]').innerText();
+    assert.ok(zhExpText.includes('新宿 Hotel Groove 飯店（2 晚）'), 'Expenses tab must render localized expense names');
+    assert.ok(zhExpText.includes('結算'), 'Expenses tab must render localized Settle up section');
+
+    await page.locator('.bar.trip-bar a.back').click();
+    await page.waitForSelector('[data-lang="en"]', { timeout: 5000 });
+    await page.locator('[data-lang="en"]').click();
+    await page.waitForFunction(
+      () => document.body.innerText.includes('Tokyo & Kyoto Showcase (4 Days)'),
+      { timeout: 5000 }
     );
 
     // Automatic OSM raster fallback when OpenFreeMap is blocked (fresh context with SW blocked)
@@ -556,7 +660,7 @@ async function runNodePlaywrightE2E(baseUrl, chromePath) {
     }
 
     assert.equal(errors.length, 0, `Unexpected browser errors:\n${errors.join('\n')}`);
-    console.log('PASS: Node Playwright E2E (migration, map tiles, itinerary/tab pin persistence, OSM fallback, 0 errors)');
+    console.log('PASS: Node Playwright E2E (Firebase config, streamlined menus, Dark Mode map, EN↔ZH round-trip, OSM fallback, 0 errors)');
   } finally {
     await browser.close();
   }
@@ -564,7 +668,7 @@ async function runNodePlaywrightE2E(baseUrl, chromePath) {
 
 function runPythonPlaywrightE2E(baseUrl, chromePath) {
   const pyScript = `
-import os, sys, time
+import os, re, sys, time
 from playwright.sync_api import sync_playwright
 
 base_url = os.environ["VERIFY_BASE_URL"]
@@ -605,6 +709,12 @@ with sync_playwright() as p:
     assert "trip-tokyo-kyoto-demo" in mig["ids"], f"Missing showcase trip: {mig}"
     assert "trip-custom-e2e" in mig["ids"], f"Lost custom user trip: {mig}"
 
+    acct = page.evaluate("""() => ({
+      hasCfg: !!(window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.apiKey && !window.FIREBASE_CONFIG.measurementId),
+      hasSignIn: !!document.getElementById('acct-in')
+    })""")
+    assert acct["hasCfg"] and acct["hasSignIn"], f"Firebase Sign-In unavailable on Home: {acct}"
+
     page.wait_for_selector('#tp-vault-card', timeout=5000)
     page.locator('#tp-vault-card').click()
     page.wait_for_selector('#tp-vault-pass-1', timeout=5000)
@@ -637,6 +747,7 @@ with sync_playwright() as p:
     s0 = read_map()
     assert s0["canvasW"] > 200 and s0["canvasH"] > 200, f"Map canvas too small: {s0}"
     assert s0["layerExists"] and s0["spotCount"] == 17, f"Initial pins failed: {s0}"
+    assert page.locator('#map-style').count() == 0, "Floating #map-style toggle must be removed"
 
     lock_res = page.evaluate("""() => {
       const tr = window.trip();
@@ -645,16 +756,34 @@ with sync_playwright() as p:
       window.__tpVault.toggleEditLock(tr.id);
       const bannerLocked = document.getElementById('tp-lock-banner')?.textContent || '';
       window.__tpApp.editStop(d0.id, d0.items[0].id);
-      const sheetOpenWhileLocked = !!document.getElementById('sheet')?.open;
+      const stopLocked = !!document.getElementById('sheet')?.open;
+      window.tripForm?.(tr);
+      const tripLocked = !!document.getElementById('sheet')?.open;
+      window.csvImportSheet?.(tr);
+      const csvLocked = !!document.getElementById('sheet')?.open;
+      window.expImportSheet?.(tr);
+      const expLocked = !!document.getElementById('sheet')?.open;
       window.__tpApp.deleteStopWithUndo(d0.id, d0.items[0].id);
       const after = d0.items.length;
       window.__tpVault.toggleEditLock(tr.id);
-      return { before, after, sheetOpenWhileLocked, bannerLocked, unlockedClean: !document.getElementById('tp-lock-banner') };
+      return { before, after, stopLocked, tripLocked, csvLocked, expLocked, bannerLocked, unlockedClean: !document.getElementById('tp-lock-banner') };
     }""")
     assert "Read-only" in lock_res["bannerLocked"], f"Expected read-only banner: {lock_res}"
-    assert not lock_res["sheetOpenWhileLocked"], f"Locked trip must block stop editing: {lock_res}"
+    assert not lock_res["stopLocked"] and not lock_res["tripLocked"] and not lock_res["csvLocked"] and not lock_res["expLocked"], f"Locked trip failed to block edits: {lock_res}"
     assert lock_res["after"] == lock_res["before"], f"Locked trip must block stop deletion: {lock_res}"
     assert lock_res["unlockedClean"], f"Unlocking showcase trip must remove lock banner: {lock_res}"
+
+    page.wait_for_selector('.bar.trip-bar [data-trip-share]', timeout=5000)
+    page.locator('#cat-legend [data-add-place]').click()
+    page.wait_for_selector('#sheet[open]', timeout=5000)
+    page.locator('#sheet-close').click()
+
+    page.locator('.bar.trip-bar [data-trip-menu]').click()
+    page.wait_for_selector('#sheet[open] .menu', timeout=5000)
+    assert page.locator('#sheet .menu button').count() <= 7, "Trip menu must stay <= 7 items"
+    page.locator('#sheet .menu [data-act="io"]').click()
+    page.wait_for_selector('#sheet[open] .menu [data-act="export"]', timeout=5000)
+    page.locator('#sheet-close').click()
 
     page.locator('#place-list [data-open-place]').first.click()
     time.sleep(0.35)
@@ -705,8 +834,50 @@ with sync_playwright() as p:
     s4 = read_map()
     assert s4["layerExists"] and s4["spotCount"] == 17, f"Tab roundtrip failed: {s4}"
 
-    page.locator('#map-style').click()
-    page.wait_for_function("() => window.glMap && window.glMap.getLayer('trip-spots-icons') && (window.glMap.getSource('trip-spots')?._data?.features?.length || 0) === 17", timeout=12000)
+    page.emulate_media(color_scheme="dark")
+    page.wait_for_function("""() => {
+      const m = window.glMap;
+      if (!m || !m.getLayer('trip-spots-icons')) return false;
+      if ((m.getSource('trip-spots')?._data?.features?.length || 0) !== 17) return false;
+      if (document.querySelector('.map-shell')?.classList.contains('is-loading')) return false;
+      const bg = m.getStyle?.()?.layers?.find(l => l.type === 'background')?.paint?.['background-color'];
+      return !!(m.getLayer('osm-raster-layer') || (bg && /12/.test(String(bg))));
+    }""", timeout=12000)
+    page.emulate_media(color_scheme="light")
+    page.wait_for_function("() => window.glMap && window.glMap.getLayer('trip-spots-icons') && (window.glMap.getSource('trip-spots')?._data?.features?.length || 0) === 17 && !document.querySelector('.map-shell')?.classList.contains('is-loading')", timeout=12000)
+
+    page.locator('.bar.trip-bar a.back').click()
+    page.wait_for_selector('[data-lang="zh"]', timeout=5000)
+    page.locator('[data-lang="zh"]').click()
+    page.wait_for_function("() => document.body.innerText.includes('東京・京都精選示範（4 日遊）')", timeout=5000)
+    assert not re.search(r"\\b4 Days\\b", page.locator('main.home').inner_text()), "Home day count not localized"
+
+    page.locator('a.trip-link[href="#/trip/trip-tokyo-kyoto-demo/map"]').click()
+    page.wait_for_selector('#place-list', timeout=5000)
+    zh_ov = page.evaluate("""() => ({
+      addPlace: document.querySelector('#cat-legend [data-add-place]')?.textContent || '',
+      day1: document.querySelector('#week-bar [data-pos="1"]')?.textContent || '',
+      places: document.getElementById('place-list')?.innerText || ''
+    })""")
+    assert "新增地點" in zh_ov["addPlace"] and "週五" in zh_ov["day1"] and "明治神宮" in zh_ov["places"], f"Overview ZH failed: {zh_ov}"
+    page.locator('#week-bar [data-pos="1"]').click()
+    assert "第 1 天" in page.locator('#slider-label').inner_text(), f"Expected 第 1 天 slider label: {page.locator('#slider-label').inner_text()}"
+    page.locator('#week-bar [data-pos="0"]').click()
+
+    page.locator('.tabbar a[href$="/days"]').click()
+    page.wait_for_selector('.day-num', timeout=5000)
+    zh_days = page.locator('main[data-panel="days"]').inner_text()
+    assert "第 1 天" in zh_days and "10月16日" in zh_days and "澀谷、明治神宮與原宿" in zh_days and "每日行程" not in zh_days, f"Days ZH failed: {zh_days}"
+
+    page.locator('.tabbar a[href$="/expenses"]').click()
+    page.wait_for_selector('.spend', timeout=5000)
+    zh_exp = page.locator('main[data-panel="expenses"]').inner_text()
+    assert "新宿 Hotel Groove 飯店（2 晚）" in zh_exp and "結算" in zh_exp, f"Expenses ZH failed: {zh_exp}"
+
+    page.locator('.bar.trip-bar a.back').click()
+    page.wait_for_selector('[data-lang="en"]', timeout=5000)
+    page.locator('[data-lang="en"]').click()
+    page.wait_for_function("() => document.body.innerText.includes('Tokyo & Kyoto Showcase (4 Days)')", timeout=5000)
 
     ctx2 = browser.new_context(viewport={"width": 390, "height": 844}, service_workers="block")
     page2 = ctx2.new_page()
@@ -722,7 +893,7 @@ with sync_playwright() as p:
     stdio: 'inherit',
     env: { ...process.env, VERIFY_BASE_URL: baseUrl, VERIFY_CHROME_PATH: chromePath }
   });
-  console.log('PASS: Python Playwright E2E (migration, map tiles, itinerary/tab pin persistence, OSM fallback, 0 errors)');
+  console.log('PASS: Python Playwright E2E (Firebase config, streamlined menus, Dark Mode map, EN↔ZH round-trip, OSM fallback, 0 errors)');
 }
 
 async function runBrowserE2E() {

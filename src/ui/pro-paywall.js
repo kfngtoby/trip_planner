@@ -5,6 +5,11 @@ import appIconUrl from './assets/app-icon.webp';
 import proHorizonUrl from './assets/pro-horizon.webp';
 import { isNativeIOS } from '../ios/capacitor-bridge.js';
 
+function isZh() {
+  if (typeof language !== 'undefined') return language === 'zh';
+  return document.documentElement.lang === 'zh-Hant' || (typeof localStorage !== 'undefined' && localStorage.getItem('tp_lang') === 'zh');
+}
+
 const FEATURE_COPY = {
   group_sync: 'Share one live itinerary and split balances across everyone on the trip.',
   cloud_vault: 'Keep full-resolution receipts synced privately across your trip group.',
@@ -12,6 +17,15 @@ const FEATURE_COPY = {
   edge_ai_scan: 'Remove the 3/day cap for unlimited automatic receipt scanning.',
   dynamic_island: 'Follow your next stop, walking distance, and timing on your Lock Screen.',
   offline_maps: 'Save full city maps ahead of time for zero-signal subway and mountain legs.'
+};
+
+const FEATURE_COPY_ZH = {
+  group_sync: '即時共享同一份行程，並為同遊夥伴自動精算分帳。',
+  cloud_vault: '將高畫質收據私人備份並安全同步給行程群組成員。',
+  unlimited_ai: '解除每日 3 次上限，隨時無限次自動辨識掃描收據。',
+  edge_ai_scan: '解除每日 3 次上限，隨時無限次自動辨識掃描收據。',
+  dynamic_island: '在鎖定畫面與動態島即時掌握下一站、步行距離與倒數時間。',
+  offline_maps: '提前儲存完整城市離線地圖，地下鐵或山區無訊號也能順利導航。'
 };
 
 // Reordered with highest-value paid differentiators above the fold + calm traveler copy
@@ -22,6 +36,15 @@ const COMPARISON_ROWS = [
   ['Offline city maps', 'Recent area', 'Full city downloads'],
   ['Lock Screen live stop timer', '—', 'Included'],
   ['Unlimited trips & splits', 'Included', 'Included']
+];
+
+const COMPARISON_ROWS_ZH = [
+  ['群組即時行程同步', '僅限此裝置', '建立者解鎖全團'],
+  ['收據智能掃描解析', '每日 3 次', '無限制'],
+  ['共享收據雲端檔案庫', '本機保存', '全團同步共用'],
+  ['離線城市地圖', '近期區域', '完整城市下載'],
+  ['鎖定畫面即時下一站計時', '—', '已包含'],
+  ['無限建立行程與分帳', '已包含', '已包含']
 ];
 
 let dialogEl = null;
@@ -75,6 +98,7 @@ function getPricing() {
 
 function renderPaywallContent() {
   if (!dialogEl) return;
+  const zh = isZh();
   const pricing = getPricing();
   const proOn = isProActive();
 
@@ -88,7 +112,7 @@ function renderPaywallContent() {
   const img = document.createElement('img');
   img.className = 'tp-pw-hero-img';
   img.src = proHorizonUrl;
-  img.alt = 'Japan coastal route illustration';
+  img.alt = zh ? '日本海岸線行程插畫' : 'Japan coastal route illustration';
 
   const fade = document.createElement('div');
   fade.className = 'tp-pw-hero-fade';
@@ -97,7 +121,7 @@ function renderPaywallContent() {
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
   closeBtn.className = 'tp-pw-close';
-  closeBtn.setAttribute('aria-label', 'Close Trip Companion Pro');
+  closeBtn.setAttribute('aria-label', zh ? '關閉 Trip Companion Pro' : 'Close Trip Companion Pro');
   closeBtn.textContent = '✕';
   closeBtn.addEventListener('click', closeProPaywall);
 
@@ -112,7 +136,7 @@ function renderPaywallContent() {
   const icon = document.createElement('img');
   icon.className = 'tp-pw-appicon';
   icon.src = appIconUrl;
-  icon.alt = 'Trip Companion app icon';
+  icon.alt = zh ? 'Trip Companion 應用圖示' : 'Trip Companion app icon';
   icon.width = 54;
   icon.height = 54;
 
@@ -121,17 +145,21 @@ function renderPaywallContent() {
 
   const h2 = document.createElement('h2');
   h2.id = 'tp-pw-title';
-  h2.textContent = proOn ? 'Trip Companion Pro Active' : 'Trip Companion Pro';
+  h2.textContent = proOn
+    ? (zh ? 'Trip Companion Pro 已啟用' : 'Trip Companion Pro Active')
+    : 'Trip Companion Pro';
 
   const sub = document.createElement('p');
-  sub.textContent = 'Share live itineraries, scan every receipt, and carry offline maps across every leg.';
+  sub.textContent = zh
+    ? '即時共享行程、無限掃描所有收據，並在每一站使用離線地圖。'
+    : 'Share live itineraries, scan every receipt, and carry offline maps across every leg.';
 
   titles.append(h2, sub);
   header.append(icon, titles);
   body.appendChild(header);
 
   // Only show contextual reason banner for specific gated triggers (never duplicate generic copy)
-  const ctxText = FEATURE_COPY[contextFeature] || '';
+  const ctxText = (zh ? FEATURE_COPY_ZH[contextFeature] : FEATURE_COPY[contextFeature]) || '';
   if (ctxText && !proOn) {
     const ctxBanner = document.createElement('div');
     ctxBanner.className = 'tp-pw-context';
@@ -146,9 +174,9 @@ function renderPaywallContent() {
   const seg = document.createElement('div');
   seg.className = 'tp-pw-segment';
   seg.setAttribute('role', 'radiogroup');
-  seg.setAttribute('aria-label', 'Billing cadence');
+  seg.setAttribute('aria-label', zh ? '計費方案' : 'Billing cadence');
 
-  const makeSegOption = (planKey, nameText, metaText) => {
+  const makeSegOption = (planKey, nameText, metaText, subText = '') => {
     const label = document.createElement('label');
     label.className = `tp-pw-seg-opt${selectedPlan === planKey ? ' is-selected' : ''}`;
 
@@ -172,13 +200,32 @@ function renderPaywallContent() {
     meta.textContent = metaText;
 
     label.append(radio, name, meta);
+    if (subText) {
+      const subEl = document.createElement('span');
+      subEl.className = 'tp-pw-seg-sub';
+      subEl.textContent = subText;
+      label.append(subEl);
+    }
     return label;
   };
 
   seg.append(
-    makeSegOption('annual', `Annual`, `${pricing.annual.price}/${pricing.annual.period} · ${pricing.annual.savings}`),
-    makeSegOption('tripPass', 'Trip Pass', `${pricing.tripPass.price} / trip`),
-    makeSegOption('monthly', 'Monthly', `${pricing.monthly.price}/${pricing.monthly.period}`)
+    makeSegOption(
+      'annual',
+      zh ? '年費方案' : 'Annual',
+      zh ? `${pricing.annual.price} / 年` : `${pricing.annual.price}/${pricing.annual.period}`,
+      zh ? '省 35%' : pricing.annual.savings
+    ),
+    makeSegOption(
+      'tripPass',
+      zh ? '單次行程' : 'Trip Pass',
+      zh ? `${pricing.tripPass.price} / 行程` : `${pricing.tripPass.price} / trip`
+    ),
+    makeSegOption(
+      'monthly',
+      zh ? '月費方案' : 'Monthly',
+      zh ? `${pricing.monthly.price} / 月` : `${pricing.monthly.price}/${pricing.monthly.period}`
+    )
   );
 
   const priceLine = document.createElement('div');
@@ -187,18 +234,18 @@ function renderPaywallContent() {
   const priceEl = document.createElement('strong');
   priceEl.className = 'tp-pw-price';
   priceEl.textContent = selectedPlan === 'annual'
-    ? `${pricing.annual.price} / ${pricing.annual.period} ($3.25/mo)`
+    ? (zh ? `${pricing.annual.price} / 年（每月約 $3.25）` : `${pricing.annual.price} / ${pricing.annual.period} ($3.25/mo)`)
     : selectedPlan === 'tripPass'
-      ? `${pricing.tripPass.price} · One trip`
-      : `${pricing.monthly.price} / ${pricing.monthly.period}`;
+      ? (zh ? `${pricing.tripPass.price} · 單次行程適用` : `${pricing.tripPass.price} · One trip`)
+      : (zh ? `${pricing.monthly.price} / 月` : `${pricing.monthly.price} / ${pricing.monthly.period}`);
 
   const trialEl = document.createElement('span');
   trialEl.className = 'tp-pw-trial-note';
   trialEl.textContent = selectedPlan === 'annual'
-    ? `${pricing.annual.trialDays}-day free trial`
+    ? (zh ? `含 ${pricing.annual.trialDays} 天免費試用` : `${pricing.annual.trialDays}-day free trial`)
     : selectedPlan === 'tripPass'
-      ? 'Host unlocks entire group'
-      : 'Cancel anytime';
+      ? (zh ? '建立者即可解鎖全團成員' : 'Host unlocks entire group')
+      : (zh ? '隨時可取消' : 'Cancel anytime');
 
   priceLine.append(priceEl, trialEl);
   billing.append(seg, priceLine);
@@ -207,11 +254,11 @@ function renderPaywallContent() {
   // Free vs Pro comparison table
   const table = document.createElement('table');
   table.className = 'tp-pw-table';
-  table.setAttribute('aria-label', 'Free versus Pro feature comparison');
+  table.setAttribute('aria-label', zh ? '免費版與 Pro 方案功能比較' : 'Free versus Pro feature comparison');
 
   const thead = document.createElement('thead');
   const headRow = document.createElement('tr');
-  for (const [idx, colTitle] of ['Feature', 'Free', 'Pro'].entries()) {
+  for (const [idx, colTitle] of (zh ? ['功能', '免費版', 'Pro'] : ['Feature', 'Free', 'Pro']).entries()) {
     const th = document.createElement('th');
     th.scope = 'col';
     th.textContent = colTitle;
@@ -221,7 +268,7 @@ function renderPaywallContent() {
   thead.appendChild(headRow);
 
   const tbody = document.createElement('tbody');
-  for (const [feat, freeVal, proVal] of COMPARISON_ROWS) {
+  for (const [feat, freeVal, proVal] of (zh ? COMPARISON_ROWS_ZH : COMPARISON_ROWS)) {
     const tr = document.createElement('tr');
     const tdFeat = document.createElement('td');
     tdFeat.textContent = feat;
@@ -245,11 +292,11 @@ function renderPaywallContent() {
     demoCopy.className = 'tp-pw-demo-copy';
 
     const demoTitle = document.createElement('strong');
-    demoTitle.textContent = 'Web Preview Mode';
+    demoTitle.textContent = zh ? '網頁預覽模式' : 'Web Preview Mode';
     const demoSub = document.createElement('span');
     demoSub.textContent = proOn
-      ? 'Preview entitlements active in this browser.'
-      : 'Try Pro states locally in Safari/web preview.';
+      ? (zh ? '此瀏覽器已啟用 Pro 預覽權限。' : 'Preview entitlements active in this browser.')
+      : (zh ? '可在 Safari／網頁版先體驗 Pro 功能狀態。' : 'Try Pro states locally in Safari/web preview.');
     demoCopy.append(demoTitle, demoSub);
 
     const switchLabel = document.createElement('label');
@@ -258,18 +305,18 @@ function renderPaywallContent() {
     const switchInput = document.createElement('input');
     switchInput.type = 'checkbox';
     switchInput.setAttribute('role', 'switch');
-    switchInput.setAttribute('aria-label', 'Toggle Web Preview Pro');
+    switchInput.setAttribute('aria-label', zh ? '切換網頁預覽 Pro' : 'Toggle Web Preview Pro');
     switchInput.checked = proOn;
     switchInput.addEventListener('change', async () => {
       const api = getEntitlementsApi();
       if (switchInput.checked) {
         await api?.activateDemoPro?.(selectedPlan);
-        statusMessage = 'Preview Pro enabled in this browser.';
-        window.__tpIsland?.pulse?.('Pro preview active', 'pro');
+        statusMessage = zh ? '已在此瀏覽器啟用 Pro 預覽。' : 'Preview Pro enabled in this browser.';
+        window.__tpIsland?.pulse?.(zh ? 'Pro 預覽已啟用' : 'Pro preview active', 'pro');
       } else {
         await api?.deactivateDemoPro?.();
-        statusMessage = 'Returned to Free tier.';
-        window.__tpIsland?.pulse?.('Free tier active', 'info');
+        statusMessage = zh ? '已切換回免費版。' : 'Returned to Free tier.';
+        window.__tpIsland?.pulse?.(zh ? '目前為免費版' : 'Free tier active', 'info');
       }
       renderPaywallContent();
     });
@@ -297,12 +344,12 @@ function renderPaywallContent() {
   cta.type = 'button';
   cta.className = `tp-pw-cta${proOn ? ' is-active-pro' : ''}`;
   cta.textContent = proOn
-    ? 'Continue with Trip Companion Pro'
+    ? (zh ? '繼續使用 Trip Companion Pro' : 'Continue with Trip Companion Pro')
     : selectedPlan === 'annual'
-      ? `Start ${pricing.annual.trialDays}-day free trial`
+      ? (zh ? `開始 ${pricing.annual.trialDays} 天免費試用` : `Start ${pricing.annual.trialDays}-day free trial`)
       : selectedPlan === 'tripPass'
-        ? `Unlock Trip Pass (${pricing.tripPass.price})`
-        : `Subscribe for ${pricing.monthly.price}/${pricing.monthly.period}`;
+        ? (zh ? `解鎖單次行程通行證 (${pricing.tripPass.price})` : `Unlock Trip Pass (${pricing.tripPass.price})`)
+        : (zh ? `以 ${pricing.monthly.price}/月訂閱` : `Subscribe for ${pricing.monthly.price}/${pricing.monthly.period}`);
 
   cta.addEventListener('click', async () => {
     if (proOn) {
@@ -311,19 +358,19 @@ function renderPaywallContent() {
     }
     const api = getEntitlementsApi();
     cta.disabled = true;
-    cta.textContent = 'Processing...';
+    cta.textContent = zh ? '處理中...' : 'Processing...';
     try {
       const res = typeof api?.purchasePro === 'function'
         ? await api.purchasePro(selectedPlan)
         : await api?.activateDemoPro?.(selectedPlan);
       if (isProActive()) {
-        statusMessage = res?.message || 'Trip Companion Pro activated.';
-        window.__tpIsland?.pulse?.('Trip Pro active', 'pro');
+        statusMessage = res?.message || (zh ? '已啟用 Trip Companion Pro。' : 'Trip Companion Pro activated.');
+        window.__tpIsland?.pulse?.(zh ? 'Pro 已啟用' : 'Trip Pro active', 'pro');
       } else {
-        statusMessage = res?.message || 'Purchase was not completed.';
+        statusMessage = res?.message || (zh ? '尚未完成購買。' : 'Purchase was not completed.');
       }
     } catch (err) {
-      statusMessage = err?.message || 'Unable to complete purchase right now.';
+      statusMessage = err?.message || (zh ? '目前無法完成購買。' : 'Unable to complete purchase right now.');
     }
     renderPaywallContent();
   });
@@ -334,18 +381,18 @@ function renderPaywallContent() {
   const restoreBtn = document.createElement('button');
   restoreBtn.type = 'button';
   restoreBtn.className = 'tp-pw-link-btn';
-  restoreBtn.textContent = 'Restore purchases';
+  restoreBtn.textContent = zh ? '恢復購買' : 'Restore purchases';
   restoreBtn.addEventListener('click', async () => {
     const api = getEntitlementsApi();
-    statusMessage = 'Checking App Store purchases...';
+    statusMessage = zh ? '正在檢查 App Store 購買紀錄...' : 'Checking App Store purchases...';
     renderPaywallContent();
     try {
       const res = await api?.restorePurchases?.();
       statusMessage = res?.restored
-        ? 'Purchases restored successfully.'
-        : (res?.message || 'No active App Store subscription found for this device.');
+        ? (zh ? '已成功恢復購買項目。' : 'Purchases restored successfully.')
+        : (res?.message || (zh ? '找不到此裝置的有效 App Store 訂閱紀錄。' : 'No active App Store subscription found for this device.'));
     } catch {
-      statusMessage = 'Unable to reach StoreKit right now.';
+      statusMessage = zh ? '目前無法連線至 StoreKit。' : 'Unable to reach StoreKit right now.';
     }
     renderPaywallContent();
   });
@@ -353,7 +400,7 @@ function renderPaywallContent() {
   const termsBtn = document.createElement('button');
   termsBtn.type = 'button';
   termsBtn.className = 'tp-pw-link-btn';
-  termsBtn.textContent = 'Terms & Privacy';
+  termsBtn.textContent = zh ? '條款與隱私權' : 'Terms & Privacy';
   termsBtn.addEventListener('click', () => {
     legalExpanded = !legalExpanded;
     renderPaywallContent();
@@ -365,7 +412,7 @@ function renderPaywallContent() {
     const previewBtn = document.createElement('button');
     previewBtn.type = 'button';
     previewBtn.className = 'tp-pw-link-btn';
-    previewBtn.textContent = 'Preview Pro';
+    previewBtn.textContent = zh ? '預覽 Pro' : 'Preview Pro';
     previewBtn.addEventListener('click', () => {
       demoExpanded = true;
       renderPaywallContent();
@@ -375,9 +422,13 @@ function renderPaywallContent() {
 
   const legal = document.createElement('p');
   legal.className = 'tp-pw-legal';
-  legal.textContent = legalExpanded
-    ? 'Annual plan starts with a 7-day free trial, then renews at $39/year. Monthly plan renews at $4.99/month. Trip Pass ($5.99) is a non-renewing pass for one trip. Payment is charged to your Apple ID and subscriptions renew automatically unless cancelled at least 24 hours before renewal in iOS Settings.'
-    : `Annual ${pricing.annual.price}/${pricing.annual.period} after ${pricing.annual.trialDays}-day trial, Trip Pass ${pricing.tripPass.price}, or ${pricing.monthly.price}/${pricing.monthly.period}. Cancel anytime in iOS Settings.`;
+  legal.textContent = zh
+    ? (legalExpanded
+      ? `年費方案含 ${pricing.annual.trialDays} 天免費試用，其後每年以 ${pricing.annual.price} 自動續訂；月費方案每月 ${pricing.monthly.price} 自動續訂；單次行程通行證 (${pricing.tripPass.price}) 為單次購買不自動續訂。費用將於確認購買時從 Apple ID 帳戶扣款，除非於當前計費期結束前至少 24 小時在 iOS「設定」中取消，否則會自動續訂。`
+      : `年費 ${pricing.annual.price}/年（含 ${pricing.annual.trialDays} 天試用）、單次行程 ${pricing.tripPass.price} 或月費 ${pricing.monthly.price}/月，可隨時於 iOS「設定」取消。`)
+    : (legalExpanded
+      ? 'Annual plan starts with a 7-day free trial, then renews at $39/year. Monthly plan renews at $4.99/month. Trip Pass ($5.99) is a non-renewing pass for one trip. Payment is charged to your Apple ID and subscriptions renew automatically unless cancelled at least 24 hours before renewal in iOS Settings.'
+      : `Annual ${pricing.annual.price}/${pricing.annual.period} after ${pricing.annual.trialDays}-day trial, Trip Pass ${pricing.tripPass.price}, or ${pricing.monthly.price}/${pricing.monthly.period}. Cancel anytime in iOS Settings.`);
 
   foot.append(cta, links, legal);
   dialogEl.replaceChildren(hero, body, foot);
@@ -427,6 +478,7 @@ function enhanceHomeWithProRow() {
   if (!home) return;
   let row = home.querySelector('#tp-home-pro-row');
   const proOn = isProActive();
+  const zh = isZh();
 
   if (!row) {
     row = document.createElement('button');
@@ -449,11 +501,11 @@ function enhanceHomeWithProRow() {
   const copy = document.createElement('span');
   copy.className = 'tp-home-pro-copy';
   const title = document.createElement('strong');
-  title.textContent = proOn ? 'Trip Companion Pro' : 'Trip Companion Pro';
+  title.textContent = 'Trip Companion Pro';
   const desc = document.createElement('span');
-  desc.textContent = proOn
-    ? 'Live group sync, unlimited scans & offline maps active'
-    : 'Live group sync, unlimited receipt scans & offline city maps';
+  desc.textContent = zh
+    ? (proOn ? '群組即時同步、無限收據掃描與離線城市地圖已啟用' : '群組即時同步、無限收據掃描與離線城市地圖')
+    : (proOn ? 'Live group sync, unlimited scans & offline maps active' : 'Live group sync, unlimited receipt scans & offline city maps');
   copy.append(title, desc);
 
   const chev = document.createElement('span');
@@ -491,6 +543,11 @@ export function initProPaywall() {
   });
 
   window.addEventListener('tp:entitlement-change', () => {
+    if (dialogEl?.open) renderPaywallContent();
+    enhanceHomeWithProRow();
+  });
+
+  window.addEventListener('langchange', () => {
     if (dialogEl?.open) renderPaywallContent();
     enhanceHomeWithProRow();
   });

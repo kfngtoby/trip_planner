@@ -215,6 +215,7 @@
     }
     scheduleDecorate();
   };
+  window.addEventListener('langchange', scheduleDecorate);
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', startVisitedObserver, { once: true });
   } else {

@@ -12,29 +12,6 @@
   const isZh = () => typeof language !== 'undefined' && language === 'zh';
   let applying = false;
 
-  /* 1. Invert Light / Normal Map button label so it says what clicking switches TO */
-  function syncInvertedMapStyleBtn() {
-    const btn = document.getElementById('map-style');
-    if (!btn) return;
-    let cur = 'light';
-    try {
-      const k = localStorage.getItem('trips.map');
-      if (k === 'streets' || k === 'normal') cur = 'normal';
-    } catch {}
-    if (typeof glStyleKey !== 'undefined' && (glStyleKey === 'normal' || glStyleKey === 'light')) cur = glStyleKey;
-    const nextLabel = cur === 'light'
-      ? (isZh() ? '一般地圖' : 'Normal Map')
-      : (isZh() ? '淺色地圖' : 'Light Map');
-    if (btn.textContent !== nextLabel) {
-      btn.textContent = nextLabel;
-      btn.setAttribute('aria-label', isZh() ? `切換至${nextLabel}` : `Switch to ${nextLabel}`);
-    }
-  }
-
-  document.addEventListener('click', e => {
-    if (e.target.closest?.('#map-style')) setTimeout(syncInvertedMapStyleBtn, 30);
-  });
-
   /* 2. Center Overview map cleanly when clicking any day on the slider */
   if (typeof window.fitMap === 'function') {
     const origFitMap = window.fitMap;
@@ -151,7 +128,8 @@
     } else if (overviewGroupBy === 'loc') {
       const map = new Map();
       spots.forEach(s => {
-        const key = (s.city || '').trim() || (zh ? '其他地區' : 'Other location');
+        const cityVal = (typeof L === 'function' ? L(s, 'city') : s.city) || '';
+        const key = cityVal.trim() || (zh ? '其他地區' : 'Other location');
         if (!map.has(key)) map.set(key, []);
         map.get(key).push(s);
       });
@@ -205,7 +183,7 @@
     if (!daysRoots.length) return;
 
     const zh = isZh();
-    const label = zh ? '+ 後插一天' : '+ Day after';
+    const label = zh ? '+ 新增後一天' : '+ Day after';
 
     daysRoots.forEach(daysRoot => {
       daysRoot.querySelectorAll('section.day[id^="day-"]').forEach(sec => {
@@ -337,7 +315,6 @@
     if (applying) return;
     applying = true;
     try {
-      syncInvertedMapStyleBtn();
       renderGroupedPlaceList();
       enhanceDaysTab();
     } finally {

@@ -27,15 +27,15 @@ const RC_FIRST = ['en', 'ja', 'zh-Hant', 'zh-Hans'];                  // data al
 const RC_SCRIPTS = 'eng+kor+tha+rus+ara+hin+heb+ell';                    // last-resort pass when Auto found nothing
 const RC_MAX_BATCH = 20;
 const RC_AUTO = 'eng+chi_sim+chi_tra+jpn';   // first pass when language is "Auto": English, Chinese (simpl. + trad.), Japanese
-const RC_PDF = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
-const RC_PDF_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+const RC_PDF = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js';
+const RC_PDF_WORKER = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
 let rcPdfLib;
 
 function receiptScanHtml() {
   return `<div class="scan-box">
     <div class="scan-row">
-      <label class="btn scan-btn"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M4 16v2a2 2 0 0 0 2 2h2M16 20h2a2 2 0 0 0 2-2v-2"/><path d="M7 12h10"/></svg><span>Scan receipt(s)</span><input id="rc-file" type="file" accept="image/*,application/pdf,.pdf" multiple></label>
-      <select id="rc-lang" aria-label="Receipt language"><option value="auto">Auto-detect language</option>${Object.entries(RC_LANG).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select>
+      <label class="btn scan-btn"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M4 16v2a2 2 0 0 0 2 2h2M16 20h2a2 2 0 0 0 2-2v-2"/><path d="M7 12h10"/></svg><span>${t('Scan receipt(s)')}</span><input id="rc-file" type="file" accept="image/*,application/pdf,.pdf" multiple></label>
+      <select id="rc-lang" aria-label="${t('Auto-detect language')}"><option value="auto">${t('Auto-detect language')}</option>${Object.entries(RC_LANG).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select>
     </div>
     <div id="rc-bar"><i></i></div>
     <p id="rc-status" class="muted" role="status"></p>
@@ -541,12 +541,19 @@ function initReceiptScan(root, tr) {
     run(); return true;
   }
 
-  file.onchange = async () => {
-    const files = [...file.files].filter(f => f.type.startsWith('image/') || f.type === 'application/pdf' || /\.pdf$/i.test(f.name) || !f.type).slice(0, RC_MAX_BATCH); file.value = '';
+  const runIncomingFiles = (incoming) => {
+    if (!document.body.contains(file)) return;
+    const files = [...(incoming || [])].filter(f => f && (f.type.startsWith('image/') || f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '') || !f.type)).slice(0, RC_MAX_BATCH);
     if (!files.length) return;
     rcQueue = files.slice(1); rcBatch = { i: 1, n: files.length };
     if (files.length > 1) toast(`${files.length} receipts queued: one expense each`);
     start(files[0]);
+  };
+  window.__tpRunLegacyReceiptOcr = runIncomingFiles;
+
+  file.onchange = async () => {
+    const files = [...file.files]; file.value = '';
+    runIncomingFiles(files);
   };
   langSel.onchange = () => { if (shot) run(); };   // wrong language guessed? pick it and the same receipt is read again
 

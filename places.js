@@ -40,29 +40,32 @@ function renderLegend() {
   const base = filteredSpots(tr, true), present = Object.keys(CATS).filter(k => base.some(s => s.cat === k));
   [...activeCats].forEach(k => { if (!present.includes(k)) activeCats.delete(k); });
   const findIco = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5 13.8 13.8 8.5 15.5 10.2 10.2 15.5 8.5z"/></svg>';
+  const addIco = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
   const findBtn = `<button type="button" class="cat-act find-nearby" data-find="shop">${findIco}<span>${discoveryLabel('Find Nearby', '搜尋附近')}</span></button>`;
-  el.innerHTML = findBtn + present.map(k => {
+  const addBtn = `<button type="button" class="cat-act add-place" data-add-place>${addIco}<span>${t('Add place')}</span></button>`;
+  el.innerHTML = findBtn + addBtn + present.map(k => {
     const on = activeCats.has(k);
     return `<button type="button" class="cat-chip" data-cat="${k}" aria-pressed="${on}" style="--c:${CATS[k].color}">
       <b class="cat-badge">${catIcon(k, 14)}</b><span class="cat-name">${esc(CATS[k].label)}</span><small>${base.filter(s => s.cat === k).length}</small></button>`;
   }).join('') + `${present.length ? `<button type="button" class="cat-act ghost" data-cat-none ${activeCats.size ? '' : 'disabled'}>${discoveryLabel('Clear', '清除')}</button>` : ''}`;
 }
 
-const spotDayTags = (tr, s) => s.days.map(did => { const i = tr.days.findIndex(d => d.id === did); return i < 0 ? '' : `<span class="tag" style="--c:${dayColor(tr, did)}">Day ${i + 1}</span>`; }).join('');
+const spotDayTags = (tr, s) => s.days.map(did => { const i = tr.days.findIndex(d => d.id === did); return i < 0 ? '' : `<span class="tag" style="--c:${dayColor(tr, did)}">${typeof language !== 'undefined' && language === 'zh' ? `第 ${i + 1} 天` : `Day ${i + 1}`}</span>`; }).join('');
 
 function placeRow(tr, s) {
+  const city = L(s, 'city');
   return `<li><button class="place-row" data-open-place="${esc(s.id)}">
       <span class="cat-badge" style="--c:${spotColor(tr, s)}">${catIcon(s.cat, 18)}</span>
       <span class="place-text"><strong class="user-text">${esc(L(s, 'name'))}</strong>
-        <small><span class="user-text">${esc(s.city)}</span>${s.city ? ' · ' : ''}<span>${esc(CATS[s.cat]?.label || '')}</span>${hasCoords(s) ? '' : ` · <em>${t('No location yet')}</em>`}</small></span>
+        <small><span class="user-text">${esc(city)}</span>${city ? ' · ' : ''}<span>${esc(CATS[s.cat]?.label || '')}</span>${hasCoords(s) ? '' : ` · <em>${t('No location yet')}</em>`}</small></span>
       <span class="chev-r" aria-hidden="true">›</span></button></li>`;
 }
 function placeDetail(tr, s) {
-  const tags = spotDayTags(tr, s);
+  const tags = spotDayTags(tr, s), city = L(s, 'city');
   return `<li class="place-item">
     <strong class="pi-name user-text">${esc(L(s, 'name'))}</strong>
     ${s.jp && s.jp !== s.name ? `<span class="pi-jp user-text">${esc(s.jp)}</span>` : ''}
-    <span class="pi-meta">${s.city ? `<span class="user-text">${esc(s.city)}</span>` : ''}${s.city && !hasCoords(s) ? ' · ' : ''}${hasCoords(s) ? '' : `<em>${t('No location yet')}</em>`}</span>
+    <span class="pi-meta">${city ? `<span class="user-text">${esc(city)}</span>` : ''}${city && !hasCoords(s) ? ' · ' : ''}${hasCoords(s) ? '' : `<em>${t('No location yet')}</em>`}</span>
     ${tags ? `<div class="tags">${tags}</div>` : ''}
     ${(s.subs || []).length ? `<div class="tags subs">${s.subs.map(k => `<span class="tag sub">${esc(subLabel(k))}</span>`).join('')}</div>` : ''}
     ${s.note ? `<p class="pi-note user-text">${esc(L(s, 'note')).replace(/\n/g, '<br>')}</p>` : ''}
@@ -111,12 +114,15 @@ function renderMapTab() {
   const tr = trip();
   if (mapDay !== 'all' && mapDay !== 'none' && !tr.days.some(d => d.id === mapDay) && !(/^w\d+$/.test(mapDay) && +mapDay.slice(1) < weekCount(tr))) mapDay = 'all';
   const locIco = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>';
+  const noGlMsg = typeof maplibregl === 'undefined'
+    ? t('Map unavailable. Use the places list and Google Maps directions.')
+    : t('Map tiles loading…');
   $('#view').innerHTML = `
     <div class="map-shell">
       <div id="map" aria-label="${t('Interactive trip map')}"></div>
-      <div class="map-ctrls"><button id="fit-map" class="map-btn">${t('Fit all')}</button><button id="route-toggle" class="map-btn route-toggle" type="button" role="switch" aria-checked="false" aria-pressed="false" aria-label="${t('Numbered route')}"><span class="rt-ico" aria-hidden="true">1·2·3</span></button><button id="map-style" class="map-btn" type="button" hidden></button><button id="locate" class="map-btn" aria-label="${t('Show my location')}">${locIco}</button></div>
+      <div class="map-ctrls"><button id="fit-map" class="map-btn">${t('Fit all')}</button><button id="route-toggle" class="map-btn route-toggle" type="button" role="switch" aria-checked="false" aria-pressed="false" aria-label="${t('Numbered route')}"><span class="rt-ico" aria-hidden="true">1·2·3</span></button><button id="locate" class="map-btn" aria-label="${t('Show my location')}">${locIco}</button></div>
       <div id="route-panel" class="route-panel" hidden></div>
-      <p id="map-status" class="map-status" role="status">${t('Map tiles loading…')}</p>
+      <p id="map-status" class="map-status" role="status">${noGlMsg}</p>
       <div id="spot-card" class="spot-card" role="dialog" aria-label="${t('Place description')}" hidden></div>
     </div>
     <div class="overview-sheet">
@@ -154,6 +160,7 @@ function renderMapTab() {
     const b = e.target.closest('button'); if (!b || b.disabled) return;
     if (b.dataset.cat) { activeCats.has(b.dataset.cat) ? activeCats.delete(b.dataset.cat) : activeCats.add(b.dataset.cat); if (!activeCats.has('fashion')) activeSubs.clear(); }
     else if (b.dataset.find) { const d = overviewDay(tr); if (!d) { toast(t('Add a day first')); return; } discover(tr, d.id, b.dataset.find); return; }
+    else if (b.hasAttribute('data-add-place')) { if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return; simpleAdd(); return; }
     else if (b.hasAttribute('data-cat-none')) { activeCats.clear(); activeSubs.clear(); }
     else return;
     refreshPlaces(true);
@@ -257,12 +264,13 @@ function updateSliderMarks(center = false) {
     const left = cell.offsetLeft - (track.clientWidth - cell.offsetWidth) / 2;
     if (center || cell.offsetLeft < track.scrollLeft || cell.offsetLeft + cell.offsetWidth > track.scrollLeft + track.clientWidth) track.scrollTo({ left, behavior: center ? 'auto' : 'smooth' });
   }
+  const zh = typeof language !== 'undefined' && language === 'zh';
   if (!c || c.kind !== 'day') {
     const ds = sliderScope === 'all' ? tr.days : weekDays(tr, sliderScope);
-    lab.innerHTML = `<span>${sliderScope === 'all' ? t('Whole trip') : t('Whole week')}</span> · ${ds.length} <span>${t('Days')}</span>`; return;
+    lab.innerHTML = `<span>${sliderScope === 'all' ? t('Whole trip') : t('Whole week')}</span> · ${ds.length} <span>${zh ? '天' : 'days'}</span>`; return;
   }
   const d = c.d;
-  lab.innerHTML = `<b>Day ${c.i + 1}</b> · <span>${esc(fmtDate(d.date))}</span>${L(d, 'title') || L(d, 'place') ? ` · <span class="user-text">${esc(L(d, 'place') || L(d, 'title'))}</span>` : ''}`;
+  lab.innerHTML = `<b>${zh ? `第 ${c.i + 1} 天` : `Day ${c.i + 1}`}</b> · <span>${esc(fmtDate(d.date))}</span>${L(d, 'title') || L(d, 'place') ? ` · <span class="user-text">${esc(L(d, 'place') || L(d, 'title'))}</span>` : ''}`;
 }
 
 function refreshPlaces(refit = false) {
@@ -324,21 +332,23 @@ function locate() {
 /* ---------- place details ---------- */
 function placeSheet(id) {
   const tr = trip(), s = tr.spots.find(x => x.id === id); if (!s) return;
-  const dayLabels = s.days.map(did => { const i = tr.days.findIndex(d => d.id === did); return i < 0 ? '' : `<span class="tag" style="--c:${dayColor(tr, did)}">Day ${i + 1}</span>`; }).join('');
+  const zh = typeof language !== 'undefined' && language === 'zh';
+  const dayLabels = s.days.map(did => { const i = tr.days.findIndex(d => d.id === did); return i < 0 ? '' : `<span class="tag" style="--c:${dayColor(tr, did)}">${zh ? `第 ${i + 1} 天` : `Day ${i + 1}`}</span>`; }).join('');
   const cleanLink = typeof safeUrl === 'function' ? safeUrl(s.link) : (/^https?:\/\//i.test(String(s.link || '')) ? s.link : '');
+  const city = L(s, 'city');
   openSheet({
-    title: s.name, submit: null,
+    title: L(s, 'name'), titleUserText: true, submit: null,
     body: `<div class="place-detail">
       ${s.jp && s.jp !== s.name ? `<p class="jp user-text">${esc(s.jp)}</p>` : ''}
-      <p class="muted"><span class="user-text">${esc(s.city)}</span>${s.city ? ' · ' : ''}<span>${esc(CATS[s.cat]?.label || '')}</span></p>
+      <p class="muted"><span class="user-text">${esc(city)}</span>${city ? ' · ' : ''}<span>${esc(t(CATS[s.cat]?.label || ''))}</span></p>
       ${dayLabels ? `<div class="tags">${dayLabels}</div>` : ''}
       ${s.note ? `<p class="user-text">${esc(L(s, 'note')).replace(/\n/g, '<br>')}</p>` : ''}
       ${s.hours ? `<p class="muted"><span>${t('Hours')}</span>: <span class="user-text">${esc(L(s, 'hours'))}</span></p>` : ''}
       <div class="link-grid">
-        <a class="btn primary" target="_blank" rel="noopener noreferrer" href="${esc(gmapsPlaceUrl(s))}">Open in Google Maps</a>
-        <a class="btn" target="_blank" rel="noopener noreferrer" href="${esc(gmapsDirectionsUrl(s))}">Directions</a>
+        <a class="btn primary" target="_blank" rel="noopener noreferrer" href="${esc(gmapsPlaceUrl(s))}">${t('Open in Google Maps')}</a>
+        <a class="btn" target="_blank" rel="noopener noreferrer" href="${esc(gmapsDirectionsUrl(s))}">${t('Directions')}</a>
         ${cleanLink ? `<a class="btn" target="_blank" rel="noopener noreferrer" href="${esc(cleanLink)}">${/xiaohongshu|xhslink/.test(cleanLink) ? '小红书' : t('Source')}</a>` : ''}
-        <button type="button" id="edit-place">Edit place</button>
+        <button type="button" id="edit-place">${t('Edit place')}</button>
       </div></div>`,
     onOpen: root => root.querySelector('#edit-place').onclick = () => placeForm(id)
   });
@@ -352,29 +362,30 @@ function placeForm(id, draft) {
   const s = draft || (existing ? structuredClone(existing) : { name: '', jp: '', city: '', cat: 'sights', lat: NaN, lon: NaN, note: '', hours: '', link: '', gmaps: '', days: tr.days.some(d => d.id === mapDay) ? [mapDay] : [] });
   const coordText = () => hasCoords(s) ? `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}` : t('No location yet');
 
+  const zh = typeof language !== 'undefined' && language === 'zh';
   openSheet({
-    title: id ? 'Edit place' : 'Add place', submit: 'Save',
+    title: id ? t('Edit place') : t('Add place'), submit: t('Save'),
     body: `
       ${id ? '' : addHeader('detailed', 'gmaps')}
-      <label>Place name<input name="name" required maxlength="160" value="${esc(s.name)}"></label>
+      <label>${t('Place name')}<input name="name" required maxlength="160" value="${esc(s.name)}"></label>
       <div class="finder">
-        <label>Find place<span class="row"><input id="find-q" type="search" placeholder="Name, address or Japanese name" value="${esc(s.jp || s.name)}"><button type="button" id="find-go">${t('Search')}</button></span></label>
+        <label>${t('Find place')}<span class="row"><input id="find-q" type="search" placeholder="${esc(t('Name, address or Japanese name'))}" value="${esc(s.jp || s.name)}"><button type="button" id="find-go">${t('Search')}</button></span></label>
         <ul id="find-results" class="find-results"></ul>
       </div>
-      <label>Google Maps link<input name="gmaps" type="url" inputmode="url" placeholder="Paste a link from Google Maps → Share" value="${esc(s.gmaps)}"></label>
+      <label>${t('Google Maps link')}<input name="gmaps" type="url" inputmode="url" placeholder="${esc(t('Paste a link from Google Maps → Share'))}" value="${esc(s.gmaps)}"></label>
       <p id="gmaps-hint" class="hint"></p>
-      <div class="coord-row"><span><small>${t('Coordinates')}</small><b id="coord-text">${coordText()}</b></span><button type="button" id="pick-map">Pick on map</button></div>
-      <div class="pair"><label>City<input name="city" maxlength="100" value="${esc(s.city)}"></label>
-        <label>Category<select name="cat">${Object.entries(CATS).map(([k, c]) => `<option value="${k}" ${k === s.cat ? 'selected' : ''}>${c.label}</option>`).join('')}</select></label></div>
-      <fieldset class="day-pick"><legend>Days</legend>${tr.days.map((d, i) => `<label class="pill" style="--c:${DAY_COLORS[i % DAY_COLORS.length]}"><input type="checkbox" name="days" value="${esc(d.id)}" ${s.days.includes(d.id) ? 'checked' : ''}><span>Day ${i + 1}</span></label>`).join('')}</fieldset>
+      <div class="coord-row"><span><small>${t('Coordinates')}</small><b id="coord-text">${coordText()}</b></span><button type="button" id="pick-map">${t('Pick on map')}</button></div>
+      <div class="pair"><label>${t('City')}<input name="city" maxlength="100" value="${esc(s.city)}"></label>
+        <label>${t('Category')}<select name="cat">${Object.entries(CATS).map(([k, c]) => `<option value="${k}" ${k === s.cat ? 'selected' : ''}>${t(c.label)}</option>`).join('')}</select></label></div>
+      <fieldset class="day-pick"><legend>${t('Days')}</legend>${tr.days.map((d, i) => `<label class="pill" style="--c:${DAY_COLORS[i % DAY_COLORS.length]}"><input type="checkbox" name="days" value="${esc(d.id)}" ${s.days.includes(d.id) ? 'checked' : ''}><span>${zh ? `第 ${i + 1} 天` : `Day ${i + 1}`}</span></label>`).join('')}</fieldset>
       <fieldset class="day-pick sub-pick" ${s.cat === 'fashion' || (s.subs || []).length ? '' : 'hidden'}><legend>${t('Fashion styles')}</legend>${Object.keys(FASHION_SUBS).map(k => `<label class="pill"><input type="checkbox" name="subs" value="${k}" ${(s.subs || []).includes(k) ? 'checked' : ''}><span>${esc(subLabel(k))}</span></label>`).join('')}</fieldset>
-      <label>Notes<textarea name="note" rows="3" maxlength="1500">${esc(s.note)}</textarea></label>
-      <details class="more"><summary>More</summary>
-        <label>Japanese name<input name="jp" maxlength="160" value="${esc(s.jp)}"></label>
-        <label>Hours<input name="hours" maxlength="160" value="${esc(s.hours)}"></label>
-        <label>Source<input name="link" type="url" maxlength="500" value="${esc(s.link)}" placeholder="https://…"></label>
+      <label>${t('Notes')}<textarea name="note" rows="3" maxlength="1500">${esc(s.note)}</textarea></label>
+      <details class="more"><summary>${t('More')}</summary>
+        <label>${t('Japanese name')}<input name="jp" maxlength="160" value="${esc(s.jp)}"></label>
+        <label>${t('Hours')}<input name="hours" maxlength="160" value="${esc(s.hours)}"></label>
+        <label>${t('Source')}<input name="link" type="url" maxlength="500" value="${esc(s.link)}" placeholder="https://…"></label>
       </details>
-      ${id ? `<button type="button" class="danger wide" id="del-place">Delete place</button>` : ''}`,
+      ${id ? `<button type="button" class="danger wide" id="del-place">${t('Delete place')}</button>` : ''}`,
     onOpen: root => {
       wireAddHeader(root);
       const readForm = () => {
@@ -546,13 +557,13 @@ function simpleAdd(src = 'link') {
   const defDay = tr.days.some(d => d.id === mapDay) ? mapDay : ''; // the day chip that is active in Overview
   let result = null, run = 0, timer = null;
   openSheet({
-    title: 'Add place', submit: null,
+    title: t('Add place'), submit: null,
     body: `
       ${addHeader('simple', src)}
       ${src === 'photo' ? '' : src === 'text' ? `<label>${t('Paste 小红书 note text')}<textarea id="sa-text" rows="6" placeholder="📍 一鶴 高松店｜骨付鳥&#10;地址：香川県高松市…"></textarea></label>
       <p class="hint">${t('Copy the note’s text in the 小红书 app and paste it here. Nothing is sent to 小红书.')}</p>` : `<label>${t('Paste a link')}<textarea id="sa-text" rows="3" inputmode="url" placeholder="${t('Google Maps link')}"></textarea></label>
       <p class="hint">${t('Paste a Google Maps share link (or its share text). Name, label and location are filled in for you.')}</p>`}
-      <label>Day<select id="sa-day"><option value="">${t('Unassigned day')}</option>${tr.days.map((d, i) => `<option value="${esc(d.id)}" ${defDay === d.id ? 'selected' : ''}>Day ${i + 1} · ${esc(fmtDate(d.date))}</option>`).join('')}</select></label>
+      <label>${t('Day')}<select id="sa-day"><option value="">${t('Unassigned day')}</option>${tr.days.map((d, i) => `<option value="${esc(d.id)}" ${defDay === d.id ? 'selected' : ''}>${typeof language !== 'undefined' && language === 'zh' ? `第 ${i + 1} 天` : `Day ${i + 1}`} · ${esc(fmtDate(d.date))}</option>`).join('')}</select></label>
       ${src !== 'photo' ? '' : `<div class="lens-box"><p class="hint">${t('Not sure what the place is? Send the photo to Google Lens, then type what it finds in the hint box below.')}</p><a class="btn" id="lc-lens" target="_blank" rel="noopener" href="https://lens.google.com/">${t('Open Google Lens')}</a></div>
         <label>${t('Post title')}<input id="lc-title" maxlength="200"></label>
         <label>${t('Hint: area, station or shop name')}<input id="lc-hint" maxlength="100"></label>
@@ -572,7 +583,7 @@ function simpleAdd(src = 'link') {
             <span><input data-sa-name="${i}" value="${esc(p.name)}" placeholder="${t('Place name')}" aria-label="${t('Place name')}">
             <small>${Number.isFinite(p.lat) ? '📍 ' + p.lat.toFixed(4) + ', ' + p.lon.toFixed(4) : t('No location yet')}${p.city ? ' · ' + esc(p.city) : ''}</small>
             ${p.why ? `<small>${esc(p.why)}</small>` : ''}${p.address ? `<small>${esc(p.address)}</small>` : ''}${p.note ? `<small>${esc(p.note.slice(0, 120))}</small>` : ''}</span></label>
-            <select data-sa-cat="${i}" aria-label="${t('Category')}">${Object.entries(CATS).map(([k, c]) => `<option value="${k}" ${k === p.cat ? 'selected' : ''}>${c.label}</option>`).join('')}</select></li>`).join('')}</ul>
+            <select data-sa-cat="${i}" aria-label="${t('Category')}">${Object.entries(CATS).map(([k, c]) => `<option value="${k}" ${k === p.cat ? 'selected' : ''}>${t(c.label)}</option>`).join('')}</select></li>`).join('')}</ul>
           <button type="button" class="primary wide" id="sa-add">${t('Add place')}</button>`;
         out.querySelector('#sa-add').onclick = add;
       };
@@ -652,14 +663,14 @@ function xhsImport() {
   if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
   let parsed = { link: '', places: [] };
   openSheet({
-    title: 'Add place', submit: null,
+    title: t('Add place'), submit: null,
     body: `
       ${addHeader('detailed', 'xhs')}
       <p class="hint">${t('In 小红书, open a note → Share → Copy link, then also copy the note text (long-press). Paste both below. Places marked with 📍 or 店名/地址 are picked up.')}</p>
-      <label>Paste note text<textarea id="xhs-text" rows="7" placeholder="📍 錦市場 · Kyoto&#10;地址：京都市中京区…&#10;https://www.xiaohongshu.com/explore/…"></textarea></label>
-      <div class="pair"><label>Area hint<input id="xhs-area" placeholder="e.g. 京都 / Kyoto"></label>
-        <label>Day<select id="xhs-day"><option value="">${t('Unassigned day')}</option>${tr.days.map((d, i) => `<option value="${esc(d.id)}" ${mapDay === d.id ? 'selected' : ''}>Day ${i + 1} · ${esc(fmtDate(d.date))}</option>`).join('')}</select></label></div>
-      <button type="button" class="wide" id="xhs-parse">Find places</button>
+      <label>${t('Paste note text')}<textarea id="xhs-text" rows="7" placeholder="📍 錦市場 · Kyoto&#10;地址：京都市中京区…&#10;https://www.xiaohongshu.com/explore/…"></textarea></label>
+      <div class="pair"><label>${t('Area hint')}<input id="xhs-area" placeholder="${esc(t('e.g. 京都 / Kyoto'))}"></label>
+        <label>${t('Day')}<select id="xhs-day"><option value="">${t('Unassigned day')}</option>${tr.days.map((d, i) => `<option value="${esc(d.id)}" ${mapDay === d.id ? 'selected' : ''}>${esc(t('Day ' + (i + 1)))} · ${esc(fmtDate(d.date))}</option>`).join('')}</select></label></div>
+      <button type="button" class="wide" id="xhs-parse">${t('Find places')}</button>
       <div id="xhs-out"></div>`,
     onOpen: root => {
       wireAddHeader(root);
@@ -669,11 +680,11 @@ function xhsImport() {
         if (!parsed.places.length) { out.innerHTML = `<p class="hint">${t('No places found in this text. Places are detected from 📍 lines and 地址/店名 labels.')}</p>`; return; }
         out.innerHTML = `<ul class="xhs-list">${parsed.places.map((p, i) => `
           <li><label class="xhs-row"><input type="checkbox" data-xhs="${i}" checked>
-            <span><input data-xhs-name="${i}" value="${esc(p.name)}" aria-label="Place name">
+            <span><input data-xhs-name="${i}" value="${esc(p.name)}" aria-label="${esc(t('Place name'))}">
             ${p.address ? `<small>${esc(p.address)}</small>` : ''}${p.note ? `<small>${esc(p.note.slice(0, 120))}</small>` : ''}</span></label>
-            <select data-xhs-cat="${i}" aria-label="Category">${Object.entries(CATS).map(([k, c]) => `<option value="${k}" ${k === (/[餐食麵面拉麵拉面烏冬乌冬鳥鸟咖啡甜]/.test(p.name + p.note) ? 'food' : 'sights') ? 'selected' : ''}>${c.label}</option>`).join('')}</select></li>`).join('')}</ul>
+            <select data-xhs-cat="${i}" aria-label="${esc(t('Category'))}">${Object.entries(CATS).map(([k, c]) => `<option value="${k}" ${k === (/[餐食麵面拉麵拉面烏冬乌冬鳥鸟咖啡甜]/.test(p.name + p.note) ? 'food' : 'sights') ? 'selected' : ''}>${t(c.label)}</option>`).join('')}</select></li>`).join('')}</ul>
           ${parsed.link ? `<p class="hint">${t('Source')}: ${esc(parsed.link)}</p>` : ''}
-          <button type="button" class="primary wide" id="xhs-add">Add selected places</button>`;
+          <button type="button" class="primary wide" id="xhs-add">${t('Add selected places')}</button>`;
         out.querySelector('#xhs-add').onclick = () => addXhsPlaces(root, parsed);
       };
     }

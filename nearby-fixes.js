@@ -335,7 +335,7 @@
     }
   }
 
-  window.addEventListener('DOMContentLoaded', () => {
+  function startNearbyFixes() {
     const el = body();
     if (el) {
       new MutationObserver(addControls).observe(el, {
@@ -345,5 +345,10 @@
         attributeFilter: ['class']
       });
     }
-  });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', startNearbyFixes, { once: true });
+  } else {
+    queueMicrotask(startNearbyFixes);
+  }
 })();

@@ -30,32 +30,30 @@
 
   async function realPreloadMapAssets(onProgress) {
     const cache = 'caches' in window ? await caches.open('tiles-gl-v2').catch(() => null) : null;
-    const fetchAndCache = async url => {
+    const styleCache = 'caches' in window ? await caches.open('tiles-style-v2').catch(() => null) : null;
+    const fetchAndCache = async (url, targetCache = cache) => {
       try {
-        if (cache) {
-          const hit = await cache.match(url);
+        if (targetCache) {
+          const hit = await targetCache.match(url);
           if (hit) return hit;
         }
         const res = await fetch(url);
-        if (res.ok && cache) await cache.put(url, res.clone());
+        if (res.ok && targetCache) await targetCache.put(url, res.clone());
         return res;
       } catch {
         return null;
       }
     };
 
-    const styleKey = (() => {
-      try { const k = localStorage.getItem('trips.map'); return (k === 'streets' || k === 'normal') ? 'normal' : 'light'; }
-      catch { return 'light'; }
-    })();
-    const styleUrl = styleKey === 'normal'
-      ? 'https://tiles.openfreemap.org/styles/liberty'
+    const isDark = Boolean(window.matchMedia?.('(prefers-color-scheme: dark)')?.matches);
+    const styleUrl = isDark
+      ? 'https://tiles.openfreemap.org/styles/dark'
       : 'https://tiles.openfreemap.org/styles/positron';
 
     onProgress(16);
     const [styleRes, planetRes] = await Promise.all([
-      fetchAndCache(styleUrl),
-      fetchAndCache('https://tiles.openfreemap.org/planet')
+      fetchAndCache(styleUrl, styleCache || cache),
+      fetchAndCache('https://tiles.openfreemap.org/planet', styleCache || cache)
     ]);
     onProgress(30);
 
@@ -165,7 +163,7 @@
     splash.setAttribute('aria-hidden', 'true');
     splash.innerHTML = `
       <div class="launch-card">
-        <img src="icons/slowpoke.png" onerror="this.onerror=null;this.src='slowpoke.png';" alt="" width="108" height="94">
+        <img src="slowpoke.png" alt="" width="108" height="94">
         <strong>Trips</strong>
         <span class="launch-track"><span class="launch-fill"></span></span>
       </div>`;
@@ -279,5 +277,9 @@
 
   window.addEventListener('hashchange', () => setTimeout(() => renderA2hsBanner(false), 60));
   window.addEventListener('langchange', () => setTimeout(() => renderA2hsBanner(true), 20));
-  window.addEventListener('DOMContentLoaded', () => setTimeout(() => renderA2hsBanner(false), 160));
+  if (document.readyState === 'loading') {
+    window.addEventListener('DOMContentLoaded', () => setTimeout(() => renderA2hsBanner(false), 160));
+  } else {
+    setTimeout(() => renderA2hsBanner(false), 160);
+  }
 })();

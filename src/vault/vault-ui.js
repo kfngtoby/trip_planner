@@ -9,6 +9,18 @@ import {
 
 let activeDialog = null;
 
+function isZh() {
+  try {
+    return document.documentElement.lang.startsWith('zh') || localStorage.getItem('trip-lang') === 'zh';
+  } catch {
+    return document.documentElement.lang.startsWith('zh');
+  }
+}
+
+function trTxt(en, zh) {
+  return isZh() ? zh : en;
+}
+
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -55,19 +67,23 @@ function openVaultDialog(mode = 'unlock') {
   form.noValidate = true;
 
   const head = el('div', 'tp-vault-form-head');
-  const title = el('h2', '', mode === 'change' ? 'Change Vault Passcode' : 'Unlock Private Trip Vault');
+  const title = el(
+    'h2',
+    '',
+    mode === 'change' ? trTxt('Change Vault Passcode', '更改保險庫密碼') : trTxt('Unlock Private Trip Vault', '解鎖私密旅程保險庫')
+  );
   title.id = 'tp-vault-dlg-title';
   const closeX = el('button', 'icon-btn', '✕');
   closeX.type = 'button';
-  closeX.setAttribute('aria-label', 'Close');
+  closeX.setAttribute('aria-label', trTxt('Close', '關閉'));
   head.append(title, closeX);
 
   const sub = el(
     'p',
     'tp-vault-sub',
     mode === 'change'
-      ? 'Re-encrypts your private trip locally on this device. Choose 8 or more characters.'
-      : 'Protected locally on this device. Enter your passcode to unlock in read-only mode.'
+      ? trTxt('Re-encrypts your private trip locally on this device. Choose 8 or more characters.', '於此裝置本機重新加密私密旅程，請設定至少 8 個字元。')
+      : trTxt('Protected locally on this device. Enter your passcode to unlock in read-only mode.', '此旅程已於裝置本機加密保護，請輸入密碼以唯讀模式解鎖。')
   );
 
   const buildPwField = (labelTxt, inputId, placeholder) => {
@@ -81,12 +97,12 @@ function openVaultDialog(mode = 'unlock') {
     inp.autocapitalize = 'none';
     inp.spellcheck = false;
     inp.placeholder = placeholder;
-    const eye = el('button', 'tp-vault-eye', 'Show');
+    const eye = el('button', 'tp-vault-eye', trTxt('Show', '顯示'));
     eye.type = 'button';
     eye.addEventListener('click', () => {
       const showing = inp.type === 'text';
       inp.type = showing ? 'password' : 'text';
-      eye.textContent = showing ? 'Show' : 'Hide';
+      eye.textContent = showing ? trTxt('Show', '顯示') : trTxt('Hide', '隱藏');
     });
     row.append(inp, eye);
     wrap.append(row);
@@ -94,12 +110,12 @@ function openVaultDialog(mode = 'unlock') {
   };
 
   const f1 = buildPwField(
-    mode === 'change' ? 'New passcode (min 8 chars)' : 'Passcode',
+    mode === 'change' ? trTxt('New passcode (min 8 chars)', '新密碼（至少 8 個字元）') : trTxt('Passcode', '密碼'),
     'tp-vault-pass-1',
-    mode === 'change' ? 'At least 8 characters' : 'Enter vault passcode'
+    mode === 'change' ? trTxt('At least 8 characters', '至少 8 個字元') : trTxt('Enter vault passcode', '輸入保險庫密碼')
   );
   const f2 = mode === 'change'
-    ? buildPwField('Confirm new passcode', 'tp-vault-pass-2', 'Re-enter passcode')
+    ? buildPwField(trTxt('Confirm new passcode', '確認新密碼'), 'tp-vault-pass-2', trTxt('Re-enter passcode', '再次輸入密碼'))
     : null;
 
   const errEl = el('p', 'tp-vault-error', '');
@@ -107,9 +123,9 @@ function openVaultDialog(mode = 'unlock') {
   errEl.setAttribute('role', 'alert');
 
   const foot = el('div', 'tp-vault-form-foot');
-  const cancelBtn = el('button', '', 'Cancel');
+  const cancelBtn = el('button', '', trTxt('Cancel', '取消'));
   cancelBtn.type = 'button';
-  const submitBtn = el('button', 'primary', mode === 'change' ? 'Update Passcode' : 'Unlock');
+  const submitBtn = el('button', 'primary', mode === 'change' ? trTxt('Update Passcode', '更新密碼') : trTxt('Unlock', '解鎖'));
   submitBtn.id = 'tp-vault-submit';
   submitBtn.type = 'submit';
   foot.append(cancelBtn, submitBtn);
@@ -138,18 +154,18 @@ function openVaultDialog(mode = 'unlock') {
     errEl.textContent = '';
     const v1 = f1.inp.value;
     if (!v1) {
-      errEl.textContent = 'Passcode is required.';
+      errEl.textContent = trTxt('Passcode is required.', '請輸入密碼。');
       f1.inp.focus();
       return;
     }
     if (mode === 'change') {
       if (v1.length < 8) {
-        errEl.textContent = 'Passcode must be at least 8 characters.';
+        errEl.textContent = trTxt('Passcode must be at least 8 characters.', '密碼必須至少 8 個字元。');
         f1.inp.focus();
         return;
       }
       if (v1 !== (f2?.inp.value || '')) {
-        errEl.textContent = 'Passcodes do not match.';
+        errEl.textContent = trTxt('Passcodes do not match.', '兩次輸入的密碼不相符。');
         f2?.inp.focus();
         return;
       }
@@ -157,26 +173,26 @@ function openVaultDialog(mode = 'unlock') {
 
     submitBtn.disabled = true;
     cancelBtn.disabled = true;
-    submitBtn.textContent = mode === 'change' ? 'Encrypting…' : 'Decrypting…';
+    submitBtn.textContent = mode === 'change' ? trTxt('Encrypting…', '正在加密…') : trTxt('Decrypting…', '正在解密…');
     await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 16)));
 
     try {
       if (mode === 'change') {
         await changeVaultPassphrase(v1);
         cleanup();
-        window.toast?.('Vault passcode updated');
+        window.toast?.(trTxt('Vault passcode updated', '保險庫密碼已更新'));
       } else {
         await unlockVault(v1);
         cleanup();
-        window.toast?.('Private vault unlocked (read-only)');
+        window.toast?.(trTxt('Private vault unlocked (read-only)', '私密保險庫已解鎖（唯讀）'));
       }
     } catch {
       errEl.textContent = mode === 'change'
-        ? 'Could not update passcode.'
-        : 'Incorrect passphrase — try again';
+        ? trTxt('Could not update passcode.', '無法更新密碼。')
+        : trTxt('Incorrect passphrase — try again', '密碼不正確，請重試');
       submitBtn.disabled = false;
       cancelBtn.disabled = false;
-      submitBtn.textContent = mode === 'change' ? 'Update Passcode' : 'Unlock';
+      submitBtn.textContent = mode === 'change' ? trTxt('Update Passcode', '更新密碼') : trTxt('Unlock', '解鎖');
       f1.inp.select();
       f1.inp.focus();
     }
@@ -205,8 +221,8 @@ function decorateHomeVault() {
     if (meta) {
       const badge = el('span', 'tp-vault-trip-badge');
       const lbl = el('span', '', tr._vaultId
-        ? (tr.locked ? 'Private · Read-only' : 'Private · Editing')
-        : 'Read-only');
+        ? (tr.locked ? trTxt('Private · Read-only', '私密 · 唯讀') : trTxt('Private · Editing', '私密 · 可編輯'))
+        : trTxt('Read-only', '唯讀'));
       badge.append(lockSvg(!tr.locked, 12), lbl);
       meta.appendChild(badge);
     }
@@ -226,11 +242,11 @@ function decorateHomeVault() {
 
     const copy = el('span', 'tp-vault-copy');
     copy.append(
-      el('strong', '', 'Private Trip Vault'),
-      el('small', '', 'Locked on this device · Tap to unlock')
+      el('strong', '', trTxt('Private Trip Vault', '私密行程保險庫')),
+      el('small', '', trTxt('Locked on this device · Tap to unlock', '已於此裝置鎖定 · 點選解鎖'))
     );
 
-    const cta = el('span', 'tp-vault-cta', 'Unlock');
+    const cta = el('span', 'tp-vault-cta', trTxt('Unlock', '解鎖'));
     card.append(ico, copy, cta);
     card.addEventListener('click', () => openVaultDialog('unlock'));
 
@@ -243,10 +259,10 @@ function decorateHomeVault() {
     const lockBtn = el('button', 'tp-vault-btn primary');
     lockBtn.type = 'button';
     lockBtn.id = 'tp-vault-lock-btn';
-    lockBtn.append(lockSvg(false, 15), el('span', '', 'Lock Vault'));
+    lockBtn.append(lockSvg(false, 15), el('span', '', trTxt('Lock Vault', '鎖定保險庫')));
     lockBtn.addEventListener('click', () => lockVault());
 
-    const passBtn = el('button', 'tp-vault-btn', 'Change Passcode');
+    const passBtn = el('button', 'tp-vault-btn', trTxt('Change Passcode', '更改密碼'));
     passBtn.type = 'button';
     passBtn.id = 'tp-vault-pass-btn';
     passBtn.addEventListener('click', () => openVaultDialog('change'));
@@ -269,13 +285,13 @@ function decorateTripLockBanner() {
   banner.id = 'tp-lock-banner';
 
   const status = el('span', 'tp-lock-status');
-  status.append(lockSvg(!tr.locked, 14), el('span', '', tr.locked ? 'Read-only' : 'Editing unlocked'));
+  status.append(lockSvg(!tr.locked, 14), el('span', '', tr.locked ? trTxt('Read-only', '唯讀') : trTxt('Editing unlocked', '已允許編輯')));
 
   const actions = el('span', 'tp-lock-actions');
   const toggleBtn = el(
     'button',
     `tp-lock-pill${tr.locked ? ' accent' : ''}`,
-    tr.locked ? 'Unlock Editing' : 'Lock Editing'
+    tr.locked ? trTxt('Unlock Editing', '解除編輯鎖定') : trTxt('Lock Editing', '鎖定編輯')
   );
   toggleBtn.type = 'button';
   toggleBtn.id = 'tp-edit-lock-toggle';
@@ -286,7 +302,7 @@ function decorateTripLockBanner() {
     const lockVaultBtn = el('button', 'tp-lock-pill');
     lockVaultBtn.type = 'button';
     lockVaultBtn.id = 'tp-trip-lock-vault-btn';
-    lockVaultBtn.append(lockSvg(false, 13), el('span', '', 'Lock Vault'));
+    lockVaultBtn.append(lockSvg(false, 13), el('span', '', trTxt('Lock Vault', '鎖定保險庫')));
     lockVaultBtn.addEventListener('click', () => lockVault());
     actions.append(lockVaultBtn);
   }
@@ -329,6 +345,10 @@ function installVaultHooks() {
 }
 
 window.addEventListener('tp:vault-change', () => {
+  decorateHomeVault();
+  decorateTripLockBanner();
+});
+window.addEventListener('langchange', () => {
   decorateHomeVault();
   decorateTripLockBanner();
 });

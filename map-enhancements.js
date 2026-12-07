@@ -10,7 +10,7 @@
 
 const GL_STYLES = {
   light: 'https://tiles.openfreemap.org/styles/positron',
-  normal: 'https://tiles.openfreemap.org/styles/liberty'
+  dark: 'https://tiles.openfreemap.org/styles/dark'
 };
 
 const OSM_RASTER_STYLE = {
@@ -386,7 +386,7 @@ async function preloadTripTiles() {
 /* 7. Low-CPU WebGL MapLibre GL JS Overview Map Engine + GPU Retina Category Icon Sprites. */
 let glMap = null, glReady = false, glStyleReady = false, glPendingFit = false;
 let glStyleKey = 'light', glUserPos = null, glUsingRasterFallback = false;
-let glStyleTimer = 0, glResizeObserver = null;
+let glStyleTimer = 0, glResizeObserver = null, glStyleEpoch = 0, glStyleHandledEpoch = -1;
 const glSpriteCache = new Map();
 const origRenderMapTab = typeof renderMapTab === 'function' ? renderMapTab : null;
 const origRefreshPlaces = typeof refreshPlaces === 'function' ? refreshPlaces : null;
@@ -405,11 +405,17 @@ function glClearStyleWatchdog() {
   }
 }
 
+function glCollapseAttrib() {
+  document.querySelectorAll('.maplibregl-ctrl-attrib.maplibregl-compact-show')
+    .forEach((el) => el.classList.remove('maplibregl-compact-show'));
+}
+
 function glMarkMapLoaded() {
   const shell = $('.map-shell');
   if (shell) shell.classList.remove('is-loading');
   const status = $('#map-status');
   if (status && !pickCallback) status.textContent = '';
+  glCollapseAttrib();
   const ov = $('#preload-overlay');
   if (ov && !ov.hidden && !preloadingMap) hidePreloadOverlay(ov, 80);
 }
@@ -421,11 +427,19 @@ function glActivateRasterFallback() {
   glStyleReady = false;
   glReady = false;
   glPendingFit = true;
+  glStyleEpoch++;
   const status = $('#map-status');
   if (status && !pickCallback) status.textContent = t('Switching to standard map tiles…');
   try {
     glMap.setStyle(OSM_RASTER_STYLE);
   } catch {}
+  setTimeout(() => {
+    if (!glMap || !glUsingRasterFallback) return;
+    glStyleReady = true;
+    glEnsureLayers();
+    glSyncSources(false);
+    glMarkMapLoaded();
+  }, 3500);
 }
 
 function glArmStyleWatchdog(timeoutMs = 3500) {
@@ -441,8 +455,48 @@ function glArmStyleWatchdog(timeoutMs = 3500) {
 }
 
 function glGetStyleKey() {
-  try { const k = localStorage.getItem('trips.map'); return (k === 'streets' || k === 'normal') ? 'normal' : 'light'; }
-  catch { return 'light'; }
+  try {
+    return window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ? 'dark' : 'light';
+  } catch {
+    return 'light';
+  }
+}
+
+function glApplyStyle(nextKey) {
+  const key = nextKey === 'dark' ? 'dark' : 'light';
+  glStyleKey = key;
+  if (!glMap) return;
+  const epoch = ++glStyleEpoch;
+  glUsingRasterFallback = false;
+  glStyleReady = false;
+  glReady = false;
+  glPendingFit = false;
+  $('.map-shell')?.classList.add('is-loading');
+  glArmStyleWatchdog(3500);
+  try {
+    glMap.setStyle(GL_STYLES[key]);
+    requestAnimationFrame(() => {
+      if (glMap && glStyleEpoch === epoch && !glStyleReady && glMap.isStyleLoaded?.()) {
+        glClearStyleWatchdog();
+        glStyleReady = true;
+        glStyleHandledEpoch = epoch;
+        glEnsureLayers();
+        glSyncSources(false);
+        glMarkMapLoaded();
+      }
+    });
+  } catch {
+    glActivateRasterFallback();
+  }
+}
+if (typeof window !== 'undefined') {
+  window.__tpApplyMapStyle = glApplyStyle;
+  try {
+    window.matchMedia?.('(prefers-color-scheme: dark)')?.addEventListener?.('change', (ev) => {
+      const nextKey = ev.matches ? 'dark' : 'light';
+      if (glMap && glStyleKey !== nextKey) glApplyStyle(nextKey);
+    });
+  } catch {}
 }
 
 function glDrawCircleBase(ctx, color, selected) {
@@ -835,7 +889,6 @@ window.renderMapTab = function() {
       <div class="map-ctrls" id="map-ctrls">
         <button id="fit-map" class="map-btn">${t('Fit all')}</button>
         <button id="route-toggle" class="map-btn route-toggle" type="button" role="switch" aria-checked="false" aria-pressed="false" aria-label="${t('Numbered route')}"><span class="rt-ico" aria-hidden="true">1·2·3</span></button>
-        <button id="map-style" class="map-btn" type="button"></button>
         <button id="locate" class="map-btn" aria-label="${t('Show my location')}">${locIco}</button>
       </div>
       <div id="preload-overlay" class="preload-overlay" role="status" aria-live="polite" ${showInitOverlay ? '' : 'hidden'}>
@@ -889,6 +942,7 @@ window.renderMapTab = function() {
     const b = e.target.closest('button'); if (!b || b.disabled) return;
     if (b.dataset.cat) { activeCats.has(b.dataset.cat) ? activeCats.delete(b.dataset.cat) : activeCats.add(b.dataset.cat); if (!activeCats.has('fashion')) activeSubs.clear(); }
     else if (b.dataset.find) { const d = overviewDay(tr); if (!d) { toast(t('Add a day first')); return; } discover(tr, d.id, b.dataset.find); return; }
+    else if (b.hasAttribute('data-add-place')) { if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return; simpleAdd(); return; }
     else if (b.hasAttribute('data-cat-none')) { activeCats.clear(); activeSubs.clear(); }
     else return;
     refreshPlaces(true);
@@ -931,11 +985,8 @@ window.renderMapTab = function() {
   };
 
   glStyleKey = glGetStyleKey();
-  const updateStyleBtn = () => {
-    const sb = $('#map-style'), name = glStyleKey === 'light' ? t('Light Map') : t('Normal Map');
-    if (sb) { sb.textContent = name; sb.setAttribute('aria-label', `${t('Map style')}: ${name}`); }
-  };
-  updateStyleBtn();
+  glStyleEpoch++;
+  glStyleHandledEpoch = -1;
 
   const initSpots = filteredSpots(tr).filter(hasCoords);
   const initCenter = initSpots.length ? [initSpots[0].lon, initSpots[0].lat] : [139.7022, 35.6584];
@@ -957,11 +1008,13 @@ window.renderMapTab = function() {
   window.glMap = glMap;
   glMap.touchZoomRotate.disableRotation();
   glMap.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
+  glCollapseAttrib();
 
-  glArmStyleWatchdog(3500);
-
-  glMap.on('style.load', () => {
+  const glOnStyleReady = (fromIdleOrData = false) => {
+    if (!glMap) return;
+    if (fromIdleOrData && glStyleHandledEpoch === glStyleEpoch) return;
     glClearStyleWatchdog();
+    glStyleHandledEpoch = glStyleEpoch;
     glStyleReady = true;
     const fitNow = glPendingFit;
     glPendingFit = false;
@@ -975,17 +1028,26 @@ window.renderMapTab = function() {
       const ov = $('#preload-overlay');
       if (ov && !ov.hidden) hidePreloadOverlay(ov, 120);
     }
-    setTimeout(() => { if (glStyleReady) glMarkMapLoaded(); }, 450);
-  });
+    glMarkMapLoaded();
+    setTimeout(() => { if (glStyleReady) glMarkMapLoaded(); }, 250);
+  };
 
+  glArmStyleWatchdog(3500);
+
+  glMap.on('style.load', () => glOnStyleReady(false));
+  glMap.on('styledata', () => {
+    if (!glStyleReady && glMap?.isStyleLoaded?.()) glOnStyleReady(true);
+  });
   glMap.on('load', () => {
-    glStyleReady = true;
+    glOnStyleReady(true);
     glEnsureLayers();
     glMarkMapLoaded();
   });
 
   glMap.on('idle', () => {
-    if (glStyleReady) {
+    if (!glStyleReady && glMap?.isStyleLoaded?.()) {
+      glOnStyleReady(true);
+    } else if (glStyleReady) {
       glEnsureLayers();
       glMarkMapLoaded();
     }
@@ -1006,6 +1068,7 @@ window.renderMapTab = function() {
   glMap.on('error', (ev) => {
     const status = ev?.error?.status;
     const msg = String(ev?.error?.message || '');
+    if (ev?.error?.name === 'AbortError' || /\babort/i.test(msg)) return;
     const isStyleOrTileFailure = !glStyleReady || status === 0 || status >= 400 || /style|tile|fetch|network|pbf|sprite/i.test(msg);
     if (isStyleOrTileFailure && !glUsingRasterFallback && !glStyleReady) {
       glActivateRasterFallback();
@@ -1047,19 +1110,6 @@ window.renderMapTab = function() {
     else window.focusSpot(id, true);
   });
 
-  $('#map-style').onclick = () => {
-    glStyleKey = glStyleKey === 'light' ? 'normal' : 'light';
-    try { localStorage.setItem('trips.map', glStyleKey); } catch {}
-    updateStyleBtn();
-    glUsingRasterFallback = false;
-    glStyleReady = false;
-    glReady = false;
-    glPendingFit = false;
-    $('.map-shell')?.classList.add('is-loading');
-    glArmStyleWatchdog(3500);
-    glMap?.setStyle(GL_STYLES[glStyleKey]);
-  };
-
   refreshPlaces(false);
   if (pendingFocus) {
     const id = pendingFocus;
@@ -1078,7 +1128,7 @@ window.renderMapTab = function() {
 /* 8. Split Stop Row Days Tab: [Fixed Time Slot] | [Hold-to-Drag & Tap-to-Expand Event Card] */
 function compactDayCard(tr, d, i, isOpen) {
   const color = DAY_COLORS[i % DAY_COLORS.length], spots = daySpots(tr, d), route = gmapsRouteUrl(spots);
-  const isToday = d.date === todayIso();
+  const isToday = d.date === todayIso(), zh = typeof language !== 'undefined' && language === 'zh';
   const stopItems = d.items.length ? `<ol class="stops compact-stops">${d.items.map((it, ix) => {
     const s = it.spotId && tr.spots.find(x => x.id === it.spotId), k = stopCat(tr, it);
     const key = `${d.id}|${it.id}`;
@@ -1096,7 +1146,7 @@ function compactDayCard(tr, d, i, isOpen) {
             <span class="stop-title-col">
               <span class="stop-name user-text">${esc(L(it, 'title') || '—')}</span>
               <span class="stop-sub-meta">
-                <span class="cat-badge sm" style="--c:${CATS[k].color}" title="${esc(CATS[k].label)}">${catIcon(k, 12)}</span>
+                <span class="cat-badge sm" style="--c:${CATS[k].color}" title="${esc(t(CATS[k].label))}">${catIcon(k, 12)}</span>
                 ${legDist ? `<span class="leg-pill" aria-hidden="true">${esc(legDist)}</span>` : ''}
               </span>
             </span>
@@ -1118,9 +1168,9 @@ function compactDayCard(tr, d, i, isOpen) {
 
   return `<section class="day compact-day ${isOpen ? 'open' : ''}" id="day-${esc(d.id)}" style="--c:${color}">
     <div class="day-bar"><button class="day-head" data-toggle-day="${esc(d.id)}" aria-expanded="${isOpen}" aria-controls="body-${esc(d.id)}">
-      <span class="day-num"><span>Day ${i + 1}</span><small>${esc(fmtDate(d.date))}</small></span>
+      <span class="day-num"><span>${zh ? `第 ${i + 1} 天` : `Day ${i + 1}`}</span><small>${esc(fmtDate(d.date))}</small></span>
       <span class="day-sum"><strong class="user-text">${esc(L(d, 'title') || L(d, 'place') || '—')}</strong>
-        <small>${d.place && d.title ? `<span class="user-text">${esc(L(d, 'place'))}</span> · ` : ''}${d.items.length} <span>${t('stops')}</span>${dayStats(tr, d)}${isToday ? ' · <b class="today">●</b>' : ''}</small></span>
+        <small>${d.place && d.title ? `<span class="user-text">${esc(L(d, 'place'))}</span> · ` : ''}${d.items.length}\u00A0<span>${t('stops')}</span>${dayStats(tr, d)}${isToday ? ' · <b class="today">●</b>' : ''}</small></span>
       <span class="chev" aria-hidden="true"></span>
     </button>
     <span class="day-icons"><button type="button" class="icon-btn" data-edit-day="${esc(d.id)}" aria-label="${t('Edit day')}" title="${t('Edit day')}">${PEN}</button></span></div>
@@ -1176,12 +1226,14 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
 
   if (typeof renderDaysTab === 'function') {
     window.renderDaysTab = function() {
-      const tr = trip(), open = openSet();
+      const tr = trip(), open = openSet(), zh = typeof language !== 'undefined' && language === 'zh';
       if (daysFilter !== 'all' && !tr.days.some(d => d.id === daysFilter)) daysFilter = 'all';
       const selIdx = daysFilter === 'all' ? 0 : (tr.days.findIndex(d => d.id === daysFilter) + 1);
       const selDay = selIdx > 0 ? tr.days[selIdx - 1] : null;
-      const selColor = selIdx > 0 ? DAY_COLORS[(selIdx - 1) % DAY_COLORS.length] : '#0a7a5c';
-      const sliderTitle = selDay ? `Day ${selIdx} · ${fmtDate(selDay.date)}` : `${t('All')} (${tr.days.length} ${t('Days')})`;
+      const selColor = selIdx > 0 ? DAY_COLORS[(selIdx - 1) % DAY_COLORS.length] : 'var(--accent)';
+      const sliderTitle = selDay
+        ? `${zh ? `第 ${selIdx} 天` : `Day ${selIdx}`} · ${fmtDate(selDay.date)}`
+        : `${t('All')} (${tr.days.length} ${zh ? '天' : 'days'})`;
       const sliderSub = selDay ? (L(selDay, 'title') || L(selDay, 'place') || '') : '';
 
       const renderDayBodyList = () => {
@@ -1212,7 +1264,7 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
             <input id="days-range" class="days-range sr-only" type="range" min="0" max="${tr.days.length}" step="1" value="${selIdx}" aria-label="${t('Filter by day')}">
             <div class="days-ticks" id="days-ticks">
               <button type="button" class="days-tick ${selIdx === 0 ? 'on' : ''}" data-day-idx="0">${t('All')}</button>
-              ${tr.days.map((d, i) => `<button type="button" class="days-tick ${selIdx === i + 1 ? 'on' : ''}" style="--c:${DAY_COLORS[i % DAY_COLORS.length]}" data-day-idx="${i + 1}">D${i + 1}</button>`).join('')}
+              ${tr.days.map((d, i) => `<button type="button" class="days-tick ${selIdx === i + 1 ? 'on' : ''}" style="--c:${DAY_COLORS[i % DAY_COLORS.length]}" data-day-idx="${i + 1}">${zh ? `第${i + 1}天` : `D${i + 1}`}</button>`).join('')}
             </div>
           </div>` : `<div class="days-inline-actions" hidden><button id="exp-all" class="text-btn">${t('Expand all')}</button><button id="col-all" class="text-btn">${t('Collapse all')}</button></div>`}
         </div>
@@ -1233,15 +1285,16 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
       };
 
       const applyIdx = idx => {
+        const zhNow = typeof language !== 'undefined' && language === 'zh';
         const clamped = Math.max(0, Math.min(tr.days.length, idx));
         daysFilter = clamped === 0 ? 'all' : tr.days[clamped - 1].id;
         if (clamped > 0) open.add(daysFilter);
         const d = clamped > 0 ? tr.days[clamped - 1] : null;
-        const c = clamped > 0 ? DAY_COLORS[(clamped - 1) % DAY_COLORS.length] : '#0a7a5c';
+        const c = clamped > 0 ? DAY_COLORS[(clamped - 1) % DAY_COLORS.length] : 'var(--accent)';
         const wrap = $('.days-slider-wrap');
         if (wrap) wrap.style.setProperty('--c', c);
         const lbl = $('#days-slider-label'), sub = $('#days-slider-sub'), rng = $('#days-range');
-        if (lbl) lbl.textContent = d ? `Day ${clamped} · ${fmtDate(d.date)}` : `${t('All')} (${tr.days.length} ${t('Days')})`;
+        if (lbl) lbl.textContent = d ? `${zhNow ? `第 ${clamped} 天` : `Day ${clamped}`} · ${fmtDate(d.date)}` : `${t('All')} (${tr.days.length} ${zhNow ? '天' : 'days'})`;
         if (sub) sub.textContent = d ? (L(d, 'title') || L(d, 'place') || '') : '';
         if (rng && +rng.value !== clamped) rng.value = String(clamped);
         $$('#days-ticks .days-tick').forEach(b => b.classList.toggle('on', +b.dataset.dayIdx === clamped));
@@ -1284,7 +1337,8 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
   window.renderTrip = function() {
     const tr = trip();
     if (!tr) return;
-    document.title = tr.name;
+    document.title = L(tr, 'name');
+    const canShare = typeof syncEnabled === 'function' && syncEnabled() && !tr._vaultId;
     const needShell = mountedTripId !== tr.id || !$('#trip-panels');
     if (needShell) {
       window.destroyMap(true);
@@ -1294,20 +1348,22 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
       daysFilter = 'all';
       $('#app').innerHTML = `
         <header class="bar trip-bar">
-          <a class="icon-btn back" href="#/" aria-label="All trips">${ICO_BACK}</a>
-          <div class="title-wrap" id="title-wrap"><button class="bar-title trip-title user-text" id="trip-title" aria-label="Rename trip">${esc(tr.name)}</button></div>
-          <button class="icon-btn" data-trip-menu="${esc(tr.id)}" aria-label="Trip options">${ICO_MORE}</button>
+          <a class="icon-btn back" href="#/" aria-label="${t('All trips')}">${ICO_BACK}</a>
+          <div class="title-wrap" id="title-wrap"><button class="bar-title trip-title user-text" id="trip-title" aria-label="${t('Rename trip')}">${esc(L(tr, 'name'))}</button></div>
+          ${canShare ? `<button class="icon-btn" id="trip-share-btn" data-trip-share="${esc(tr.id)}" aria-label="${t('Share trip')}">${ICO_SHARE}</button>` : ''}
+          <button class="icon-btn" data-trip-menu="${esc(tr.id)}" aria-label="${t('Trip options')}">${ICO_MORE}</button>
         </header>
         <div id="trip-panels">
           <main data-panel="map" class="view view-map" hidden></main>
           <main data-panel="days" class="view view-days" hidden></main>
           <main data-panel="expenses" class="view view-expenses" hidden></main>
         </div>
-        <nav class="tabbar" role="tablist" aria-label="Trip views">
+        <nav class="tabbar" role="tablist" aria-label="${t('Trip views')}">
           ${[['map', 'Overview', ICO_TAB_MAP], ['days', 'Days', ICO_TAB_DAYS], ['expenses', 'Expenses', ICO_TAB_EXP]].map(([k, label, ico]) =>
-            `<a role="tab" href="#/trip/${esc(tr.id)}/${k}" aria-selected="${current.tab === k}"><span aria-hidden="true" class="tab-ico">${ico}</span><span>${label}</span></a>`).join('')}
+            `<a role="tab" href="#/trip/${esc(tr.id)}/${k}" aria-selected="${current.tab === k}"><span aria-hidden="true" class="tab-ico">${ico}</span><span>${t(label)}</span></a>`).join('')}
         </nav>`;
       $('#trip-title').onclick = inlineRename;
+      $('#trip-share-btn')?.addEventListener('click', () => { if (typeof shareTripSheet === 'function') shareTripSheet(tr.id); });
     }
 
     activatePanel(current.tab);
@@ -1348,6 +1404,54 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
         mountedTabs.expenses = true;
         tabDirty.expenses = false;
       }
+    }
+  };
+
+  window.__tpRefreshTripLanguage = function() {
+    const tr = trip();
+    if (!tr || !$('#trip-panels')) return;
+    document.title = L(tr, 'name');
+    tabDirty.map = tabDirty.days = tabDirty.expenses = true;
+    const backBtn = $('.bar.trip-bar .back');
+    if (backBtn) backBtn.setAttribute('aria-label', t('All trips'));
+    const titleBtn = $('#trip-title');
+    if (titleBtn) {
+      titleBtn.textContent = L(tr, 'name');
+      titleBtn.setAttribute('aria-label', t('Rename trip'));
+    }
+    const shareBtn = $('#trip-share-btn');
+    if (shareBtn) shareBtn.setAttribute('aria-label', t('Share trip'));
+    const menuBtn = $('.bar.trip-bar [data-trip-menu]');
+    if (menuBtn) menuBtn.setAttribute('aria-label', t('Trip options'));
+    const tabNav = $('.tabbar');
+    if (tabNav) tabNav.setAttribute('aria-label', t('Trip views'));
+    const tabNames = { map: 'Overview', days: 'Days', expenses: 'Expenses' };
+    $$('.tabbar a').forEach(a => {
+      const k = a.getAttribute('href')?.split('/').pop();
+      const sp = a.querySelector('span:last-child');
+      if (k && tabNames[k] && sp) sp.textContent = t(tabNames[k]);
+    });
+    if (current.tab === 'map') {
+      const fit = $('#fit-map'); if (fit) fit.textContent = t('Fit all');
+      const rt = $('#route-toggle'); if (rt) rt.setAttribute('aria-label', t('Numbered route'));
+      const loc = $('#locate'); if (loc) loc.setAttribute('aria-label', t('Show my location'));
+      const ps = $('#place-search');
+      if (ps) { ps.placeholder = t('Search'); ps.setAttribute('aria-label', t('Search spots')); }
+      const wb = $('#week-bar'); if (wb) wb.setAttribute('aria-label', t('Filter by day'));
+      const cl = $('#cat-legend'); if (cl) cl.setAttribute('aria-label', t('Categories'));
+      renderWeekBar();
+      refreshPlaces(false);
+      if (activeSpotId && typeof glShowSpotCard === 'function' && !$('#spot-card')?.hidden) glShowSpotCard(activeSpotId);
+      mountedTabs.map = true;
+      tabDirty.map = false;
+    } else if (current.tab === 'days') {
+      renderDaysTab();
+      mountedTabs.days = true;
+      tabDirty.days = false;
+    } else if (current.tab === 'expenses') {
+      renderExpensesTab();
+      mountedTabs.expenses = true;
+      tabDirty.expenses = false;
     }
   };
 })();

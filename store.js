@@ -566,7 +566,9 @@ let sheetHandlers = null;
 function openSheet(opts) {
   const dlg = $('#sheet');
   sheetHandlers = opts;
-  $('#sheet-title').textContent = opts.title;
+  const titleEl = $('#sheet-title');
+  titleEl.classList.toggle('user-text', Boolean(opts.titleUserText));
+  titleEl.textContent = opts.title;
   const body = $('#sheet-body');
   body.onclick = body.oninput = body.onchange = null; // drop handlers left by the previous sheet
   body.innerHTML = opts.body;

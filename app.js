@@ -30,6 +30,7 @@ const ICO_TAB_DAYS = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none
 const ICO_TAB_EXP = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 10h18M7 15h3"/></svg>';
 const ICO_LOCK_SM = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
 const ICO_UNLOCK_SM = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.6"/></svg>';
+const ICO_SHARE = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>';
 
 const langToggle = () => `<div class="language" role="group" aria-label="Language"><button type="button" data-lang="en">EN</button><button type="button" data-lang="zh">中文</button></div>`;
 
@@ -41,24 +42,25 @@ function tripDates(trip) {
 }
 function renderHome() {
   document.title = t('My trips');
+  const zh = typeof language !== 'undefined' && language === 'zh';
   const trips = [...db.trips].sort((a, b) => (a.days[0]?.date || '9').localeCompare(b.days[0]?.date || '9'));
   $('#app').innerHTML = `
-    <header class="bar bar-home"><h1 class="bar-title">My trips</h1>${langToggle()}</header>
+    <header class="bar bar-home"><h1 class="bar-title">${t('My trips')}</h1>${langToggle()}</header>
     <main class="home">
       <div id="account-slot"></div>
       ${trips.length ? `<ul class="trip-list">${trips.map(tr => `
         <li class="trip-row">
           <a class="trip-link" href="#/trip/${esc(tr.id)}/map">
-            <span class="trip-name user-text">${esc(tr.name)}</span>
-            <span class="trip-meta"><span>${esc(tripDates(tr))}</span><span>${tr.days.length} <span>${t('Days')}</span></span><span>${esc(tr.currency)} ${money(tripTotal(tr))}</span></span>
+            <span class="trip-name user-text">${esc(L(tr, 'name'))}</span>
+            <span class="trip-meta"><span>${esc(tripDates(tr))}</span><span>${tr.days.length} <span>${zh ? '天' : 'days'}</span></span><span>${esc(tr.currency)} ${money(tripTotal(tr))}</span></span>
           </a>
-          <button class="icon-btn" data-trip-menu="${esc(tr.id)}" aria-label="Trip options">${ICO_MORE}</button>
+          <button class="icon-btn" data-trip-menu="${esc(tr.id)}" aria-label="${t('Trip options')}">${ICO_MORE}</button>
           <span class="trip-strip">${tr.days.map((d, i) => `<i style="--c:${DAY_COLORS[i % DAY_COLORS.length]}"></i>`).join('')}</span>
         </li>`).join('')}</ul>`
-      : `<p class="empty">No trips yet. Create one to start planning.</p>`}
-      <div class="home-tools"><button id="import-trip" class="text-btn">Import trip backup</button><input id="import-file" type="file" accept=".json,application/json" hidden></div>
+      : `<p class="empty">${t('No trips yet. Create one to start planning.')}</p>`}
+      <div class="home-tools"><button id="import-trip" class="text-btn">${t('Import trip backup')}</button><input id="import-file" type="file" accept=".json,application/json" hidden></div>
     </main>
-    <div class="bottom-action"><button class="primary wide" id="new-trip">New trip</button></div>`;
+    <div class="bottom-action"><button class="primary wide" id="new-trip">${t('New trip')}</button></div>`;
   $('#new-trip').onclick = () => tripForm();
   $('#import-trip').onclick = () => $('#import-file').click();
   $('#import-file').onchange = importTrip;
@@ -69,14 +71,14 @@ function tripForm(trip) {
   const editing = !!trip;
   if (editing && typeof guardTripUnlocked === 'function' && !guardTripUnlocked(trip)) return;
   openSheet({
-    title: editing ? 'Rename trip' : 'New trip',
-    submit: editing ? 'Save' : 'Create trip',
+    title: editing ? t('Rename trip') : t('New trip'),
+    submit: editing ? t('Save') : t('Create trip'),
     body: `
-      <label>Trip name<input name="name" required maxlength="80" value="${esc(trip?.name || '')}" placeholder="e.g. Kyoto Autumn Trip"></label>
-      ${editing ? `<label>Currency<input name="currency" maxlength="5" value="${esc(trip.currency)}"></label>` : `
-      <div class="pair"><label>Start date<input name="start" type="date" required value="${todayIso()}"></label>
-      <label>Number of days<input name="count" type="number" min="1" max="60" value="4" required inputmode="numeric"></label></div>
-      <label>Currency<input name="currency" maxlength="5" value="JPY"></label>`}`,
+      <label>${t('Trip name')}<input name="name" required maxlength="80" value="${esc(trip?.name || '')}" placeholder="e.g. Kyoto Autumn Trip"></label>
+      ${editing ? `<label>${t('Currency')}<input name="currency" maxlength="5" value="${esc(trip.currency)}"></label>` : `
+      <div class="pair"><label>${t('Start date')}<input name="start" type="date" required value="${todayIso()}"></label>
+      <label>${t('Number of days')}<input name="count" type="number" min="1" max="60" value="4" required inputmode="numeric"></label></div>
+      <label>${t('Currency')}<input name="currency" maxlength="5" value="JPY"></label>`}`,
     onOpen: root => root.querySelector('[name=name]').focus(),
     onSubmit: f => {
       const name = f.get('name').trim(); if (!name) return sheetError('A name is required.');
@@ -84,35 +86,50 @@ function tripForm(trip) {
       if (editing) { Object.assign(trip, { name, currency }); saveDb(); route(); return; }
       const count = Math.min(60, Math.max(1, parseInt(f.get('count'), 10) || 1));
       const start = f.get('start') || todayIso();
-      const nt = { id: uid('trip'), name, currency, members: [{ id: uid('m'), name: 'You' }], spots: [], expenses: [], settlements: [],
+      const nt = { id: uid('trip'), name, currency, members: [{ id: uid('m'), name: t('You') }], spots: [], expenses: [], settlements: [],
         days: Array.from({ length: count }, (_, i) => ({ id: uid('d'), date: addDays(start, i), title: '', place: '', items: [] })) };
       db.trips.push(nt); saveDb(); closeSheet(); go(`#/trip/${nt.id}/days`);
     }
   });
 }
 
+function tripIoMenu(id) {
+  const trip = getTrip(id); if (!trip) return;
+  openSheet({
+    title: t('Import & Export'), submit: null,
+    body: `<div class="menu">
+      <p class="menu-section-head">${t('Days')}</p>
+      <button type="button" data-act="csv-in">${t('Import')} (${t('Days')} CSV)</button>
+      <button type="button" data-act="xlsx-out" ${trip.days.length ? '' : 'disabled'}>${t('Export Excel')} (${t('Days')})</button>
+      <p class="menu-section-head">${t('Expenses')}</p>
+      <button type="button" data-act="exp-in">${t('Import / template')} (${t('Expenses')})</button>
+      <button type="button" data-act="exp-out" ${trip.expenses.length ? '' : 'disabled'}>${t('Export Excel')} (${t('Expenses')})</button>
+      <p class="menu-section-head">${t('Download backup')}</p>
+      <button type="button" data-act="export">${t('Export trip backup (.json)')}</button>
+      <button type="button" data-act="kml">${t('Export for Google My Maps (KML)')}</button></div>`,
+    onOpen: root => root.onclick = e => {
+      const act = e.target.closest('[data-act]')?.dataset.act; if (!act) return;
+      if (act === 'csv-in') { closeSheet(); if (typeof csvImportSheet === 'function') csvImportSheet(trip); return; }
+      if (act === 'xlsx-out') { closeSheet(); if (typeof xlsxExport === 'function') xlsxExport(trip); return; }
+      if (act === 'exp-in') { closeSheet(); if (typeof expImportSheet === 'function') expImportSheet(trip); return; }
+      if (act === 'exp-out') { closeSheet(); if (typeof expXlsxExport === 'function') expXlsxExport(trip); return; }
+      if (act === 'export') { download(`${slug(trip.name)}.json`, JSON.stringify({ version: 3, trip }, null, 2)); closeSheet(); return; }
+      if (act === 'kml') { exportKml(trip); closeSheet(); return; }
+    }
+  });
+}
+
 function tripMenu(id) {
   const trip = getTrip(id); if (!trip) return;
-  const canSync = typeof syncEnabled === 'function' && syncEnabled() && !trip._vaultId;
   openSheet({
-    title: trip.name, submit: null,
+    title: L(trip, 'name'), titleUserText: true, submit: null,
     body: `<div class="menu">
-      <div class="menu-lang-row"><span>${t('Language')}</span>${langToggle()}</div>
-      <p class="menu-section-head">${t('Trip options')}</p>
-      <button data-act="toggle-lock">${trip.locked ? ICO_UNLOCK_SM : ICO_LOCK_SM}<span>${trip.locked ? 'Unlock editing' : 'Lock editing (read-only)'}</span></button>
-      ${trip._vaultId ? `<button data-act="lock-vault">${ICO_LOCK_SM}<span>Lock private vault</span></button>` : ''}
-      ${canSync ? `<button data-act="share">${trip.shareId ? `${t('Share')} · ${esc(trip.shareId)}` : t('Share')}</button>` : ''}
-      <button data-act="rename">Rename trip</button>
-      <button data-act="duplicate">Duplicate trip</button>
-      <p class="menu-section-head">${t('Import')} &amp; ${t('Export')}</p>
-      <button data-act="csv-in">${t('Import')} (${t('Days')} CSV)</button>
-      <button data-act="xlsx-out" ${trip.days.length ? '' : 'disabled'}>${t('Export Excel')} (${t('Days')})</button>
-      <button data-act="exp-in">${t('Import / template')} (${t('Expenses')})</button>
-      <button data-act="exp-out" ${trip.expenses.length ? '' : 'disabled'}>${t('Export Excel')} (${t('Expenses')})</button>
-      <button data-act="export">Export trip backup (.json)</button>
-      <button data-act="kml">Export for Google My Maps (KML)</button>
-      <button data-act="pro">Trip Companion Pro</button>
-      ${trip._vaultId ? '' : `<button data-act="delete" class="danger">Delete trip</button>`}</div>`,
+      <button type="button" data-act="toggle-lock">${trip.locked ? ICO_UNLOCK_SM : ICO_LOCK_SM}<span>${trip.locked ? t('Unlock editing') : t('Lock editing (read-only)')}</span></button>
+      ${trip._vaultId ? `<button type="button" data-act="lock-vault">${ICO_LOCK_SM}<span>${t('Lock private vault')}</span></button>` : ''}
+      <button type="button" data-act="rename">${t('Rename trip')}</button>
+      <button type="button" data-act="duplicate">${t('Duplicate trip')}</button>
+      <button type="button" data-act="io" class="menu-sub-btn"><span>${t('Import & Export')}</span><span class="chev-r" aria-hidden="true">›</span></button>
+      ${trip._vaultId ? '' : `<button type="button" data-act="delete" class="danger">${t('Delete trip')}</button>`}</div>`,
     onOpen: root => root.onclick = e => {
       const act = e.target.closest('[data-act]')?.dataset.act; if (!act) return;
       if (act === 'toggle-lock') {
@@ -126,20 +143,26 @@ function tripMenu(id) {
         window.__tpVault?.lock?.();
         return;
       }
-      if (act === 'share') { closeSheet(); if (typeof shareTripSheet === 'function') shareTripSheet(id); return; }
       if (act === 'rename') { if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(trip)) return; tripForm(trip); return; }
-      if (act === 'csv-in') { closeSheet(); if (typeof csvImportSheet === 'function') csvImportSheet(trip); return; }
-      if (act === 'xlsx-out') { closeSheet(); if (typeof xlsxExport === 'function') xlsxExport(trip); return; }
-      if (act === 'exp-in') { closeSheet(); if (typeof expImportSheet === 'function') expImportSheet(trip); return; }
-      if (act === 'exp-out') { closeSheet(); if (typeof expXlsxExport === 'function') expXlsxExport(trip); return; }
-      if (act === 'pro') { closeSheet(); window.__tpOpenPaywall?.('menu'); return; }
-      if (act === 'duplicate') { const c = structuredClone(trip); c.id = uid('trip'); delete c._vaultId; c.locked = false; c.name = trip.name + ' (copy)'; db.trips.push(c); saveDb(); closeSheet(); route(); }
-      if (act === 'export') download(`${slug(trip.name)}.json`, JSON.stringify({ version: 3, trip }, null, 2));
-      if (act === 'kml') exportKml(trip);
+      if (act === 'io') { tripIoMenu(id); return; }
+      if (act === 'duplicate') {
+        const c = structuredClone(trip);
+        c.id = uid('trip');
+        delete c._vaultId;
+        delete c.shareId;
+        delete c.shareMode;
+        delete c.shareOwnerUid;
+        c.locked = false;
+        c.name = trip.name + ' (copy)';
+        if (c.zh?.name) c.zh.name = c.zh.name + '（複本）';
+        if (c.zh?._name) c.zh._name = c.name;
+        db.trips.push(c); saveDb(); closeSheet(); route();
+        return;
+      }
       if (act === 'delete') {
         if (trip._vaultId) return toast('Private vault trips cannot be deleted here — use Lock private vault.');
         if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(trip)) return;
-        if (confirm(`${t('Delete trip')}: “${trip.name}”?`)) { db.trips = db.trips.filter(x => x.id !== id); if (typeof syncDeleteTrip === 'function') syncDeleteTrip(id); saveDb(); closeSheet(); go('#/'); }
+        if (confirm(`${t('Delete trip')}: “${L(trip, 'name')}”?`)) { db.trips = db.trips.filter(x => x.id !== id); if (typeof syncDeleteTrip === 'function') syncDeleteTrip(id); saveDb(); closeSheet(); go('#/'); }
       }
     }
   });
@@ -172,19 +195,22 @@ const trip = () => getTrip(current.tripId);
 
 function renderTrip() {
   const tr = trip();
-  document.title = tr.name;
+  const canShare = typeof syncEnabled === 'function' && syncEnabled() && !tr._vaultId;
+  document.title = L(tr, 'name');
   $('#app').innerHTML = `
     <header class="bar trip-bar">
-      <a class="icon-btn back" href="#/" aria-label="All trips">${ICO_BACK}</a>
-      <div class="title-wrap" id="title-wrap"><button class="bar-title trip-title user-text" id="trip-title" aria-label="Rename trip">${esc(tr.name)}</button></div>
-      <button class="icon-btn" data-trip-menu="${esc(tr.id)}" aria-label="Trip options">${ICO_MORE}</button>
+      <a class="icon-btn back" href="#/" aria-label="${t('All trips')}">${ICO_BACK}</a>
+      <div class="title-wrap" id="title-wrap"><button class="bar-title trip-title user-text" id="trip-title" aria-label="${t('Rename trip')}">${esc(L(tr, 'name'))}</button></div>
+      ${canShare ? `<button class="icon-btn" id="trip-share-btn" data-trip-share="${esc(tr.id)}" aria-label="${t('Share trip')}">${ICO_SHARE}</button>` : ''}
+      <button class="icon-btn" data-trip-menu="${esc(tr.id)}" aria-label="${t('Trip options')}">${ICO_MORE}</button>
     </header>
     <main id="view" class="view view-${current.tab}"></main>
-    <nav class="tabbar" role="tablist" aria-label="Trip views">
+    <nav class="tabbar" role="tablist" aria-label="${t('Trip views')}">
       ${[['map', 'Overview', ICO_TAB_MAP], ['days', 'Days', ICO_TAB_DAYS], ['expenses', 'Expenses', ICO_TAB_EXP]].map(([k, label, ico]) =>
-        `<a role="tab" href="#/trip/${esc(tr.id)}/${k}" aria-selected="${current.tab === k}"><span aria-hidden="true" class="tab-ico">${ico}</span><span>${label}</span></a>`).join('')}
+        `<a role="tab" href="#/trip/${esc(tr.id)}/${k}" aria-selected="${current.tab === k}"><span aria-hidden="true" class="tab-ico">${ico}</span><span>${t(label)}</span></a>`).join('')}
     </nav>`;
   $('#trip-title').onclick = inlineRename;
+  $('#trip-share-btn')?.addEventListener('click', () => { if (typeof shareTripSheet === 'function') shareTripSheet(tr.id); });
   if (current.tab === 'map') renderMapTab();
   if (current.tab === 'days') renderDaysTab();
   if (current.tab === 'expenses') renderExpensesTab();
@@ -234,7 +260,7 @@ function undoToast(msg, snap) {
 const dayCost = (tr, d) => tr.expenses.reduce((n, e) => e.dayId === d.id ? n + e.amount : n, 0);
 function dayStats(tr, d) {
   const pts = d.items.map(it => itemSpot(tr, it)).filter(Boolean), km = pathKm(pts), cost = dayCost(tr, d);
-  return (pts.length > 1 ? ` · ≈${fmtKm(km)}` : '') + (cost ? ` · ${esc(tr.currency)} ${money(cost)}` : '');
+  return (pts.length > 1 ? ` · ≈${fmtKm(km)}` : '') + (cost ? ` · ${esc(tr.currency)}\u00A0${money(cost)}` : '');
 }
 function legHtml(tr, d, ix) {
   const a = ix && itemSpot(tr, d.items[ix - 1]), b = itemSpot(tr, d.items[ix]);
@@ -385,24 +411,24 @@ function itemForm(dayId, itemId) {
   if (!d) return;
   const it = itemId ? d.items.find(x => x.id === itemId) : { time: '', title: '', note: '', spotId: '' };
   openSheet({
-    title: itemId ? 'Edit stop' : 'Add stop', submit: 'Save',
-    body: `<div class="pair pair-time"><label>Time<input name="time" maxlength="40" value="${esc(it.time)}" placeholder="09:00"></label>
-      <label>Title<input name="title" required maxlength="160" value="${esc(it.title)}"></label></div>
-      <label>Notes<textarea name="note" rows="3" maxlength="1500">${esc(it.note)}</textarea></label>
-      <label>${t('Type')}<select name="cat"><option value="">${t('Auto')}</option>${Object.entries(CATS).map(([k, c]) => `<option value="${k}" ${k === it.cat ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}</select></label>
+    title: itemId ? t('Edit stop') : t('Add stop'), submit: t('Save'),
+    body: `<div class="pair pair-time"><label>${t('Time')}<input name="time" maxlength="40" value="${esc(it.time)}" placeholder="09:00"></label>
+      <label>${t('Title')}<input name="title" required maxlength="160" value="${esc(it.title)}"></label></div>
+      <label>${t('Notes')}<textarea name="note" rows="3" maxlength="1500">${esc(it.note)}</textarea></label>
+      <label>${t('Type')}<select name="cat"><option value="">${t('Auto')}</option>${Object.entries(CATS).map(([k, c]) => `<option value="${k}" ${k === it.cat ? 'selected' : ''}>${esc(t(c.label))}</option>`).join('')}</select></label>
       <div class="place-pick" id="place-pick"><label for="pp-q">${t('Map place')}</label>
         <input type="hidden" name="spotId" value="${esc(it.spotId || '')}">
         <div class="pp-chip" id="pp-chip" hidden></div>
         <input id="pp-q" class="pp-q" type="search" autocomplete="off" autocapitalize="off" enterkeyhint="search" placeholder="${esc(t('Search saved places, or type a new one'))}">
         <ul class="pp-list" id="pp-list" role="listbox" hidden></ul>
         <small class="field-hint">${t('Links this stop to a pin on the map. Leave empty for a plain stop.')}</small></div>
-      <label>Day<select name="dayId">${tr.days.map((x, i) => `<option value="${esc(x.id)}" ${x.id === d.id ? 'selected' : ''}>Day ${i + 1} · ${esc(fmtDate(x.date))}</option>`).join('')}</select></label>
+      <label>${t('Day')}<select name="dayId">${tr.days.map((x, i) => `<option value="${esc(x.id)}" ${x.id === d.id ? 'selected' : ''}>${typeof language !== 'undefined' && language === 'zh' ? `第 ${i + 1} 天` : `Day ${i + 1}`} · ${esc(fmtDate(x.date))}</option>`).join('')}</select></label>
       <p class="field-hint">${itemId ? t('Swipe left on a stop to remove (with Undo) or swipe right to quick-edit.') : ''}</p>`,
     onOpen: root => {
       placePicker(root, tr, pending); if (!itemId) root.querySelector('[name=title]').focus();
       const sel = root.querySelector('[name=cat]'), auto = sel.options[0], val = n => root.querySelector(`[name=${n}]`).value;
       const upd = () => { const id = val('spotId'), sp = (pending.spot && pending.spot.id === id ? pending.spot : tr.spots.find(x => x.id === id)) || null;
-        auto.textContent = `${t('Auto')}: ${CATS[guessStopCat(val('title'), sp, val('note'))].label}`; };
+        auto.textContent = `${t('Auto')}: ${t(CATS[guessStopCat(val('title'), sp, val('note'))].label)}`; };
       ['input', 'change', 'click'].forEach(ev => root.addEventListener(ev, () => setTimeout(upd, 0))); upd();
     },
     onSubmit: f => {
@@ -734,7 +760,13 @@ function bootApp() {
   $('#sheet').addEventListener('click', e => { if (e.target === $('#sheet')) closeSheet(); });
   wireDrag();
   window.addEventListener('hashchange', () => route());
-  window.addEventListener('langchange', () => { if (!$('#sheet').open) route(); });
+  window.addEventListener('langchange', () => {
+    if (current.tripId && typeof window.__tpRefreshTripLanguage === 'function') {
+      window.__tpRefreshTripLanguage();
+    } else if (!$('#sheet').open) {
+      route();
+    }
+  });
   route();
   if (typeof syncInit === 'function') syncInit();
 }
