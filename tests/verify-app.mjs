@@ -579,10 +579,13 @@ async function runBrowserE2E() {
 
   const port = 4178;
   const baseUrl = `http://127.0.0.1:${port}/trip_planner/`;
-  const srv = spawn('npx', ['vite', 'preview', '--port', String(port), '--host', '127.0.0.1', '--strictPort'], {
+  const viteBin = path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
+  const srv = spawn(process.execPath, [viteBin, 'preview', '--port', String(port), '--host', '127.0.0.1', '--strictPort'], {
     cwd: ROOT,
-    stdio: 'pipe'
+    detached: true,
+    stdio: 'ignore'
   });
+  srv.unref();
 
   try {
     await waitForServer(baseUrl, 15000);
@@ -592,8 +595,10 @@ async function runBrowserE2E() {
       runPythonPlaywrightE2E(baseUrl, chromePath);
     }
   } finally {
-    srv.kill('SIGTERM');
-    await new Promise((r) => setTimeout(r, 300));
+    try { process.kill(-srv.pid, 'SIGTERM'); } catch {}
+    await new Promise((r) => setTimeout(r, 200));
+    try { process.kill(-srv.pid, 'SIGKILL'); } catch {}
+    try { srv.kill('SIGKILL'); } catch {}
   }
 }
 
@@ -603,6 +608,7 @@ async function main() {
   runDistIntegrity();
   await runBrowserE2E();
   console.log('\nALL VERIFICATION GATES PASSED (100% GREEN).');
+  process.exit(0);
 }
 
 main().catch((err) => {
