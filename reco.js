@@ -55,7 +55,7 @@ function recoDay(tr) {
 
 /* ---------- catalogue ---------- */
 function extraCatalog() { try { return JSON.parse(localStorage.getItem(EXTRA_KEY)) || []; } catch { return []; } }
-const allCatalog = () => [...FASHION_CATALOG, ...extraCatalog()];
+function allCatalog() { return [...FASHION_CATALOG, ...extraCatalog()]; }
 const normName = s => String(s || '').toLowerCase().replace(/\s*[(（].*?[)）]/g, '').replace(/[\s　·・\-–_.,'’&]/g, '');
 // Chain key for a live result: brand tag, else the name without the branch part ("ユニクロ 原宿店" → "ユニクロ").
 // Same company written different ways (English / katakana) → one key, so a chain is never suggested twice.

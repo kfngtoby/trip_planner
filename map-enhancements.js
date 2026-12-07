@@ -13,6 +13,27 @@ const GL_STYLES = {
   normal: 'https://tiles.openfreemap.org/styles/liberty'
 };
 
+const OSM_RASTER_STYLE = {
+  version: 8,
+  sources: {
+    'osm-raster': {
+      type: 'raster',
+      tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+      tileSize: 256,
+      attribution: '© OpenStreetMap contributors'
+    }
+  },
+  layers: [
+    {
+      id: 'osm-raster-layer',
+      type: 'raster',
+      source: 'osm-raster',
+      minzoom: 0,
+      maxzoom: 19
+    }
+  ]
+};
+
 const PRELOAD_SLOWPOKE_URI = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMgAAACuCAMAAABEK7LrAAAAwFBMVEUaFhvgnKvq3aJiVlurlJjt09b3+PhsbW2LaXTOdohMLjGkpKafeIU0NTZPOkVXWl6anKBcX2SWkXA4PEGUl5tOSjaOMwkoLDE8QUbO0dQWFmLur8AlJywQYmJqaqB6fIJlrq49Q0d6fYR+gYV8gYW6vMO5vMG1xse9wME5PUI6PUGyscN6fIF////ExMg9Qkl/f/99gYbHq6sAAP8+QTwA//9mmWaJf4mAfoO/wsTzs8EAAADSmqf9/f3+8K3xsr5eIUjVAAAAQHRSTlP8/v73/f4NBv7//hX+CP6hYWP+9Zb+/1vwUwb/mgMN2ANfYmezW/4j+2eSJp4Ck6IC7xgB/wEFGmuY/gD+/v/+uI+CfwAAGLVJREFUeNrNXQl33SiyBoMWS7q73V7iJL3v0/Nm3i6pzf//V1NVIAkkQOjanTOck3Q71tXlo/aiKFhnjwL+5McHIR4fxeHhiD9120Z+PAhGQxxOT1e84NrBZj8fzTRoXO667uvkV8Eq5N8TBFGWgt4jjjktzpcFUuBy4rdL3sLgEuZyeNowkRyIAR/OMvx41vYlvOzwpZBMQHZdLhAFzqJVirDAxPJ8mkhu80nu/ATTreFpWgL8OL4gaxskSld/USBF98Mjq3g2zILAZCUgqWnCeb1bfnpX1OPHC8Zk1n7Qnx0+D0tx+faLUqTojhfWDKQYptJmgh263YAhz+tip0dRTxTZfa1x8Nb+sH5BC/x1zIsvBqTungQuqLKmQH8rxvKdVkenF3GxNAHI9N8fvj0aLMCWSxwkK0jU7r+/EJC8qBHHB2ctiTtgHqfu6TTo1L1AlQQ6SYj9iOebp7w7sN6l5oQEiJoX+ZcBsutOTGSeeaiWg0Gg+Zay563WSCDG+D+8l6Wo4HeP7Hf4uEsRNf4XiHr861WXYa2csXbOGSjzGfI4E01v/aMe42OkpklABh2hWvsZBbpL5F+GtQogSLngDOArXmqzkrXO3K1HDBik56jrWsUdorRfgiSMvAifqJLGqRqjkNvgUDjtqnHWIeMwJiQgZwGSFIMWfC6K+h2A1Gy/VDn9fi81LdrYwN/yqrc5kyOzVWBbJ4LlAafGh+0tMsKEB0jftu0KimHmFbd+QkL2KDqleSlnLOScHU8POE6n745Pk5m9Ekjd3U0i4hAgCQWqtgkIynapva2eGX+n3bPc5wbnBzYb4m6nHYluq8JmtDJ3rJmAJE7fGaK39LXGAbpCNvQu1Qr2xwIISaaQMH7+Gf+WQnvM7PLyuwFTXwekfcPoB4qgBV1STLC7xazAKWLyz9nIpFbmlwOph116ODMAKT+MvJRxfhUYQ1ItbmoG5P8XU3oGnb8AYtDoYIawFJuAHMEBV2YuWSnUG3C0mrhzIMuwJO9+ugSQjGAOyGNp0mJcFADCjectKv4WJtNAlHLUhVdrfcJwVMgsjAXJ8l0iVUaDSFwOXxvyYtOBlDZF6L+9344UWm1FsPyIZEEOK9IosoMXNrzXosoTbUdoVJpLbYYr0f8NhMcnEcUCvjOEZglQmFZzYNp533PAIdttFJk5YQpm3Wt5GyjCwR7+4FelxU4nXhBLDArEy2tINPN+7JAknEvWrLlWM/fY8onNxHtWcuTT0aHk6P2GplHryPNE6YIAlF5QEiMFCHhsoEEAh+Cyb9N5K8OYRHJyjyfjyHogruYvBXTuV5zfvB7IEoCStbIiUfm47msV+YkxacJAmapshw+wquSZgY+mveI4/978xcAaxvki75DF6kOAwSBkw7AIM0v5avLhI5gnxJBlwJMyxb9qJS4hfoB0/pQJgl9UUkPpka+YNImYaHYPof7mh4JAWr5nj8dI4tJKB52Gl6AGTnCv7O9EnS8Njg8gJgARQEAoXLHLKTFHhw/VsCRLv0XbpZLYq1hN0OUvzEws88fvjpDz+Rdm6LW3xklU5ejPopSmOkygxPLjkihD8Iks8FMIyQDk69xy4QRb9dsZW7CARjIoM4mplgYsyCaHvNC+vXRlfVy9PWNrFCnyCxs/KjG3Ew2kPDgQSQN8Neg8FB4wj6zeFK6jni5g5V3OGlW9CGoONiR+bZ86YzIORDCv+dLCNSZTMJqXwFu7rdEeeEyPmUuQQd83hCQP25FcXOAzo5CUWThnouBtAYUPLrxl0mkVK3B8N6YVwAf7ZiR5lrl2TSKSXdCyF0QQISYgQUcd1JJLeYs4Ekk5+SdaF582x9/AOycjKJkbcWPY6UcyyMgBV2CwrAiEu7O3vBFwyJy526gwG2MDIRf+iuwcsPojGTU1Tx0oTZPCCwT8eHeRweVSdl5x5BWapvOsC2QIAiwgJbtmh+QZs+qlz1kyNClCmUb5p8shgzOl/7gr4kiI44F7pKu/RtzN/gC8TC0ZHJEUcyRjYJU5QDi6g40Q+6ra7wWYadUaZ0plAZVleEs4vKUDlKsyvwUiaZZIFDE3q/3bCg5/AIOAOZtnnEqTAs6qSxjHaEuVna+7Lnf43P0ALrlHfSpMAkBkUPiSD9LhDxz3Qt4MQ5b3uDkiaYYuaI8pmVGkZ3f5/1xHE/BX+mWCFv/as8+u6tJADha3fNCx502WvVojuyGfHdx1zj5HgMgZEOSM/Ut33UYPbtsEUgjgW5wcHcIoZH8Z3RP5SChg6kSK15EoiOV8j1DCORzj3bgriEKVd9GgKIJEoI1VS5qAwAtn65yhfsgHS/gzrPrZoHh1h/4XiSwmEyhi70Y25Mpfs0NS4N7klJZ2lHDpBtAE5KjZPiMYmQeFhQVU32O2BQgKCWanr4JSdDULebAVWBMHyGBF0N3XMAJAEAswWBmjCWqtuf5VjHTgt9dAKdCr94cSMN/6PwoLyMduBzMDctwP1Ajh0BizmwiSS+XJXVQyw/RBQlLHN4Y4x7fxPcVsZEdOLAOVe9YzfV0BghpAhFSwP7gUOJMGc+zblVeBMSP379XY6RkCAk4H5h0AQJCnXP56PbNL5hcRufhOkEvyW2hntdhKlPwZmEtAwKa8zJXbQPLPwMGoaV8TB7CX9MaI3iAZgCCZFO5KriV1vPL+v2wWHYx6WIAxKSxhR/HAdU6FQuzlE5SfzYaRm0XNGpGZfyy1pORb5X3vAUJZTTZRBJWWTY8oafSvEMfrzf1SUAYFMxP3vhlVcg9Cf7ethotUsJw7PsOe3vcDEHCXCYc9UwfJ8MPNq/Mb+B8xtygyHOsrix1wk6HY5D0elrvOaiCJoS6jup4Jx+trFMhCUNwwpsxUUobyUmyTkmJpFdWwF3bS0Q6jBKO9zj5zeLMAR4TLkL0yK1ZMSbVSIhL05qeNLlfmBTIqLpYbxrpxJrkkyY1HWEgPD0RJw0EpVb5nl2OXHjY+D7bE488PioudwBDeLNc/RXFpj0Vna7OpzmEViRaUUzqSAkNYn/gRowqqBmOCOWbQ0VmaONxrJ/Xv0GPh4BFjXWaWvK2yGcmOjKJfhWDUC4EJuzB36q/cQXaTnWes56gu+pWGItWGvS6dW09Ggg66f3NT0QYlshYTrkCApQPhn7TYGX0w1yWeaQMiDYWVfZa8/UgJhA00yVlItYPqQANLQNzVvmFy0F5An0pOkh2ykfRre7cnAQjfRhOsW/ECwYodfI1DEaOe+HnStzrafV0x9Qbqma1kvx3W0zQpEhXwA6sCQKjSMCd30TYV7rRdAxJHpCOVPrU8SmEwz45pBPnULRXw5HAJrbXkJAA3dtgxZh2Cxt3DZLBuyUBQd13SqpvBkboEqI28VecfwY6IG1fjeoaHmby+5A14LZsKpoDz68TMMAs4QIqqxQuWDyRxhzyfz1LaUG7CQGzPme0z1SZj4eB31Sle/XMuAjubimwi+VozJPJspUvvxdlisRB/GVHCp3RoleA7jhGFSKnTLiCM3QdXQzyBr5XfYRJoGBpEBQPTvSXVjQ9YQu7LoCPwd9naRqpbsY57c4lKOJh0RAYF9ZvTjjBMVgIp7k0hw1dffVWBUbiF0RCYIQ8cCn0HlANFUoHozPoxTxCTXTB7muHeMVnFfKjh/y9B1V6EY39rBr8tgTz355nkW6oM3RTJddzIqiy9smgQ+PVAq+g+BTN1JCSMlHSXF79I+Q/aR9QEYay5nQYvhUUWD5yb+3upVYLRLakKWO/Zrx9ngHj3MQgE64qZVRENLmaWgWGpiLFu3cF1waRcKGYUrHvS4ah+z2tb9P6U4aqF/1vIkzcJrnw4CFMYh4YJoTmrnAG5bZguZQU9NuhlLkHD0b+NwBhLNYjOtg3Ln9cKiPJIsc+eHdn84RsCMnAWt5BoxpvvZLFKVGykj65c21RMqIg1Dl0CkCb0BggT2TzPCmE4Aqm4OwBIybBIg4Me00d66GxPc4sFcg5BzPmRdCgfkLlWDmZEgYDaemBzZ9lQZA4ERzVqAEKm4d3yiSDg/mJJ5Iay+uExwR7z6DGFGBAOqvawpEgYCF/IzS0RalTMUp/ekNsYy2gu2RVXsxbo3yWQM2otMD7+cbvUAbakczyCIdqtQDBgvUQPof4tIuzkyc+ASACg1W+TiIRNjEVL1vjrWNbQKBauDdYW4rcIEM4ubO7QnEnaQf1yngKlmjxOdE9boQtut0NpWLSyy+zBhevg2PxpscJbDpLGwnHGhA2dytyotMYtwVipx7M+ehoAomZAKPTFpa2iJOGj48JsHHs0TP2VhfVk3z/ln1acxtCnZ0CoIlui0FZoEteQAGA+4ag0Pa6vq9+DVYyw1l0wHiEfhXVL3gI1yjAeuY0BaXDPxpLzfZuJtQrCVZKEreIz5bF5KkWomgNIwjWSME0a8FTupYVDYHanzN52ziHmqADTly0PR8zMoxz01BiVnnjpQfGJVXKD39EmZeOjQ4ZtCeVMw/ReAtEF2TQ7HfM2ty5LlQjCdecpLYfvUm/DoVTYd6TafRXLYbBF3S2mK6zaJhPB6yheV26d7aBE3rM9J29p68kTXz46bEtEjOD9Eog5HmhlVIS4h1HBH3B3z/PAShBbccxbtqpt33aqiWP4/uxzUHIQkSYogcpDEYPEm+taDspbZ3oK7RuPNOm4QgSU7yFiRVoufUCw7OmEE1xDgVKERXWKZuDb0t/qcFGdjCfx+J9FMBmvCSLZI/O6zB2drznHYGDqaC9HHt1vOt0b9IMZ+8aT5Pq0orP40o2fKu2pZY04e1lMJ8DofO6Q0ZFjnfabgJS+g3455ksjZp1OcbFQ9hvd/71Jmp7xHJXONpzP4p4N7WyGA8pyqol/ExBdg+UvEJJtMKUMEd8iQpxW4Yj+eL+omjV9LHTdEbVFMBLyRoU1OU0+UzIQxPsVqudiHrM7W/RgFehEn+jlkG0QZSM51jLrvSdlS4h6FyCC/Zrv8mURnQwrd45ATkGKoDeLB76kjvgyMxYbaIOEtO8zJG6YzEhSXyIqCzshoP1hQddGYFV5DxQBX23WQ0TNzdj7gFDGJi4LTWPnh/VJx5wF9x7BkBqKONXIy9xt81av19Fbe/a52M2Y3CSZVICzYI6sY8Hd4J6wOkBMXGmdaVW0hcdb9UYjYivgF3dJf2HUdCUEBLmmNNl4P5DWD2SRuOW+ViTLp1JxSttxLKioPBoeIBAQ0hBFOrbPBiAxQTOcxVfLHMokeijaixtT8/qI0hqOnlfwERZI6+HH04CsnyPFI2MyaVtR0VHW6VAWlo3GwzUtxqDpvEB+o0YpKUAwE1OtclYrq1QB4tQuzpDjnyIFB/q+uR9I3f2OSUN9bngFyArFzJa+SC4cAsl9zPV56jsd7Kg1IHqfPeT+S7Q0+FhUlhX1JFhrLqRP9SUCQV2KMkJeq1zHgebwLvcD2XW/YqbNAImzTkqzC1GluzCcTGJe/51RsVH8U73hrKLrAkBeJiAViwo7+llqTaM2SVZGd+zAHQaiBgVtql0lSKmrg0JA+ABkz2IiwleOjLekh9otQHRzOxuGiuDA5zFpHAFinoupVzWsdnj7uYWop9xg83uud8LXkCuz0D0lKOtunSIikpjGDI5sP8SAYM+HLW4KfqFIIKCaFlq4HQZCMlJGWkBgiRGP7g6iXQhD9QIp17l1Yqy+NyeUvEA+UttFo35jzi16jFHGosCs3UaRJhafL3AMiZeIHVHcPCkiFViRL1X0bcHjOEEgklXrFV8DDrSGtD/kBfJP3TlsBBJmWR5bb0VBqLSbOyUsNNqFdSB9b4l6EQJiO409D1dlxLWvdrDFhEMlA+FrD1sEecy7oIyMbjznHPU0DwLpwwJkIh4LwvsBGXAg5570Eb5QYHVg2KW0wswPJXtUCEigFpNrHJWvvembgYw4cBcz7yIUwZidUaM+bGQ6dm4J2kMV8EpdPywFSJ8AZKIHEORzFwNiDotSXyDqfaUifu2HhWfLex+ONKU1AlHrOJAgRRRI3R0v8k+TyroEHXkCorspqDmMXuAG0IdtOEwCKgrEokdvFXaGgORsBCKDK0uNm9DBo65Ujicn2VVbigZIWP0qCwfSvH6OyghW/4sBSKYTlsoP5CKlHPd71NCMqmSsbK8E0kQMorLI0VMJ4XOUtSgBnhkkFDj7KZI15nwodWA1PbVgTStWyewaINonEuE0b+8QxNqDYMGyesNbPwv2fdh/FWI681ZJTQ25HmpHZF0bH9Wu42icAgMWLJnAI9XYy0wcOxE+KNCMjXeAAwcY+miPuoqzaKGzdXqgpB/y2TFwP3O9YCHmyzFH6xhi+PFAJclSSbcQiD79sJUfiNdbmMHgws3bs0j53eFwrA1x9oFDKJWccGSmWOINOWDj23nor+Y4GmzkVnRJQLSs1Ds6qeWPn/b/GGGAUtiXfZu9AYdJpHm22WYw6CkR6EHn69T3NXXcxt3q0ts7N9PCbhoDkqJ6Q3nQmDec7yHwBQ4yIU7L6VWKdD/8QkkN3iuvHcky45LJ1pu82nLK0rgdlfu5JQzCMWvoxFb6wT1hTqMBV1723J+fI8suuY+laNc342lVdWp00cTcjV7gaNiiSR+LHdACfXUB86AbXnAPElpF3np3FvXvs16QbUzp6qxnubciA+VBoU36S7hP49JLoRMy1Doet/ZwJfx8YzavfEzERVXyvhT7qkwMw+V4TERxPwzy43Jff61AS85aW2jaCsUyWN73W3szS7bHWruKGnQl6SzkGmKzAAqdALoc/R3PvO3s/k/fVGMq9iU1BN6CRB8s1g1bs4TAasq3qTAGnSL1HTdhi5QWClFN/Ssb+7tB3DchoXtxzOldlW5Eekakj+AACj94iiNY8CB8xS1HAU9GCE37mZC4eQUr7YzthnX3XJVyMJGP+kjyFXo8hPs02qoK7wTIRx04TaAy3xBMkdrXDOEtQ6xUG8zIxFlRguxDPUBnQH7VHWHF6IerMdVWainpe742N06NgsTYy3gDY/VIxTA5+hA9XCC77jvwoHUbYvvqFNNPuRq5l69tqgu9abbBBZ6yCRG2wkTIw2q/X50EykwbYjGW6o9xXzN9CQ9ntUnDmY9vdRdRAsKcRTiCp0jZrHfd2AS00gkHN9afvoWHU/Dafdx0YoFPUw2KOtd9h3YJFPk09HBDJI/VwkPAr7Fe7NdetKit2uY1+pZqLh4rN88tju9lVg/M5ZpU9vdwF4m5fUCz1SYgFkGasFuChxnCvQVnB2FI2se2pHxpjNwVs11B7EGDOTDdtXNLWGKl1vc8SI7LXfd15E5DF0iNJZkDEsG4x+2cLxm3wUgTXbWDa6O24AgYQ84bPJNex9tyLc6PEJLMNMvlnkDA813mCIDGodIz1rMotvJKCOVlLqe0Kwksw44FhEOGcWmb6DQSD6vHvt3qIPP4q7lOzKReEmGr4Dt9jQbmfEt/kNnzMA51NQ60PtwL43KXr18JxZZngB51ce/Fb2TJavs4oGdXFJtyd4V8MNihTr5IxY2osOy5wSJf2W9AgmF99gYcc8biXBIMFPKUNoIs0CiNh0M0RNLwubDrbsnbEoy8DzAWx/bP4zWwGy4bWpyUi0Y3nLYRuKtX4CN9m11lP7TXO5gQXEFzHwhdmvSc1pSHedMOhTtTn+7aS27j0t0H9C7JdhjErjMU1I82vb95IEKk6zN43BEV/VAv9Xm6uyMZygIH8ifKpkZxOnabLhYLZlEwo7UPQyGngZUIhTNmdTi8JN0ns9ixAZKay5GxDdyhzq2eGm8CAu/4AU8eNT0Pmj/d+AXUrnCbTpZhy6582UNeOmc6Hn6iW97qbtsIUmQojxRN71dg3ECZt8yVa9Uns7cNOIR4+OWYD8mPze10WeSYb5fX1MJGiEb28+OhPfCzuZFWZPZFEVMT5hQYOl66u9sV433D9VUdzaPbCkiZ+m5gXey60TQNHYrZj5yAYv9jZkPJglfsBvYHPo9XJtd1d+1ga/1QcRxPB/eSY80JJ80J3xgkA5jANSy+VC7pDJl3BOBtV9au7Y8MPT7yvP5Y/3Gnxx/1dPP0Do8pay8zG3aueu5SJOQm4D42++Z9Lj5nKQ8V/ojfXO+ZvzDgtAvYxB9/JLtYcitMiWUNsU326a2k2AJkwPNTXX/6VAM5CkeSjkCQ6XTcPprynLGV2NKb9d2ARJpB4uRlCUP2PBFHoy+5eq8bkN8BCJ13HFipT0Mxxq/vdpMze5e3fM+qPhHDCIP9WnfvON6FtepcrOwGOLELwXj8rnvXi7XfhSL68s9ynSiIgprzPV55/cVfzVowq9MjQeExEL00/RK/fW8Y7wUEt+SfDqOLyReBMCk1E2ocjl33/te1s/d6Eczsp4Nu5VaCjzk6mYBANqXQnS/Ey/fk1hR5928LhILSvLDu997v95XjnR2efxuf/DcGMvhlT8eHgxCOe4n+5dPwTN79JeNfMkJFwxpUClAAAAAASUVORK5CYII=';
 
 const CHEV_UP_SVG = '<svg viewBox="0 0 16 10" width="14" height="9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 8l6-6 6 6"/></svg>';
@@ -343,7 +364,7 @@ async function preloadTripTiles() {
       return tmpl.replace('{z}', z).replace('{x}', x).replace('{y}', y);
     });
 
-    const cache = 'caches' in window ? await caches.open('tiles-gl-v1').catch(() => null) : null;
+    const cache = 'caches' in window ? await caches.open('tiles-gl-v2').catch(() => null) : null;
     let done = 0;
     const total = urls.length || 1;
     let idx = 0;
@@ -373,7 +394,9 @@ async function preloadTripTiles() {
 }
 
 /* 7. Low-CPU WebGL MapLibre GL JS Overview Map Engine + GPU Retina Category Icon Sprites. */
-let glMap = null, glReady = false, glStyleKey = 'light', glUserPos = null;
+let glMap = null, glReady = false, glStyleReady = false, glPendingFit = false;
+let glStyleKey = 'light', glUserPos = null, glUsingRasterFallback = false;
+let glStyleTimer = 0, glResizeObserver = null;
 const glSpriteCache = new Map();
 const origRenderMapTab = typeof renderMapTab === 'function' ? renderMapTab : null;
 const origRefreshPlaces = typeof refreshPlaces === 'function' ? refreshPlaces : null;
@@ -384,6 +407,48 @@ const origFocusSpot = typeof focusSpot === 'function' ? focusSpot : null;
 const origOpenSpot = typeof openSpot === 'function' ? openSpot : null;
 const origShowSpotCard = typeof showSpotCard === 'function' ? showSpotCard : null;
 const origHideSpotCard = typeof hideSpotCard === 'function' ? hideSpotCard : null;
+
+function glClearStyleWatchdog() {
+  if (glStyleTimer) {
+    clearTimeout(glStyleTimer);
+    glStyleTimer = 0;
+  }
+}
+
+function glMarkMapLoaded() {
+  const shell = $('.map-shell');
+  if (shell) shell.classList.remove('is-loading');
+  const status = $('#map-status');
+  if (status && !pickCallback) status.textContent = '';
+  const ov = $('#preload-overlay');
+  if (ov && !ov.hidden && !preloadingMap) hidePreloadOverlay(ov, 80);
+}
+
+function glActivateRasterFallback() {
+  if (!glMap || glUsingRasterFallback) return;
+  glClearStyleWatchdog();
+  glUsingRasterFallback = true;
+  glStyleReady = false;
+  glReady = false;
+  glPendingFit = true;
+  const status = $('#map-status');
+  if (status && !pickCallback) status.textContent = t('Switching to standard map tiles…');
+  try {
+    glMap.setStyle(OSM_RASTER_STYLE);
+  } catch {}
+}
+
+function glArmStyleWatchdog(timeoutMs = 3500) {
+  glClearStyleWatchdog();
+  glStyleTimer = setTimeout(() => {
+    glStyleTimer = 0;
+    if (glMap && !glStyleReady && !glUsingRasterFallback) {
+      glActivateRasterFallback();
+    } else if (glMap && glStyleReady) {
+      glMarkMapLoaded();
+    }
+  }, timeoutMs);
+}
 
 function glGetStyleKey() {
   try { const k = localStorage.getItem('trips.map'); return (k === 'streets' || k === 'normal') ? 'normal' : 'light'; }
@@ -426,7 +491,7 @@ function glEnsureRouteSprite(num) {
     imgData = ctx.getImageData(0, 0, 64, 64);
     glSpriteCache.set(id, imgData);
   }
-  glMap.addImage(id, imgData, { pixelRatio: 2 });
+  try { glMap.addImage(id, imgData, { pixelRatio: 2 }); } catch {}
   return id;
 }
 
@@ -436,7 +501,7 @@ function glEnsurePinSprite(cat, color, selected) {
   if (glMap.hasImage(id)) return id;
   const cached = glSpriteCache.get(id);
   if (cached) {
-    glMap.addImage(id, cached, { pixelRatio: 2 });
+    try { glMap.addImage(id, cached, { pixelRatio: 2 }); } catch {}
     return id;
   }
   const c = document.createElement('canvas');
@@ -444,7 +509,7 @@ function glEnsurePinSprite(cat, color, selected) {
   const ctx = c.getContext('2d');
   glDrawCircleBase(ctx, color, selected);
   const baseData = ctx.getImageData(0, 0, 64, 64);
-  glMap.addImage(id, baseData, { pixelRatio: 2 });
+  try { glMap.addImage(id, baseData, { pixelRatio: 2 }); } catch {}
 
   if (typeof catIcon === 'function') {
     const rawSvg = catIcon(cat, 24);
@@ -456,7 +521,9 @@ function glEnsurePinSprite(cat, color, selected) {
         ctx.drawImage(img, 18, 18, 28, 28);
         const finalData = ctx.getImageData(0, 0, 64, 64);
         glSpriteCache.set(id, finalData);
-        if (glMap && glMap.hasImage(id)) glMap.updateImage(id, finalData);
+        if (glMap && glMap.hasImage(id)) {
+          try { glMap.updateImage(id, finalData); } catch {}
+        }
       };
       img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
     }
@@ -502,48 +569,64 @@ function glUserGeoJSON() {
 }
 
 function glEnsureLayers() {
-  if (!glMap || !glMap.isStyleLoaded()) return;
+  if (!glMap || !glStyleReady) return false;
   const tr = trip();
-  if (!tr) return;
-  if (!glMap.getSource('trip-route')) {
-    glMap.addSource('trip-route', { type: 'geojson', data: glRouteGeoJSON(tr) });
-    glMap.addLayer({
-      id: 'trip-route-line', type: 'line', source: 'trip-route',
-      layout: { 'line-join': 'round', 'line-cap': 'round' },
-      paint: { 'line-color': '#0a7a5c', 'line-width': 3.5, 'line-dasharray': [2, 1.5], 'line-opacity': 0.9 }
-    });
+  if (!tr) return false;
+  try {
+    if (!glMap.getSource('trip-route')) {
+      glMap.addSource('trip-route', { type: 'geojson', data: glRouteGeoJSON(tr) });
+    }
+    if (!glMap.getLayer('trip-route-line')) {
+      glMap.addLayer({
+        id: 'trip-route-line', type: 'line', source: 'trip-route',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#0a7a5c', 'line-width': 3.5, 'line-dasharray': [2, 1.5], 'line-opacity': 0.9 }
+      });
+    }
+    if (!glMap.getSource('trip-user')) {
+      glMap.addSource('trip-user', { type: 'geojson', data: glUserGeoJSON() });
+    }
+    if (!glMap.getLayer('trip-user-halo')) {
+      glMap.addLayer({
+        id: 'trip-user-halo', type: 'circle', source: 'trip-user',
+        paint: { 'circle-radius': 15, 'circle-color': '#2563eb', 'circle-opacity': 0.2 }
+      });
+    }
+    if (!glMap.getLayer('trip-user-dot')) {
+      glMap.addLayer({
+        id: 'trip-user-dot', type: 'circle', source: 'trip-user',
+        paint: { 'circle-radius': 6, 'circle-color': '#2563eb', 'circle-stroke-width': 2.5, 'circle-stroke-color': '#ffffff' }
+      });
+    }
+    if (!glMap.getSource('trip-spots')) {
+      glMap.addSource('trip-spots', { type: 'geojson', data: glSpotsGeoJSON(tr) });
+    }
+    if (!glMap.getLayer('trip-spots-icons')) {
+      glMap.addLayer({
+        id: 'trip-spots-icons', type: 'symbol', source: 'trip-spots',
+        layout: {
+          'icon-image': ['get', 'icon'],
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+          'symbol-sort-key': ['get', 'sortKey']
+        }
+      });
+    }
+    glReady = true;
+    return true;
+  } catch {
+    return false;
   }
-  if (!glMap.getSource('trip-user')) {
-    glMap.addSource('trip-user', { type: 'geojson', data: glUserGeoJSON() });
-    glMap.addLayer({
-      id: 'trip-user-halo', type: 'circle', source: 'trip-user',
-      paint: { 'circle-radius': 15, 'circle-color': '#2563eb', 'circle-opacity': 0.2 }
-    });
-    glMap.addLayer({
-      id: 'trip-user-dot', type: 'circle', source: 'trip-user',
-      paint: { 'circle-radius': 6, 'circle-color': '#2563eb', 'circle-stroke-width': 2.5, 'circle-stroke-color': '#ffffff' }
-    });
-  }
-  if (!glMap.getSource('trip-spots')) {
-    glMap.addSource('trip-spots', { type: 'geojson', data: glSpotsGeoJSON(tr) });
-    glMap.addLayer({
-      id: 'trip-spots-icons', type: 'symbol', source: 'trip-spots',
-      layout: {
-        'icon-image': ['get', 'icon'],
-        'icon-allow-overlap': true,
-        'icon-ignore-placement': true,
-        'symbol-sort-key': ['get', 'sortKey']
-      }
-    });
-  }
-  glReady = true;
 }
 
 function glSyncSources(fit = false) {
   const tr = trip();
   if (!glMap || !tr) return;
-  if (!glMap.isStyleLoaded()) { glMap.once('style.load', () => { glEnsureLayers(); glSyncSources(fit); }); return; }
-  glEnsureLayers();
+  if (!glStyleReady) {
+    glPendingFit = glPendingFit || fit;
+    return;
+  }
+  if (!glEnsureLayers()) return;
   const data = glSpotsGeoJSON(tr);
   glMap.getSource('trip-spots')?.setData(data);
   glMap.getSource('trip-route')?.setData(glRouteGeoJSON(tr));
@@ -748,11 +831,15 @@ window.renderMapTab = function() {
     return;
   }
   if (mapDay !== 'all' && mapDay !== 'none' && !tr.days.some(d => d.id === mapDay) && !(/^w\d+$/.test(mapDay) && +mapDay.slice(1) < weekCount(tr))) mapDay = 'all';
-  if (glMap) { try { glMap.remove(); } catch {} glMap = null; window.glMap = null; glReady = false; }
+  glClearStyleWatchdog();
+  if (glResizeObserver) { try { glResizeObserver.disconnect(); } catch {} glResizeObserver = null; }
+  if (glMap) { try { glMap.remove(); } catch {} glMap = null; window.glMap = null; glReady = false; glStyleReady = false; }
+  glUsingRasterFallback = false;
+  glPendingFit = true;
 
   const showInitOverlay = autoPreloadedTripId !== tr.id;
   $('#view').innerHTML = `
-    <div class="map-shell">
+    <div class="map-shell is-loading">
       <div id="map" aria-label="${t('Interactive trip map')}"></div>
       <div class="map-ctrls ${mapToolsCollapsed ? 'tools-collapsed' : ''}" id="map-ctrls">
         <button id="fit-map" class="map-btn">${t('Fit all')}</button>
@@ -766,7 +853,7 @@ window.renderMapTab = function() {
         <span class="pl-track" aria-hidden="true"><i class="pl-fill" style="width:${showInitOverlay ? '6%' : '0%'}"></i></span>
       </div>
       <div id="route-panel" class="route-panel" hidden></div>
-      <p id="map-status" class="map-status" role="status"></p>
+      <p id="map-status" class="map-status" role="status">${t('Map tiles loading…')}</p>
       <div id="spot-card" class="spot-card gl-dock-card" role="dialog" aria-label="${t('Place description')}" hidden></div>
     </div>
     <div class="week-bar" id="week-bar" role="group" aria-label="${t('Filter by day')}"></div>
@@ -888,14 +975,69 @@ window.renderMapTab = function() {
   glMap.touchZoomRotate.disableRotation();
   glMap.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
 
+  glArmStyleWatchdog(3500);
+
   glMap.on('style.load', () => {
+    glClearStyleWatchdog();
+    glStyleReady = true;
+    const fitNow = glPendingFit;
+    glPendingFit = false;
     glEnsureLayers();
-    glSyncSources(true);
-    if (autoPreloadedTripId !== tr.id) {
+    glSyncSources(fitNow);
+    requestAnimationFrame(() => glMap?.resize());
+    if (!glUsingRasterFallback && autoPreloadedTripId !== tr.id) {
       autoPreloadedTripId = tr.id;
       preloadTripTiles();
+    } else {
+      const ov = $('#preload-overlay');
+      if (ov && !ov.hidden) hidePreloadOverlay(ov, 120);
+    }
+    setTimeout(() => { if (glStyleReady) glMarkMapLoaded(); }, 450);
+  });
+
+  glMap.on('load', () => {
+    glStyleReady = true;
+    glEnsureLayers();
+    glMarkMapLoaded();
+  });
+
+  glMap.on('idle', () => {
+    if (glStyleReady) {
+      glEnsureLayers();
+      glMarkMapLoaded();
     }
   });
+
+  glMap.on('styleimagemissing', (ev) => {
+    const id = ev?.id;
+    if (!id || !glMap) return;
+    if (id.startsWith('rt-')) {
+      const num = parseInt(id.slice(3), 10);
+      if (Number.isFinite(num)) glEnsureRouteSprite(num);
+      return;
+    }
+    const m = /^pin-([a-z0-9_]+)-(.+)-([01])$/.exec(id);
+    if (m) glEnsurePinSprite(m[1], m[2], m[3] === '1');
+  });
+
+  glMap.on('error', (ev) => {
+    const status = ev?.error?.status;
+    const msg = String(ev?.error?.message || '');
+    const isStyleOrTileFailure = !glStyleReady || status === 0 || status >= 400 || /style|tile|fetch|network|pbf|sprite/i.test(msg);
+    if (isStyleOrTileFailure && !glUsingRasterFallback && !glStyleReady) {
+      glActivateRasterFallback();
+    }
+  });
+
+  const shellEl = $('.map-shell');
+  if (shellEl && typeof ResizeObserver === 'function') {
+    glResizeObserver = new ResizeObserver(() => {
+      if (glMap && shellEl.offsetWidth > 0 && shellEl.offsetHeight > 0) {
+        try { glMap.resize(); } catch {}
+      }
+    });
+    glResizeObserver.observe(shellEl);
+  }
 
   attachGLDoubleTapZoom(glMap);
 
@@ -926,12 +1068,28 @@ window.renderMapTab = function() {
     glStyleKey = glStyleKey === 'light' ? 'normal' : 'light';
     try { localStorage.setItem('trips.map', glStyleKey); } catch {}
     updateStyleBtn();
+    glUsingRasterFallback = false;
+    glStyleReady = false;
     glReady = false;
+    glPendingFit = false;
+    $('.map-shell')?.classList.add('is-loading');
+    glArmStyleWatchdog(3500);
     glMap?.setStyle(GL_STYLES[glStyleKey]);
   };
 
   refreshPlaces(false);
-  if (pendingFocus) { const id = pendingFocus; pendingFocus = null; setTimeout(() => openSpot(id), 200); }
+  if (pendingFocus) {
+    const id = pendingFocus;
+    pendingFocus = null;
+    setTimeout(() => {
+      const curTr = trip();
+      if (curTr && !filteredSpots(curTr).some(s => s.id === id)) {
+        mapDay = 'all'; placeQuery = ''; activeCats.clear(); activeSubs.clear();
+        renderWeekBar(); refreshPlaces(false);
+      }
+      openSpot(id);
+    }, 220);
+  }
 };
 
 /* 8. Split Stop Row Days Tab: [Fixed Time Slot] | [Hold-to-Drag & Tap-to-Expand Event Card] */
@@ -997,16 +1155,21 @@ window.destroyMap = function(force = false) {
     if (view === 'trip' && id === mountedTripId) return;
   }
   setHeaderCollapsed(false);
+  glClearStyleWatchdog();
+  if (glResizeObserver) { try { glResizeObserver.disconnect(); } catch {} glResizeObserver = null; }
   mountedTripId = null;
   mountedTabs = { map: false, days: false, expenses: false };
   tabDirty.map = tabDirty.days = tabDirty.expenses = true;
-  if (glMap) { try { glMap.remove(); } catch {} glMap = null; glReady = false; }
+  if (glMap) { try { glMap.remove(); } catch {} glMap = null; window.glMap = null; }
+  glReady = false;
+  glStyleReady = false;
+  glUsingRasterFallback = false;
   if (origDestroyMap) origDestroyMap();
 };
 
 window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTab(); }, { passive: true });
 
-window.addEventListener('DOMContentLoaded', () => {
+(function installTripPanelsAndCompactDays() {
   /* Direct DOM stop expand/collapse (< 1ms, zero re-render; ignored right after a long-press drag) */
   document.addEventListener('click', e => {
     const btn = e.target.closest?.('[data-toggle-stop]');
@@ -1181,11 +1344,23 @@ window.addEventListener('DOMContentLoaded', () => {
     activatePanel(current.tab);
 
     if (current.tab === 'map') {
-      if (mountedTabs.map && glMap) {
+      const mapEl = $('#map');
+      const mapIntact = !!(mountedTabs.map && glMap && mapEl && glMap.getContainer?.() === mapEl && document.contains(mapEl));
+      if (mapIntact) {
         requestAnimationFrame(() => {
           glMap?.resize();
           if (tabDirty.map) refreshPlaces(false);
-          if (pendingFocus) { const id = pendingFocus; pendingFocus = null; openSpot(id); }
+          else { glEnsureLayers(); glSyncSources(false); }
+          if (pendingFocus) {
+            const id = pendingFocus;
+            pendingFocus = null;
+            const curTr = trip();
+            if (curTr && !filteredSpots(curTr).some(s => s.id === id)) {
+              mapDay = 'all'; placeQuery = ''; activeCats.clear(); activeSubs.clear();
+              renderWeekBar(); refreshPlaces(false);
+            }
+            openSpot(id);
+          }
         });
       } else {
         renderMapTab();
@@ -1206,7 +1381,7 @@ window.addEventListener('DOMContentLoaded', () => {
       }
     }
   };
-});
+})();
 
 /* 10. Clean unused places sheet & legend button. */
 function cleanUnusedSheet() {

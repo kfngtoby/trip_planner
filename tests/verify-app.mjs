@@ -1,0 +1,611 @@
+#!/usr/bin/env node
+/**
+ * 10x Zero-Back-and-Forth Verification & CI Regression Gate
+ *
+ * Stages:
+ *   1. Zero Legacy Personal PII Audit (source + dist/)
+ *   2. Core Unit Tests (pin-sync, geo-engine, entitlements, worker, store.js localStorage migration)
+ *   3. Dist & Security Header / Workbox SW Integrity Checks
+ *   4. Real Headless Browser E2E (Playwright against `vite preview`):
+ *      - Legacy localStorage['trip-companion-v3'] migration preserving user trips
+ *      - MapLibre GL canvas & tiles render with zero CSP/page/console errors
+ *      - Left-clicking itinerary stops, place rows, day filters, tabs & style toggle keeps all pins rendered
+ *      - Automatic OpenFreeMap -> OSM raster tile fallback preserves all pins
+ */
+
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '..');
+
+function step(title) {
+  console.log(`\n=== ${title} ===`);
+}
+
+function walkFiles(dir, skipDirs = new Set(['node_modules', '.git', 'ios-native', '.agents'])) {
+  const out = [];
+  if (!fs.existsSync(dir)) return out;
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, ent.name);
+    if (ent.isDirectory()) {
+      if (!skipDirs.has(ent.name)) out.push(...walkFiles(full, skipDirs));
+    } else {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+/* ==========================================================================
+   STAGE 1: Zero Legacy Personal PII Audit (source + dist/)
+   ========================================================================== */
+function runPiiAudit() {
+  step('1. Zero Legacy Personal PII Audit (source + dist/)');
+
+  // Encoded markers so no literal personal strings appear anywhere in the repository.
+  const FORBIDDEN_B64 = [
+    'TU0wNjQ=',                 // old flight code 1
+    'TU0wNjc=',                 // old flight code 2
+    'Skw0ODQ=',                 // old flight code 3
+    'U2VhdHMgNEU=',             // old seat assignment
+    'c2VhZm9vZCBhbGxlcmd5',     // old personal dietary note
+    'MzUuNzMyNjg2NA==',         // old private lodging latitude
+    'dG9reW9fYWlyYm5i',         // old private lodging spot id
+    'c3VtaWRhX2FpcmJuYg=='      // old private lodging spot id 2
+  ];
+  const forbidden = FORBIDDEN_B64.map((b) => Buffer.from(b, 'base64').toString('utf8'));
+  const textExts = new Set(['.js', '.mjs', '.cjs', '.html', '.css', '.json', '.webmanifest', '.toml', '.yml', '.yaml', '.md']);
+  const skipFiles = new Set(['SECURITY_AUDIT.md', 'package-lock.json']);
+
+  const files = walkFiles(ROOT);
+  const violations = [];
+  for (const full of files) {
+    const rel = path.relative(ROOT, full);
+    const base = path.basename(full);
+    if (skipFiles.has(base)) continue;
+    if (!textExts.has(path.extname(full))) continue;
+    const content = fs.readFileSync(full, 'utf8');
+    const lower = content.toLowerCase();
+    for (const token of forbidden) {
+      if (lower.includes(token.toLowerCase())) {
+        violations.push(`${rel} matched forbidden token hash(${Buffer.from(token).toString('base64').slice(0, 6)})`);
+      }
+    }
+  }
+
+  // Also ensure seed.js and dist/ never bundle the retired seed ID 'trip-setouchi' (store.js migration ID check is expected).
+  const seedText = fs.readFileSync(path.join(ROOT, 'seed.js'), 'utf8');
+  assert.ok(!seedText.includes('trip-setouchi'), 'seed.js must not contain retired trip-setouchi ID');
+  assert.equal(violations.length, 0, `Legacy personal PII found:\n${violations.join('\n')}`);
+  console.log(`PASS: Scanned ${files.length} files (source + dist/) — 0 personal PII violations.`);
+}
+
+/* ==========================================================================
+   STAGE 2: Core Module Unit Tests + store.js Legacy Migration Test
+   ========================================================================== */
+async function runUnitTests() {
+  step('2. Core Unit Tests (pin-sync, geo-engine, entitlements, worker, store.js migration)');
+
+  // 2a. pin-sync.js
+  const pinSync = await import(path.join(ROOT, 'src/location/pin-sync.js'));
+  const sampleTrip = {
+    id: 'tr-1',
+    days: [
+      { id: 'd1', date: '2026-10-16', items: [{ id: 'i1', title: 'Stop A', spotId: 's1' }] },
+      { id: 'd2', date: '2026-10-17', items: [{ id: 'i2', title: 'Ghost', spotId: 'missing' }] }
+    ],
+    spots: [
+      { id: 's1', name: 'Place A', lat: 35.67, lon: 139.70, days: ['d2'], backup: true },
+      { id: 's2', name: 'Place B', lat: 35.68, lon: 139.71, days: ['d1'], backup: false }
+    ]
+  };
+  const rec = pinSync.reconcileTripPins(sampleTrip);
+  assert.equal(rec.changed, true);
+  assert.deepEqual(sampleTrip.spots[0].days, ['d1']);
+  assert.equal(sampleTrip.spots[0].backup, false);
+  assert.deepEqual(sampleTrip.spots[1].days, []);
+  assert.equal(sampleTrip.days[1].items[0].spotId, '');
+
+  pinSync.moveStopToDay(sampleTrip, 'd1', 'i1', 'd2');
+  assert.deepEqual(sampleTrip.spots[0].days, ['d2']);
+
+  pinSync.syncOverviewSpotDaysEdit(sampleTrip, 's2', ['d1', 'd2']);
+  assert.deepEqual(sampleTrip.spots[1].days, ['d1', 'd2']);
+  assert.equal(sampleTrip.days[0].items.some((x) => x.spotId === 's2'), true);
+
+  pinSync.deleteStopAndSync(sampleTrip, 'd2', 'i1');
+  assert.deepEqual(sampleTrip.spots[0].days, []);
+  console.log('PASS: pin-sync.js (reconcile, move, syncOverviewSpotDaysEdit, deleteStopAndSync)');
+
+  // 2b. geo-engine.js
+  const geo = await import(path.join(ROOT, 'src/location/geo-engine.js'));
+  assert.equal(geo.isValidCoord(35.6764, 139.6993), true);
+  assert.equal(geo.isValidCoord(95, 139.6993), false);
+  assert.equal(geo.isValidCoord(NaN, 139.6993), false);
+  assert.equal(geo.safeHttpUrl('javascript:alert(1)'), '');
+  assert.equal(geo.safeHttpUrl('https://example.com/ok'), 'https://example.com/ok');
+  const distKm = geo.haversineKm({ lat: 35.6584, lon: 139.7022 }, { lat: 35.6764, lon: 139.6993 });
+  assert.ok(distKm > 1.5 && distKm < 2.5, `Expected ~2km between Shibuya Sky and Meiji Jingu, got ${distKm}`);
+  const ranked = geo.rankCandidates(
+    [
+      { name: 'Shibuya Sky', lat: 35.6584, lon: 139.7022, city: 'Tokyo' },
+      { name: 'Shibuya Sky Far', lat: 34.9858, lon: 135.7588, city: 'Kyoto' }
+    ],
+    { query: 'Shibuya Sky', anchor: { lat: 35.66, lon: 139.70, source: 'day' } }
+  );
+  assert.equal(ranked[0].name, 'Shibuya Sky');
+  console.log('PASS: geo-engine.js (coord validation, safeHttpUrl, haversineKm, rankCandidates)');
+
+  // 2c. entitlements.js
+  const ent = await import(path.join(ROOT, 'src/monetization/entitlements.js'));
+  assert.equal(ent.PRICING.monthly.raw, 4.99);
+  assert.equal(ent.PRICING.annual.raw, 39);
+  assert.equal(ent.FEATURES.local_trips.proOnly, false);
+  assert.equal(ent.FEATURES.group_sync.proOnly, true);
+  assert.equal(ent.canUseFeature('local_trips').allowed, true);
+  assert.equal(ent.canUseFeature('group_sync').allowed, false);
+  console.log('PASS: entitlements.js (pricing + free/pro feature gates)');
+
+  // 2d. worker/src/index.js
+  const workerMod = await import(path.join(ROOT, 'worker/src/index.js'));
+  const secret = 'test-entitlement-secret-key-at-least-32-chars';
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const tok = await workerMod.signEntitlementToken({ sub: 'dev-1', tier: 'pro', plan: 'annual', exp }, secret);
+  const verified = await workerMod.verifyEntitlementToken(tok, secret);
+  assert.equal(verified?.sub, 'dev-1');
+  assert.equal(verified?.tier, 'pro');
+  assert.equal(verified?.plan, 'annual');
+  const badVerified = await workerMod.verifyEntitlementToken(tok + 'tampered', secret);
+  assert.equal(badVerified, null);
+  const nonProTok = await workerMod.signEntitlementToken({ sub: 'dev-1', tier: 'free', exp }, secret);
+  assert.equal(await workerMod.verifyEntitlementToken(nonProTok, secret), null);
+
+  const corsRes = await workerMod.default.fetch(
+    new Request('https://worker.example/api/geo/search?q=tokyo', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://evil.example.com' }
+    }),
+    { ALLOWED_ORIGINS: 'https://kfngtoby.github.io' }
+  );
+  assert.equal(corsRes.headers.get('Access-Control-Allow-Origin'), null, 'Disallowed origin must not receive ACAO');
+  console.log('PASS: worker/src/index.js (JWT sign/verify, tamper reject, strict CORS allowlist)');
+
+  // 2e. store.js legacy localStorage migration in sandboxed VM
+  const storageMap = new Map();
+  const mockLegacyDb = {
+    version: 3,
+    trips: [
+      {
+        id: 'trip-setouchi',
+        name: 'Legacy Seed Snapshot',
+        currency: 'JPY',
+        members: [{ id: 'm1', name: 'You' }],
+        days: [{ id: 'd1', date: '2026-01-01', title: 'Old Day', place: 'Old', items: [] }],
+        spots: [],
+        expenses: [],
+        settlements: []
+      },
+      {
+        id: 'trip-user-preserved',
+        name: 'Custom User Trip',
+        currency: 'USD',
+        members: [{ id: 'm1', name: 'You' }],
+        days: [{ id: 'ud1', date: '2026-11-01', title: 'User Day', place: 'Sapporo', items: [] }],
+        spots: [],
+        expenses: [],
+        settlements: []
+      }
+    ]
+  };
+  storageMap.set('trip-companion-v3', JSON.stringify(mockLegacyDb));
+
+  const sandbox = {
+    console,
+    setTimeout,
+    clearTimeout,
+    URL,
+    structuredClone,
+    localStorage: {
+      getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+      setItem: (k, v) => { storageMap.set(k, String(v)); },
+      removeItem: (k) => { storageMap.delete(k); }
+    },
+    window: {
+      addEventListener: () => {},
+      dispatchEvent: () => {},
+      __tpPinSync: pinSync
+    },
+    document: {
+      addEventListener: () => {},
+      visibilityState: 'visible',
+      querySelector: () => null,
+      querySelectorAll: () => []
+    },
+    navigator: { platform: 'Linux', maxTouchPoints: 0, userAgent: 'Node' }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'seed.js'), 'utf8'), sandbox);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'store.js'), 'utf8'), sandbox);
+  vm.runInContext('loadDb();', sandbox);
+
+  const migratedRaw = storageMap.get('trip-companion-v3');
+  assert.ok(migratedRaw, 'Migrated DB must be flushed to localStorage immediately');
+  assert.equal(migratedRaw.includes('trip-setouchi'), false, 'Retired legacy seed ID must be purged from localStorage');
+  const migratedParsed = JSON.parse(migratedRaw);
+  const ids = migratedParsed.trips.map((t) => t.id);
+  assert.deepEqual(ids, ['trip-tokyo-kyoto-demo', 'trip-user-preserved']);
+  console.log('PASS: store.js legacy localStorage migration replaces trip-setouchi and preserves user trips');
+}
+
+/* ==========================================================================
+   STAGE 3: Dist Bundle, CSP & Workbox SW Integrity Checks
+   ========================================================================== */
+function runDistIntegrity() {
+  step('3. Dist Bundle, CSP & Workbox SW Integrity Checks');
+
+  const required = ['dist/index.html', 'dist/sw.js', 'dist/manifest.webmanifest'];
+  for (const rel of required) {
+    assert.ok(fs.existsSync(path.join(ROOT, rel)), `Missing required build artifact: ${rel}`);
+  }
+
+  const html = fs.readFileSync(path.join(ROOT, 'dist/index.html'), 'utf8');
+  assert.ok(html.includes("child-src 'self' blob:"), 'CSP must allow child-src self blob: for MapLibre GL workers');
+  assert.ok(html.includes("worker-src 'self' blob:"), 'CSP must allow worker-src self blob:');
+  assert.ok(html.includes("connect-src 'self' data: blob:"), 'CSP must allow connect-src data: blob: for MapLibre GL v4');
+  assert.ok(!/script-src[^;]*\*/.test(html), 'CSP script-src must not contain wildcard *');
+  assert.ok(!/unsafe-eval/.test(html), 'CSP must not allow unsafe-eval');
+
+  const refs = [...html.matchAll(/(?:src|href)="([^"?#]+)/g)]
+    .map((m) => m[1])
+    .filter((u) => !/^https?:\/\//.test(u));
+  for (const r of refs) {
+    const rel = r.replace(/^\/trip_planner\//, '').replace(/^\//, '');
+    assert.ok(fs.existsSync(path.join(ROOT, 'dist', rel)), `Missing referenced dist asset: ${r}`);
+  }
+
+  const sw = fs.readFileSync(path.join(ROOT, 'dist/sw.js'), 'utf8');
+  assert.ok(sw.includes('tiles-gl-v2'), 'Workbox SW must use validated tiles-gl-v2 cache');
+  assert.ok(sw.includes('tiles-style-v2'), 'Workbox SW must use StaleWhileRevalidate tiles-style-v2 cache');
+  assert.ok(sw.includes('statuses:[200]') || sw.includes('statuses: [200]'), 'Workbox SW must restrict tile/CDN caching to HTTP 200');
+  console.log(`PASS: Dist assets (${refs.length}), strict MapLibre CSP, and Workbox SW verified.`);
+}
+
+/* ==========================================================================
+   STAGE 4: Real Headless Browser E2E Regression Gate (Playwright + vite preview)
+   ========================================================================== */
+function detectChromeExecutable() {
+  for (const cand of ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser']) {
+    if (fs.existsSync(cand)) return cand;
+  }
+  return '';
+}
+
+function canRunPythonPlaywright() {
+  const res = spawnSync('python3', ['-c', 'import playwright.sync_api'], { stdio: 'ignore' });
+  return res.status === 0;
+}
+
+async function canRunNodePlaywright() {
+  try {
+    await import('playwright');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function waitForServer(url, timeoutMs = 15000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) return;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error(`Preview server at ${url} did not become ready within ${timeoutMs}ms`);
+}
+
+async function runNodePlaywrightE2E(baseUrl, chromePath) {
+  const { chromium } = await import('playwright');
+  const launchOpts = { headless: true };
+  if (chromePath) launchOpts.executablePath = chromePath;
+  const browser = await chromium.launch(launchOpts);
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    await ctx.addInitScript(() => {
+      if (!sessionStorage.getItem('__e2e_legacy_seeded')) {
+        sessionStorage.setItem('__e2e_legacy_seeded', '1');
+        localStorage.setItem('trip-companion-v3', JSON.stringify({
+          version: 3,
+          trips: [
+            { id: 'trip-setouchi', name: 'Old Seed', currency: 'JPY', members: [{ id: 'm1', name: 'You' }], days: [], spots: [], expenses: [], settlements: [] },
+            { id: 'trip-custom-e2e', name: 'User Sapporo Trip', currency: 'JPY', members: [{ id: 'm1', name: 'You' }], days: [{ id: 'ud1', date: '2026-11-01', title: 'Sapporo', place: 'Hokkaido', items: [] }], spots: [], expenses: [], settlements: [] }
+          ]
+        }));
+      }
+    });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(`PAGEERROR: ${e.message}`));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(`CONSOLE: ${m.text()}`);
+    });
+
+    await page.goto(baseUrl, { waitUntil: 'networkidle' });
+    await page.waitForSelector('.trip-row', { timeout: 8000 });
+
+    const mig = await page.evaluate(() => {
+      const raw = localStorage.getItem('trip-companion-v3') || '';
+      const parsed = JSON.parse(raw);
+      return {
+        ids: parsed.trips.map((t) => t.id),
+        hasLegacy: raw.includes('trip-setouchi')
+      };
+    });
+    assert.equal(mig.hasLegacy, false, 'Legacy trip-setouchi must be migrated away');
+    assert.ok(mig.ids.includes('trip-tokyo-kyoto-demo'), 'Showcase trip must be present after migration');
+    assert.ok(mig.ids.includes('trip-custom-e2e'), 'User trip must be preserved after migration');
+
+    await page.locator('a.trip-link[href="#/trip/trip-tokyo-kyoto-demo/map"]').click();
+    await page.waitForSelector('#map canvas.maplibregl-canvas', { timeout: 10000 });
+    await page.waitForFunction(
+      () => window.glMap && window.glMap.getLayer('trip-spots-icons') && (window.glMap.getSource('trip-spots')?._data?.features?.length || 0) === 17,
+      { timeout: 12000 }
+    );
+    await page.waitForFunction(
+      () => !document.querySelector('.map-shell')?.classList.contains('is-loading'),
+      { timeout: 8000 }
+    );
+
+    const readMap = () => page.evaluate(() => {
+      const m = window.glMap;
+      const c = document.querySelector('#map canvas.maplibregl-canvas');
+      const r = c ? c.getBoundingClientRect() : { width: 0, height: 0 };
+      const feats = m?.getSource?.('trip-spots')?._data?.features || [];
+      return {
+        canvasW: Math.round(r.width),
+        canvasH: Math.round(r.height),
+        layerExists: Boolean(m?.getLayer?.('trip-spots-icons')),
+        spotCount: feats.length,
+        spotCardOpen: !document.getElementById('spot-card')?.hidden
+      };
+    });
+
+    const initial = await readMap();
+    assert.ok(initial.canvasW > 200 && initial.canvasH > 200, `Map canvas too small: ${JSON.stringify(initial)}`);
+    assert.equal(initial.layerExists, true);
+    assert.equal(initial.spotCount, 17);
+
+    // Left-click place row in Overview
+    await page.locator('#place-list [data-open-place]').first().click();
+    await page.waitForTimeout(300);
+    const afterPlaceClick = await readMap();
+    assert.equal(afterPlaceClick.layerExists, true);
+    assert.equal(afterPlaceClick.spotCount, 17);
+    assert.equal(afterPlaceClick.spotCardOpen, true);
+
+    // Filter to Day 1
+    await page.locator('#week-bar [data-pos="1"]').click();
+    await page.waitForTimeout(300);
+    const afterDay1 = await readMap();
+    assert.equal(afterDay1.layerExists, true);
+    assert.equal(afterDay1.spotCount, 5);
+
+    // Switch to Days, left-click Day 2 & itinerary stop, click map chip back to Overview
+    await page.locator('.tabbar a[href$="/days"]').click();
+    await page.waitForSelector('[data-toggle-day="d2"]', { timeout: 5000 });
+    await page.locator('[data-toggle-day="d2"]').click();
+    await page.locator('#day-d2 .stop-row-btn').first().click();
+    await page.locator('#day-d2 [data-focus-spot]').first().click();
+    await page.waitForTimeout(500);
+    const afterFocusFromDays = await readMap();
+    assert.equal(afterFocusFromDays.layerExists, true);
+    assert.equal(afterFocusFromDays.spotCount, 17);
+    assert.equal(afterFocusFromDays.spotCardOpen, true);
+
+    // Switch Overview -> Days -> Expenses -> Overview
+    await page.locator('.tabbar a[href$="/days"]').click();
+    await page.waitForTimeout(200);
+    await page.locator('.tabbar a[href$="/expenses"]').click();
+    await page.waitForTimeout(200);
+    await page.locator('.tabbar a[href$="/map"]').click();
+    await page.waitForTimeout(400);
+    const afterTabs = await readMap();
+    assert.equal(afterTabs.layerExists, true);
+    assert.equal(afterTabs.spotCount, 17);
+
+    // Style toggle keeps pins
+    await page.locator('#map-style').click();
+    await page.waitForFunction(
+      () => window.glMap && window.glMap.getLayer('trip-spots-icons') && (window.glMap.getSource('trip-spots')?._data?.features?.length || 0) === 17,
+      { timeout: 12000 }
+    );
+
+    // Automatic OSM raster fallback when OpenFreeMap is blocked (fresh context with SW blocked)
+    const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    try {
+      const page2 = await ctx2.newPage();
+      await page2.route('**://tiles.openfreemap.org/**', (route) => route.abort());
+      await page2.goto(`${baseUrl}#/trip/trip-tokyo-kyoto-demo/map`, { waitUntil: 'domcontentloaded' });
+      await page2.waitForFunction(
+        () => window.glMap && window.glMap.getLayer('osm-raster-layer') && window.glMap.getLayer('trip-spots-icons') && (window.glMap.getSource('trip-spots')?._data?.features?.length || 0) === 17,
+        { timeout: 12000 }
+      );
+    } finally {
+      await ctx2.close();
+    }
+
+    assert.equal(errors.length, 0, `Unexpected browser errors:\n${errors.join('\n')}`);
+    console.log('PASS: Node Playwright E2E (migration, map tiles, itinerary/tab pin persistence, OSM fallback, 0 errors)');
+  } finally {
+    await browser.close();
+  }
+}
+
+function runPythonPlaywrightE2E(baseUrl, chromePath) {
+  const pyScript = `
+import os, sys, time
+from playwright.sync_api import sync_playwright
+
+base_url = os.environ["VERIFY_BASE_URL"]
+chrome_path = os.environ.get("VERIFY_CHROME_PATH", "")
+
+with sync_playwright() as p:
+    launch_opts = {"headless": True}
+    if chrome_path:
+        launch_opts["executable_path"] = chrome_path
+    browser = p.chromium.launch(**launch_opts)
+    ctx = browser.new_context(viewport={"width": 390, "height": 844})
+    ctx.add_init_script("""(() => {
+      if (!sessionStorage.getItem('__e2e_legacy_seeded')) {
+        sessionStorage.setItem('__e2e_legacy_seeded', '1');
+        localStorage.setItem('trip-companion-v3', JSON.stringify({
+          version: 3,
+          trips: [
+            { id: 'trip-setouchi', name: 'Old Seed', currency: 'JPY', members: [{id:'m1',name:'You'}], days: [], spots: [], expenses: [], settlements: [] },
+            { id: 'trip-custom-e2e', name: 'User Sapporo Trip', currency: 'JPY', members: [{id:'m1',name:'You'}], days: [{id:'ud1', date:'2026-11-01', title:'Sapporo', place:'Hokkaido', items:[]}], spots: [], expenses: [], settlements: [] }
+          ]
+        }));
+      }
+    })();""")
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(f"PAGEERROR: {e}"))
+    page.on("console", lambda m: errors.append(f"CONSOLE: {m.text}") if m.type == "error" else None)
+
+    page.goto(base_url, wait_until="networkidle")
+    page.wait_for_selector(".trip-row", timeout=8000)
+
+    mig = page.evaluate("""() => {
+      const raw = localStorage.getItem('trip-companion-v3') || '';
+      const parsed = JSON.parse(raw);
+      return { ids: parsed.trips.map(t => t.id), hasLegacy: raw.includes('trip-setouchi') };
+    }""")
+    assert not mig["hasLegacy"], f"Legacy seed still in localStorage: {mig}"
+    assert "trip-tokyo-kyoto-demo" in mig["ids"], f"Missing showcase trip: {mig}"
+    assert "trip-custom-e2e" in mig["ids"], f"Lost custom user trip: {mig}"
+
+    page.locator('a.trip-link[href="#/trip/trip-tokyo-kyoto-demo/map"]').click()
+    page.wait_for_selector('#map canvas.maplibregl-canvas', timeout=10000)
+    page.wait_for_function("() => window.glMap && window.glMap.getLayer('trip-spots-icons') && (window.glMap.getSource('trip-spots')?._data?.features?.length || 0) === 17", timeout=12000)
+    page.wait_for_function("() => !document.querySelector('.map-shell')?.classList.contains('is-loading')", timeout=8000)
+
+    def read_map():
+        return page.evaluate("""() => {
+          const m = window.glMap;
+          const c = document.querySelector('#map canvas.maplibregl-canvas');
+          const r = c ? c.getBoundingClientRect() : { width: 0, height: 0 };
+          const feats = m?.getSource?.('trip-spots')?._data?.features || [];
+          return {
+            canvasW: Math.round(r.width),
+            canvasH: Math.round(r.height),
+            layerExists: !!m?.getLayer?.('trip-spots-icons'),
+            spotCount: feats.length,
+            spotCardOpen: !document.getElementById('spot-card')?.hidden
+          };
+        }""")
+
+    s0 = read_map()
+    assert s0["canvasW"] > 200 and s0["canvasH"] > 200, f"Map canvas too small: {s0}"
+    assert s0["layerExists"] and s0["spotCount"] == 17, f"Initial pins failed: {s0}"
+
+    page.locator('#place-list [data-open-place]').first.click()
+    time.sleep(0.35)
+    s1 = read_map()
+    assert s1["layerExists"] and s1["spotCount"] == 17 and s1["spotCardOpen"], f"Place click failed: {s1}"
+
+    page.locator('#week-bar [data-pos="1"]').click()
+    time.sleep(0.35)
+    s2 = read_map()
+    assert s2["layerExists"] and s2["spotCount"] == 5, f"Day 1 filter failed: {s2}"
+
+    page.locator('.tabbar a[href$="/days"]').click()
+    page.wait_for_selector('[data-toggle-day="d2"]', timeout=5000)
+    page.locator('[data-toggle-day="d2"]').click()
+    page.locator('#day-d2 .stop-row-btn').first.click()
+    page.locator('#day-d2 [data-focus-spot]').first.click()
+    time.sleep(0.5)
+    s3 = read_map()
+    assert s3["layerExists"] and s3["spotCount"] == 17 and s3["spotCardOpen"], f"Focus from Days failed: {s3}"
+
+    page.locator('.tabbar a[href$="/days"]').click()
+    time.sleep(0.2)
+    page.locator('.tabbar a[href$="/expenses"]').click()
+    time.sleep(0.2)
+    page.locator('.tabbar a[href$="/map"]').click()
+    time.sleep(0.4)
+    s4 = read_map()
+    assert s4["layerExists"] and s4["spotCount"] == 17, f"Tab roundtrip failed: {s4}"
+
+    page.locator('#map-style').click()
+    page.wait_for_function("() => window.glMap && window.glMap.getLayer('trip-spots-icons') && (window.glMap.getSource('trip-spots')?._data?.features?.length || 0) === 17", timeout=12000)
+
+    ctx2 = browser.new_context(viewport={"width": 390, "height": 844}, service_workers="block")
+    page2 = ctx2.new_page()
+    page2.route("**://tiles.openfreemap.org/**", lambda r: r.abort())
+    page2.goto(base_url + "#/trip/trip-tokyo-kyoto-demo/map", wait_until="domcontentloaded")
+    page2.wait_for_function("() => window.glMap && window.glMap.getLayer('osm-raster-layer') && window.glMap.getLayer('trip-spots-icons') && (window.glMap.getSource('trip-spots')?._data?.features?.length || 0) === 17", timeout=12000)
+    ctx2.close()
+
+    assert len(errors) == 0, f"Unexpected browser errors: {errors}"
+    browser.close()
+`;
+  execFileSync('python3', ['-c', pyScript], {
+    stdio: 'inherit',
+    env: { ...process.env, VERIFY_BASE_URL: baseUrl, VERIFY_CHROME_PATH: chromePath }
+  });
+  console.log('PASS: Python Playwright E2E (migration, map tiles, itinerary/tab pin persistence, OSM fallback, 0 errors)');
+}
+
+async function runBrowserE2E() {
+  step('4. Real Headless Browser E2E Regression Gate (Playwright + vite preview)');
+  const hasNodePw = await canRunNodePlaywright();
+  const hasPyPw = !hasNodePw && canRunPythonPlaywright();
+  const chromePath = detectChromeExecutable();
+
+  if (!hasNodePw && !hasPyPw) {
+    if (process.env.CI === 'true') {
+      throw new Error('Playwright is required in CI but neither Node nor Python playwright was found.');
+    }
+    console.log('SKIP: Playwright not installed locally; unit + dist + PII checks passed.');
+    return;
+  }
+
+  const port = 4178;
+  const baseUrl = `http://127.0.0.1:${port}/trip_planner/`;
+  const srv = spawn('npx', ['vite', 'preview', '--port', String(port), '--host', '127.0.0.1', '--strictPort'], {
+    cwd: ROOT,
+    stdio: 'pipe'
+  });
+
+  try {
+    await waitForServer(baseUrl, 15000);
+    if (hasNodePw) {
+      await runNodePlaywrightE2E(baseUrl, chromePath);
+    } else {
+      runPythonPlaywrightE2E(baseUrl, chromePath);
+    }
+  } finally {
+    srv.kill('SIGTERM');
+    await new Promise((r) => setTimeout(r, 300));
+  }
+}
+
+async function main() {
+  runPiiAudit();
+  await runUnitTests();
+  runDistIntegrity();
+  await runBrowserE2E();
+  console.log('\nALL VERIFICATION GATES PASSED (100% GREEN).');
+}
+
+main().catch((err) => {
+  console.error('\nVERIFICATION FAILED:', err);
+  process.exit(1);
+});

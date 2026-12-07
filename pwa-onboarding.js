@@ -29,7 +29,7 @@
   }
 
   async function realPreloadMapAssets(onProgress) {
-    const cache = 'caches' in window ? await caches.open('tiles-gl-v1').catch(() => null) : null;
+    const cache = 'caches' in window ? await caches.open('tiles-gl-v2').catch(() => null) : null;
     const fetchAndCache = async url => {
       try {
         if (cache) {

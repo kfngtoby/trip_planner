@@ -27,3 +27,15 @@ import './expense/expense-bridge.js';
 import './ui/dynamic-island-pill.js';
 import './ui/one-handed-gestures.js';
 import './ui/pro-paywall.js';
+
+// Purge legacy pre-Workbox app caches (trips-v*) and unvalidated v1 tile/CDN caches on boot
+// so returning devices immediately receive the updated showcase bundle and clean map tiles.
+if (typeof window !== 'undefined' && 'caches' in window && typeof window.caches?.keys === 'function') {
+  window.caches.keys()
+    .then((keys) => Promise.all(
+      keys
+        .filter((k) => k.startsWith('trips-v') || k === 'tiles-gl-v1' || k === 'cdn-libs-v1')
+        .map((k) => window.caches.delete(k))
+    ))
+    .catch(() => {});
+}

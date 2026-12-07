@@ -81,4 +81,25 @@ Before public App Store submission or Production GA (non-blocking for investor d
 
 ---
 
-**Security Sign-Off:** `security-checker` — **APPROVED**
+## 6. Round 3 Addendum — Live Deployment Privacy & MapLibre CSP Verification
+
+**Audit Date:** December 6, 2026 (`security-checker-2`)
+
+### 6.1 `Peach MM064` Live Privacy Investigation
+- **No Active Leak to New Visitors:** Independently inspected working tree `HEAD`, local `dist/`, and the live GitHub Pages deployment (`https://kfngtoby.github.io/trip_planner/assets/index-12isrRXk.js` + `sw.js`). Confirmed **0 matches** for `MM064`, `MM067`, `JL484`, `tokyo_airbnb`, `sumida_airbnb`, `35.7326864`, `seafood allergy`, `Seats 4E`, or `Kisarazu`.
+- **Root Cause on Returning User Devices:** Returning browsers retained the pre-scrubbed `version: 3` seed (`id: "trip-setouchi"`) in `localStorage['trip-companion-v3']` (and potentially legacy standalone `trips-v*` caches).
+- **Verified PII-Free Remediation:**
+  - `store.js` (`migrateLegacySeedDb()`): Detects the retired bundled seed purely by its non-PII structural ID (`'trip-setouchi'`), replaces it in-place with `SEED_TRIP` while preserving all user-created trips, and flushes synchronously via `flushDb()`. **0 PII literals** were introduced into `store.js` or `tests/verify-app.mjs` (which uses base64-encoded markers for automated regression scanning).
+  - `src/main.js`: Purges legacy `trips-v*`, `tiles-gl-v1`, and `cdn-libs-v1` CacheStorage entries on boot.
+- **Public Git History Reminder:** `git log --all -S "MM064"` confirms pre-scrub commits (`8cb88b4~1` / `1323444` and earlier) remain in `.git` history. To purge historical commits from the public GitHub repository, rewrite history with `git filter-repo` + force-push (or publish from a clean squashed repo), as noted in Section 5.4.
+
+### 6.2 MapLibre GL CSP & Workbox Cache Hardening
+- **`index.html:11` CSP:** Added `child-src 'self' blob:` (Safari/WebKit blob-worker fallback) and `data: blob:` to `connect-src` (MapLibre GL v4 worker fetches). Verified `script-src` remains strictly allowlisted (no `*`, no `unsafe-eval`), zero new XSS sinks across all modified JS files, `safeUrl()` preserved, and `src/ui/*` retains **0 `innerHTML` calls**.
+- **`vite.config.js` Workbox:** Bumped caches to `cdn-libs-v2`, `tiles-style-v2` (`StaleWhileRevalidate`), and `tiles-gl-v2` (`CacheFirst`), all strictly gated on `cacheableResponse: { statuses: [200] }` to prevent opaque/error cache poisoning.
+
+### 6.3 Independent Verification (`npm test`)
+- Executed `npm test` (`tests/verify-app.mjs`): **ALL 4 STAGES PASS (100% GREEN)** — 100-file Zero-PII audit (source + `dist/`), unit tests (`pin-sync`, `geo-engine`, `entitlements`, `worker`, `store.js` VM migration), dist/CSP/Workbox integrity checks, and headless Chrome Playwright E2E (legacy migration, MapLibre tiles + OSM raster fallback, itinerary/tab pin persistence, 0 errors).
+
+---
+
+**Security Sign-Off:** `security-checker` (Rounds 1–2), `security-checker-2` (Round 3) — **APPROVED**

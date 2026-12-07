@@ -207,12 +207,17 @@
     }
   }
 
-  window.addEventListener('DOMContentLoaded', () => {
+  const startVisitedObserver = () => {
     const app = document.getElementById('app');
-    if (app) {
+    if (app && !obs) {
       obs = new MutationObserver(scheduleDecorate);
       obs.observe(app, { childList: true, subtree: true });
     }
     scheduleDecorate();
-  });
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', startVisitedObserver, { once: true });
+  } else {
+    queueMicrotask(startVisitedObserver);
+  }
 })();

@@ -52,27 +52,15 @@ jobs:
         run: |
           npm ci || npm install
           npm run build
-      - name: Verify dist bundle & Workbox SW integrity
+      - name: Run 10x CI Verification Gate (PII, Unit, Dist & Playwright E2E)
         run: |
-          node -e '
-            const fs = require("fs");
-            const path = require("path");
-            for (const req of ["dist/index.html", "dist/sw.js", "dist/manifest.webmanifest"]) {
-              if (!fs.existsSync(req)) { console.error("MISSING:", req); process.exit(1); }
-            }
-            const html = fs.readFileSync("dist/index.html", "utf8");
-            const refs = [...html.matchAll(/(?:src|href)="([^"?#]+)/g)]
-              .map(m => m[1])
-              .filter(u => !/^https?:\/\//.test(u));
-            for (const r of refs) {
-              const rel = r.replace(/^\/trip_planner\//, "").replace(/^\//, "");
-              if (!fs.existsSync(path.join("dist", rel))) {
-                console.error("MISSING DIST ASSET:", r);
-                process.exit(1);
-              }
-            }
-            console.log("Dist integrity passed:", refs.length, "assets verified.");
-          '
+          if [ -x /usr/bin/google-chrome ] || [ -x /usr/bin/chromium ]; then
+            PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --no-save playwright
+          else
+            npm install --no-save playwright
+            npx playwright install chromium
+          fi
+          npm test
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

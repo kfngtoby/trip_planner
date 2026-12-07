@@ -43,6 +43,7 @@
       const spots = tr && typeof filteredSpots === 'function' ? filteredSpots(tr).filter(hasCoords) : [];
       if (typeof glMap !== 'undefined' && glMap && spots.length) {
         try {
+          if (typeof updatePins === 'function') updatePins();
           glMap.resize();
           if (spots.length === 1) {
             glMap.easeTo({ center: [spots[0].lon, spots[0].lat], zoom: 15, duration: 320 });

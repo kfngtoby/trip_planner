@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "test": "node tests/verify-app.mjs",
     "ios:sync": "npm run build && npx @capacitor/cli@6 sync ios",
     "worker:deploy": "npx wrangler deploy"
   },

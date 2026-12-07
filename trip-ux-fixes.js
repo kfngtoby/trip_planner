@@ -516,7 +516,9 @@
     };
   }
 
-  window.addEventListener('DOMContentLoaded', () => {
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => setTimeout(decorateTripHeaderAndCards, 80), { once: true });
+  } else {
     setTimeout(decorateTripHeaderAndCards, 80);
-  });
+  }
 })();

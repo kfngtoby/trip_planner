@@ -88,7 +88,7 @@ function setLanguage(lang){
   window.dispatchEvent(new Event('langchange'));
   localize();
 }
-document.addEventListener('DOMContentLoaded',()=>{
+function initLocaleWiring(){
   // Delegated so the toggle keeps working after each screen re-renders.
   document.addEventListener('click',e=>{const b=e.target.closest('[data-lang]');if(b)setLanguage(b.dataset.lang);});
   document.documentElement.lang=language==='zh'?'zh-Hant':'en';
@@ -96,7 +96,9 @@ document.addEventListener('DOMContentLoaded',()=>{
   new MutationObserver(()=>{if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;localize();
     document.querySelectorAll('[data-lang]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.lang===language)));});})
     .observe(document.body,{subtree:true,childList:true,characterData:true});
-});
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initLocaleWiring,{once:true});
+else queueMicrotask(initLocaleWiring);
 
 Object.assign(ZH,{'Percent':'百分比','Shares':'份數','Share':'分攤','Paid':'已付','Balance':'結餘','Summary':'摘要','Payments':'已付款記錄','Payment':'付款','Mark paid':'標記已付','Undo':'撤銷','Export CSV':'匯出 CSV','Percentages must add up to 100.':'百分比總和須為 100','Enter a value for at least one member.':'請至少為一位成員輸入數值'});
 Object.assign(ZH,{'Optimise route':'優化路線','Sort by time':'按時間排序','Reorder':'調整順序','Done':'完成','Today':'今天','Duplicate':'複製','Route shortened':'路線已縮短','Route is already efficient':'路線已是最短','Already in time order':'已按時間排序','Sorted by time':'已按時間排序','Day deleted':'已刪除當天','Stop deleted':'已刪除行程','Need at least 3 stops with map locations.':'需至少 3 個有地圖位置的行程'});

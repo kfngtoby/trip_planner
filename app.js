@@ -639,7 +639,7 @@ if (typeof window !== 'undefined') {
 }
 
 /* ================= GLOBAL WIRING ================= */
-document.addEventListener('DOMContentLoaded', () => {
+function bootApp() {
   loadDb();
   document.body.addEventListener('click', e => {
     const el = e.target.closest('[data-trip-menu],[data-toggle-day],[data-edit-day],[data-add-item],[data-edit-item],[data-focus-spot],[data-mv],[data-del-item],[data-sort],[data-del-day]');
@@ -665,8 +665,13 @@ document.addEventListener('DOMContentLoaded', () => {
   $('#sheet-close').onclick = closeSheet;
   $('#sheet').addEventListener('click', e => { if (e.target === $('#sheet')) closeSheet(); });
   wireDrag();
-  window.addEventListener('hashchange', route);
+  window.addEventListener('hashchange', () => route());
   window.addEventListener('langchange', () => { if (!$('#sheet').open) route(); });
   route();
   if (typeof syncInit === 'function') syncInit();
-});
+}
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', bootApp, { once: true });
+} else {
+  queueMicrotask(bootApp);
+}

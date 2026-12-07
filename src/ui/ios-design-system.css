@@ -373,6 +373,31 @@ main.home {
   }
 }
 
+/* Instant-load map shimmer that fades away cleanly on MapLibre load/idle */
+.map-shell.is-loading::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(110deg, rgba(232, 236, 238, 0.85) 25%, rgba(244, 247, 249, 0.95) 50%, rgba(232, 236, 238, 0.85) 75%);
+  background-size: 200% 100%;
+  animation: tp-map-shimmer 1.35s linear infinite;
+}
+
+@keyframes tp-map-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* Restore full tappable hitboxes on Overview & Days day-tick buttons */
+.days-tick,
+#week-bar .ticks > * {
+  flex: 1 1 0 !important;
+  width: auto !important;
+  min-width: 34px !important;
+}
+
 /* ---------- Days & Stop Cards: Refined Craft ---------- */
 .day,
 .compact-day {

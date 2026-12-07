@@ -327,13 +327,44 @@ function sanitizeTrip(tr) {
   return tr;
 }
 
+const LEGACY_BUNDLED_SEED_IDS = new Set(['trip-setouchi']);
+
+function migrateLegacySeedDb(rawDb, seedTrip = typeof SEED_TRIP !== 'undefined' ? SEED_TRIP : null) {
+  if (!rawDb || !Array.isArray(rawDb.trips) || !seedTrip) return { db: rawDb, migrated: false };
+  const hasLegacy = rawDb.trips.some((tr) => tr && LEGACY_BUNDLED_SEED_IDS.has(tr.id));
+  if (!hasLegacy) return { db: rawDb, migrated: false };
+  const hasCurrentSeed = rawDb.trips.some((tr) => tr && tr.id === seedTrip.id);
+  let inserted = hasCurrentSeed;
+  const nextTrips = [];
+  for (const tr of rawDb.trips) {
+    if (tr && LEGACY_BUNDLED_SEED_IDS.has(tr.id)) {
+      if (!inserted) {
+        nextTrips.push(structuredClone(seedTrip));
+        inserted = true;
+      }
+      continue;
+    }
+    nextTrips.push(tr);
+  }
+  rawDb.trips = nextTrips;
+  return { db: rawDb, migrated: true };
+}
+
 function loadDb() {
   try { db = safeJsonParse(localStorage.getItem(STORE_KEY)); } catch { db = null; }
+  let moved = false;
+  let forceFlush = false;
   if (!db || db.version !== 3 || !Array.isArray(db.trips)) {
     db = { version: 3, trips: [structuredClone(SEED_TRIP)] };
-    saveDb();
+    moved = true;
+    forceFlush = true;
+  } else {
+    const mig = migrateLegacySeedDb(db, SEED_TRIP);
+    if (mig.migrated) {
+      moved = true;
+      forceFlush = true;
+    }
   }
-  let moved = false;
   db.trips.forEach(tr => (tr.spots || []).forEach(sp => {
     if (sp.cat === 'base') {
       const c = guessStopCat('', { name: sp.name, cat: 'base' });
@@ -342,7 +373,10 @@ function loadDb() {
   }));
   if (typeof applySeedPatches === 'function' && db.trips.map(applySeedPatches).some(Boolean)) moved = true;
   if (typeof window !== 'undefined' && window.__tpPinSync?.reconcileDatabase?.(db)) moved = true;
-  if (moved) saveDb();
+  if (moved) {
+    saveDb();
+    if (forceFlush) flushDb();
+  }
 }
 let _saveTimer = 0;
 function flushDb() {

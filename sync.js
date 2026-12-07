@@ -408,7 +408,7 @@ function renderAccount() {
 }
 
 /* Inject "Share trip" into the trip options menu without modifying app.js. */
-window.addEventListener('DOMContentLoaded', () => {
+function installSyncTripMenuPatch() {
   if (typeof window.tripMenu === 'function') {
     const origTripMenu = window.tripMenu;
     window.tripMenu = function (id) {
@@ -424,4 +424,9 @@ window.addEventListener('DOMContentLoaded', () => {
       menu.insertBefore(btn, menu.firstChild);
     };
   }
-});
+}
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', installSyncTripMenuPatch, { once: true });
+} else {
+  queueMicrotask(installSyncTripMenuPatch);
+}
