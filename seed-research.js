@@ -19,6 +19,16 @@ const SEED_PATCHES = [
         link: '',
         gmaps: 'https://www.google.com/maps/search/?api=1&query=Shimokitazawa+Station+Tokyo',
         note: 'Curated vintage denim, indie cafés, and vinyl record shops.',
+        zh: {
+          name: '下北澤古著街區',
+          _name: 'Shimokitazawa Vintage Quarter',
+          city: '東京',
+          _city: 'Tokyo',
+          hours: '12:00–20:00',
+          _hours: '12:00–20:00',
+          note: '精選古著牛仔服飾、獨立咖啡店與黑膠唱片小店。',
+          _note: 'Curated vintage denim, indie cafés, and vinyl record shops.'
+        },
         days: [],
         backup: true
       },
@@ -34,6 +44,16 @@ const SEED_PATCHES = [
         link: 'https://koffee-mameya.com/',
         gmaps: 'https://www.google.com/maps/search/?api=1&query=KOFFEE+MAMEYA+Omotesando+Tokyo',
         note: 'Guided tasting bar featuring top international specialty coffee roasters.',
+        zh: {
+          name: 'KOFFEE MAMEYA 表參道',
+          _name: 'KOFFEE MAMEYA Omotesando',
+          city: '東京',
+          _city: 'Tokyo',
+          hours: '10:00–18:00',
+          _hours: '10:00–18:00',
+          note: '由咖啡師一對一推介世界各地頂級精品烘焙咖啡豆的品飲吧。',
+          _note: 'Guided tasting bar featuring top international specialty coffee roasters.'
+        },
         days: [],
         backup: true
       },
@@ -49,6 +69,16 @@ const SEED_PATCHES = [
         link: '',
         gmaps: 'https://www.google.com/maps/search/?api=1&query=Blue+Bottle+Coffee+Kyoto',
         note: 'Restored 100-year-old machiya townhouse near Nanzen-ji Temple.',
+        zh: {
+          name: 'Blue Bottle Coffee 京都南禪寺店',
+          _name: 'Blue Bottle Coffee Kyoto (Nanzenji)',
+          city: '京都',
+          _city: 'Kyoto',
+          hours: '09:00–18:00',
+          _hours: '09:00–18:00',
+          note: '鄰近南禪寺，由百年京町家翻新而成的招牌咖啡店。',
+          _note: 'Restored 100-year-old machiya townhouse near Nanzen-ji Temple.'
+        },
         days: [],
         backup: true
       },
@@ -64,6 +94,16 @@ const SEED_PATCHES = [
         link: '',
         gmaps: 'https://www.google.com/maps/search/?api=1&query=Philosophers+Path+Kyoto',
         note: 'Canal-side stone footpath lined with cherry trees and quiet artisan studios.',
+        zh: {
+          name: '哲學之道',
+          _name: "Philosopher's Path (Tetsugaku no Michi)",
+          city: '京都',
+          _city: 'Kyoto',
+          hours: '全日開放',
+          _hours: 'Open 24h',
+          note: '沿疏水道而建的石板散步道，兩旁種滿櫻花樹與寧靜工藝小店。',
+          _note: 'Canal-side stone footpath lined with cherry trees and quiet artisan studios.'
+        },
         days: [],
         backup: true
       },
@@ -79,6 +119,16 @@ const SEED_PATCHES = [
         link: '',
         gmaps: 'https://www.google.com/maps/search/?api=1&query=Nakameguro+Canal+Tokyo',
         note: 'Riverside design boutiques, bakeries, and Kengo Kuma roastery architecture.',
+        zh: {
+          name: '中目黑・目黑川及星巴克臻選烘焙工坊',
+          _name: 'Nakameguro Canal & Reserve Roastery',
+          city: '東京',
+          _city: 'Tokyo',
+          hours: '07:00–22:00',
+          _hours: '07:00–22:00',
+          note: '目黑川河畔設計選物店、烘焙店與隈研吾設計的旗艦咖啡工坊。',
+          _note: 'Riverside design boutiques, bakeries, and Kengo Kuma roastery architecture.'
+        },
         days: [],
         backup: true
       }

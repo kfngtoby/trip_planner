@@ -76,7 +76,7 @@ function renderExpensesTab() {
 }
 
 const RC_LANG_CHOICES = [
-  ['en', 'English'], ['ja', '日本語'], ['zh-Hant', '中文（繁）'], ['zh-Hans', '中文（简）'],
+  ['en', 'English'], ['ja', '日本語'], ['zh-Hant', '中文（繁）'], ['zh-Hans', '中文（簡）'],
   ['ko', '한국어'], ['th', 'ไทย'], ['vi', 'Tiếng Việt'], ['ru', 'Русский'], ['ar', 'العربية'],
   ['fr', 'Français'], ['de', 'Deutsch'], ['es', 'Español'], ['it', 'Italiano'],
   ['pt', 'Português'], ['nl', 'Nederlands'], ['id', 'Bahasa Indonesia'], ['tr', 'Türkçe'],
@@ -105,6 +105,7 @@ function receiptScanHtml() {
 function expenseForm(id) {
   const tr = trip();
   if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
+  const zh = typeof language !== 'undefined' && language === 'zh';
   const e = id && tr.expenses.find(x => x.id === id);
   const payers = e ? Object.keys(e.paid).filter(k => e.paid[k] > 0) : [tr.members[0]?.id];
   const draft = {
@@ -121,7 +122,7 @@ function expenseForm(id) {
 
   window.__tpPendingReceiptId = null;
   openSheet({
-    title: e ? 'Edit expense' : 'Add expense', submit: 'Save',
+    title: t(e ? 'Edit expense' : 'Add expense'), submit: t('Save'),
     body: `
       ${receiptScanHtml()}
       <div class="amount-row"><label><span>${t('Bill currency')}</span><select name="billCur">${fxOptions(billCur, tr.currency)}</select></label>
@@ -130,18 +131,18 @@ function expenseForm(id) {
       <div class="fx-row" id="fx-row" hidden>
         <div class="fx-grid">
           <label><span>${t('Converted amount')} (<b id="fx-trip">${esc(tr.currency)}</b>)</span><output id="fx-cur" class="fx-out" aria-live="polite">—</output></label>
-          <label><span>${t('Using FX rate')} · <b id="fx-label"></b></span><input name="fxRate" type="number" min="0" step="any" inputmode="decimal" aria-label="Exchange rate"></label>
+          <label><span>${t('Using FX rate')} · <b id="fx-label"></b></span><input name="fxRate" type="number" min="0" step="any" inputmode="decimal" aria-label="${esc(t('Exchange rate'))}"></label>
         </div>
         <div class="fx-foot"><small id="fx-note" class="muted" role="status"></small>
           <button type="button" class="text-btn" id="fx-refresh">↻ ${t('Live rate')}</button></div></div>
-      <label class="full"><span>${t('Title')}</span><input name="name" required maxlength="160" value="${esc(e?.name || '')}"></label>
-      <div class="pair"><label>Category<select name="category">${EXPENSE_CATS.map(c => `<option value="${c}" ${c === (e?.category || 'Food') ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
-        <label>Day<select name="dayId"><option value="">—</option>${tr.days.map((d, i) => `<option value="${esc(d.id)}" ${d.id === defDay ? 'selected' : ''}>Day ${i + 1} · ${esc(fmtDate(d.date))}</option>`).join('')}</select></label></div>
-      <section class="split"><div class="split-head"><h3>Paid by</h3><label class="switch"><input type="checkbox" id="multi" ${draft.multiple ? 'checked' : ''}><span>Multiple</span></label></div>
+      <label class="full"><span>${t('Title')}</span><input name="name" required maxlength="160" value="${esc(e ? L(e, 'name') : '')}"></label>
+      <div class="pair"><label>${t('Category')}<select name="category">${EXPENSE_CATS.map(c => `<option value="${c}" ${c === (e?.category || 'Food') ? 'selected' : ''}>${esc(t(c))}</option>`).join('')}</select></label>
+        <label>${t('Day')}<select name="dayId"><option value="">—</option>${tr.days.map((d, i) => `<option value="${esc(d.id)}" ${d.id === defDay ? 'selected' : ''}>${zh ? `第 ${i + 1} 天` : `Day ${i + 1}`} · ${esc(fmtDate(d.date))}</option>`).join('')}</select></label></div>
+      <section class="split"><div class="split-head"><h3>${t('Paid by')}</h3><label class="switch"><input type="checkbox" id="multi" ${draft.multiple ? 'checked' : ''}><span>${t('Multiple')}</span></label></div>
         <div id="paid-pills" class="pills"></div><div id="paid-rows"></div><output id="paid-total"></output></section>
-      <section class="split"><div class="split-head"><h3>Split between</h3><div class="segment">${MODES.map(m => `<button type="button" data-mode="${m}">${{ equal: 'Equal', exact: 'Exact', percent: 'Percent', shares: 'Shares' }[m]}</button>`).join('')}</div></div>
+      <section class="split"><div class="split-head"><h3>${t('Split between')}</h3><div class="segment">${MODES.map(m => `<button type="button" data-mode="${m}">${t({ equal: 'Equal', exact: 'Exact', percent: 'Percent', shares: 'Shares' }[m])}</button>`).join('')}</div></div>
         <div id="owed-pills" class="pills"></div><div id="owed-rows"></div><output id="owed-total"></output></section>
-      ${e ? `<button type="button" class="danger wide" id="del-exp">Delete expense</button>` : ''}`,
+      ${e ? `<button type="button" class="danger wide" id="del-exp">${t('Delete expense')}</button>` : ''}`,
     onOpen: root => {
       const total = () => toCents(root.querySelector('[name=amount]').value);
       /* ---- currency: bill amount × rate -> trip-currency amount (hidden [name=amount]) ---- */
@@ -160,12 +161,12 @@ function expenseForm(id) {
         if (from === tr.currency) return;
         const last = fxLast(from, tr.currency);
         if (!forceLive && !fxManual && !rateIn.value && last) { rateIn.value = +last.rate.toPrecision(6); fxDate = last.date; syncAmount(); }
-        setNote(fxInfo(from)?.[3] ? 'Fetching today’s rate…' : 'No live rate for this currency, enter it.');
+        setNote(t(fxInfo(from)?.[3] ? 'Fetching today’s rate…' : 'No live rate for this currency, enter it.'));
         const live = (forceLive || !fxManual) ? await fxLive(from, tr.currency) : null;
         if (my !== fxSeq) return;                                  // currency changed meanwhile
-        if (live) { rateIn.value = +live.rate.toPrecision(6); fxDate = live.date; fxManual = false; setNote(`Live rate · ${live.date}`); }
-        else if (rateIn.value) setNote(fxManual ? 'Your rate' : (last ? `Offline · last known rate${last.date ? ' ' + last.date : ''}` : 'Check the rate'));
-        else setNote('Enter the exchange rate.');
+        if (live) { rateIn.value = +live.rate.toPrecision(6); fxDate = live.date; fxManual = false; setNote(`${t('Live rate')}${live.date ? ` · ${live.date}` : ''}`); }
+        else if (rateIn.value) setNote(fxManual ? t('Your rate') : (last ? (zh ? `離線・上次已知匯率${last.date ? ' ' + last.date : ''}` : `Offline · last known rate${last.date ? ' ' + last.date : ''}`) : t('Check the rate')));
+        else setNote(t('Enter the exchange rate.'));
         syncAmount();
       };
       const onCurrency = () => {
@@ -177,13 +178,13 @@ function expenseForm(id) {
           const keep = e?.orig && e.orig.cur === c && !rateIn.dataset.touched;
           rateIn.value = keep ? e.orig.rate : (fxLast(c, tr.currency)?.rate ? +fxLast(c, tr.currency).rate.toPrecision(6) : '');
           fxManual = keep ? !!e.orig.manual : false;
-          if (keep) { setNote(fxManual ? 'Your rate' : `Rate saved with this expense${e.orig.date ? ' · ' + e.orig.date : ''}`); syncAmount(); }
+          if (keep) { setNote(fxManual ? t('Your rate') : (zh ? `已儲存此開支的匯率${e.orig.date ? ' · ' + e.orig.date : ''}` : `Rate saved with this expense${e.orig.date ? ' · ' + e.orig.date : ''}`)); syncAmount(); }
           else loadRate(false);
         } else { fxSeq++; syncAmount(); }
       };
       curSel.onchange = () => { rateIn.dataset.touched = '1'; onCurrency(); };
       billIn.addEventListener('input', syncAmount);
-      rateIn.addEventListener('input', () => { fxManual = true; rateIn.dataset.touched = '1'; const v = parseFloat(rateIn.value); if (v > 0) fxSave(curSel.value, tr.currency, v, fxDate, true); setNote('Your rate'); syncAmount(); });
+      rateIn.addEventListener('input', () => { fxManual = true; rateIn.dataset.touched = '1'; const v = parseFloat(rateIn.value); if (v > 0) fxSave(curSel.value, tr.currency, v, fxDate, true); setNote(t('Your rate')); syncAmount(); });
       q('#fx-refresh').onclick = () => loadRate(true);
       const shares = () => {
         const ids = tr.members.filter(m => draft.included.has(m.id)).map(m => m.id);
@@ -204,10 +205,10 @@ function expenseForm(id) {
       };
       const render = () => {
         root.querySelector('#paid-pills').innerHTML = tr.members.map(m => `<button type="button" data-pay="${esc(m.id)}" aria-pressed="${draft.multiple ? draft.payers.has(m.id) : draft.payer === m.id}" class="user-text">${esc(m.name)}</button>`).join('');
-        root.querySelector('#paid-rows').innerHTML = draft.multiple ? tr.members.filter(m => draft.payers.has(m.id)).map(m => `<label class="amt-row"><span class="user-text">${esc(m.name)}</span><input data-paid="${esc(m.id)}" type="number" min="0" step=".01" inputmode="decimal" value="${esc(draft.paid[m.id] || '')}" aria-label="Paid amount"></label>`).join('') : '';
+        root.querySelector('#paid-rows').innerHTML = draft.multiple ? tr.members.filter(m => draft.payers.has(m.id)).map(m => `<label class="amt-row"><span class="user-text">${esc(m.name)}</span><input data-paid="${esc(m.id)}" type="number" min="0" step=".01" inputmode="decimal" value="${esc(draft.paid[m.id] || '')}" aria-label="${esc(t('Paid amount'))}"></label>`).join('') : '';
         root.querySelector('#owed-pills').innerHTML = tr.members.map(m => `<button type="button" data-inc="${esc(m.id)}" aria-pressed="${draft.included.has(m.id)}"><span class="user-text">${esc(m.name)}</span><small></small></button>`).join('');
-        root.querySelector('#owed-rows').innerHTML = draft.mode === 'exact' ? tr.members.filter(m => draft.included.has(m.id)).map(m => `<label class="amt-row"><span class="user-text">${esc(m.name)}</span><input data-owed="${esc(m.id)}" type="number" min="0" step=".01" inputmode="decimal" value="${esc(draft.owed[m.id] || '')}" aria-label="Share amount"></label>`).join('') : '';
-        if (draft.mode === 'percent' || draft.mode === 'shares') root.querySelector('#owed-rows').innerHTML = tr.members.filter(m => draft.included.has(m.id)).map(m => `<label class="amt-row"><span class="user-text">${esc(m.name)}</span><input data-weight="${esc(m.id)}" type="number" min="0" step="${draft.mode === 'percent' ? '.01' : '.5'}" inputmode="decimal" value="${esc(draft.weights[m.id] ?? (draft.mode === 'shares' ? '1' : ''))}" aria-label="${draft.mode === 'percent' ? '%' : 'Shares'}"></label>`).join('');
+        root.querySelector('#owed-rows').innerHTML = draft.mode === 'exact' ? tr.members.filter(m => draft.included.has(m.id)).map(m => `<label class="amt-row"><span class="user-text">${esc(m.name)}</span><input data-owed="${esc(m.id)}" type="number" min="0" step=".01" inputmode="decimal" value="${esc(draft.owed[m.id] || '')}" aria-label="${esc(t('Share amount'))}"></label>`).join('') : '';
+        if (draft.mode === 'percent' || draft.mode === 'shares') root.querySelector('#owed-rows').innerHTML = tr.members.filter(m => draft.included.has(m.id)).map(m => `<label class="amt-row"><span class="user-text">${esc(m.name)}</span><input data-weight="${esc(m.id)}" type="number" min="0" step="${draft.mode === 'percent' ? '.01' : '.5'}" inputmode="decimal" value="${esc(draft.weights[m.id] ?? (draft.mode === 'shares' ? '1' : ''))}" aria-label="${esc(draft.mode === 'percent' ? '%' : t('Shares'))}"></label>`).join('');
         root.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === draft.mode)));
         outputs();
       };
@@ -235,7 +236,7 @@ function expenseForm(id) {
         render();
       };
       root.querySelector('#del-exp')?.addEventListener('click', () => {
-        if (!confirm(`${t('Delete expense')}: “${e.name}”?`)) return;
+        if (!confirm(`${t('Delete expense')}: “${L(e, 'name')}”?`)) return;
         tr.expenses = tr.expenses.filter(x => x !== e); saveDb(); closeSheet(); renderExpensesTab();
       });
       root._shares = shares; root._total = total; root._fxDate = () => fxDate; root._fxManual = () => fxManual;
@@ -255,7 +256,7 @@ function expenseForm(id) {
       if (!Object.keys(owed).length || !Object.keys(paid).length || !draft.payer) return sheetError('Select at least one member.');
       for (const v of [paid, owed]) if (Object.values(v).some(x => !Number.isFinite(x) || x < 0) || Object.values(v).reduce((n, x) => n + x, 0) !== T)
         return sheetError('Member amounts must match the expense total.');
-      const cur = f.get('billCur'), rec = { name, amount: T, category: f.get('category'), dayId: f.get('dayId'), paid, owed, mode: draft.mode };
+      const cur = f.get('billCur'), rec = { amount: T, category: f.get('category'), dayId: f.get('dayId'), paid, owed, mode: draft.mode };
       if (cur !== tr.currency) rec.orig = { amount: parseFloat(f.get('billAmount')), cur, rate: parseFloat(f.get('fxRate')), date: root._fxDate(), manual: root._fxManual() };
       else if (e) delete e.orig;
       tr.lastBillCur = cur;
@@ -264,9 +265,10 @@ function expenseForm(id) {
       let savedExp;
       if (e) {
         Object.assign(e, rec);
+        setL(e, 'name', name);
         savedExp = e;
       } else {
-        savedExp = { id: uid('e'), created: Date.now(), ...rec };
+        savedExp = { id: uid('e'), created: Date.now(), name, ...rec };
         tr.expenses.push(savedExp);
       }
       if (window.__tpPendingReceiptId) {
@@ -298,10 +300,10 @@ function membersSheet() {
   const tr = trip();
   if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
   openSheet({
-    title: 'Members', submit: null,
-    body: `<ul class="member-list">${tr.members.map(m => `<li><input data-member-name="${esc(m.id)}" value="${esc(m.name)}" maxlength="40" aria-label="Member name">
-        <button type="button" class="danger" data-remove-member="${esc(m.id)}" ${tr.members.length < 2 ? 'disabled' : ''}>Remove</button></li>`).join('')}</ul>
-      <div class="row"><input id="new-member" maxlength="40" placeholder="New member" aria-label="New member"><button type="button" class="primary" id="add-member">Add member</button></div>
+    title: t('Members'), submit: null,
+    body: `<ul class="member-list">${tr.members.map(m => `<li><input data-member-name="${esc(m.id)}" value="${esc(m.name)}" maxlength="40" aria-label="${esc(t('Member name'))}">
+        <button type="button" class="danger" data-remove-member="${esc(m.id)}" ${tr.members.length < 2 ? 'disabled' : ''}>${t('Remove')}</button></li>`).join('')}</ul>
+      <div class="row"><input id="new-member" maxlength="40" placeholder="${esc(t('New member'))}" aria-label="${esc(t('New member'))}"><button type="button" class="primary" id="add-member">${t('Add member')}</button></div>
       <p id="member-msg" class="hint"></p>`,
     onOpen: root => {
       const add = () => {
@@ -324,7 +326,7 @@ function membersSheet() {
         const mid = b.dataset.removeMember, m = tr.members.find(x => x.id === mid);
         const { blockers, resplit } = removalImpact(tr, mid);
         if (blockers.length) {
-          root.querySelector('#member-msg').innerHTML = `<b class="user-text">${esc(m.name)}</b> ${t('is a payer or has a fixed share in these expenses. Edit them first, then remove:')}<br>${blockers.map(x => `• <span class="user-text">${esc(x.name)}</span> (${money(x.amount)})`).join('<br>')}`;
+          root.querySelector('#member-msg').innerHTML = `<b class="user-text">${esc(m.name)}</b> ${t('is a payer or has a fixed share in these expenses. Edit them first, then remove:')}<br>${blockers.map(x => `• <span class="user-text">${esc(L(x, 'name'))}</span> (${money(x.amount)})`).join('<br>')}`;
           return;
         }
         if (!confirm(`${t('Remove')} ${m.name}?` + (resplit.length ? `\n${resplit.length} × ${t('Equal')} → ${t('recalculated')}` : ''))) return;
@@ -367,10 +369,10 @@ function settleSheet() {
   if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
   const net = balances(tr), tx = simplifyDebts(net), sum = memberSummary(tr), log = tr.settlements || [];
   openSheet({
-    title: 'Settle up', submit: null,
-    body: `<h3>Summary</h3><table class="sum-table"><thead><tr><th></th><th>${t('Paid')}</th><th>${t('Share')}</th><th>${t('Balance')}</th></tr></thead><tbody>${sum.map(r => `<tr><td class="user-text">${esc(r.name)}</td><td>${money(r.paid)}</td><td>${money(r.share)}</td><td><b class="${r.net > 0 ? 'positive' : r.net < 0 ? 'negative' : ''}">${signed(r.net)}</b></td></tr>`).join('')}</tbody></table>
-      <h3>Transfers</h3>${tx.length ? `<ul class="bal-list big">${tx.map((x, i) => `<li><span><span class="user-text">${esc(memberName(tr, x.from))}</span> → <span class="user-text">${esc(memberName(tr, x.to))}</span></span>
-        <span><b>${esc(tr.currency)} ${money(x.amount)}</b> <button type="button" class="text-btn" data-pay="${i}">${t('Mark paid')}</button></span></li>`).join('')}</ul>` : `<p class="muted">All settled</p>`}
+    title: t('Settle up'), submit: null,
+    body: `<h3>${t('Summary')}</h3><table class="sum-table"><thead><tr><th></th><th>${t('Paid')}</th><th>${t('Share')}</th><th>${t('Balance')}</th></tr></thead><tbody>${sum.map(r => `<tr><td class="user-text">${esc(r.name)}</td><td>${money(r.paid)}</td><td>${money(r.share)}</td><td><b class="${r.net > 0 ? 'positive' : r.net < 0 ? 'negative' : ''}">${signed(r.net)}</b></td></tr>`).join('')}</tbody></table>
+      <h3>${t('Transfers')}</h3>${tx.length ? `<ul class="bal-list big">${tx.map((x, i) => `<li><span><span class="user-text">${esc(memberName(tr, x.from))}</span> → <span class="user-text">${esc(memberName(tr, x.to))}</span></span>
+        <span><b>${esc(tr.currency)} ${money(x.amount)}</b> <button type="button" class="text-btn" data-pay="${i}">${t('Mark paid')}</button></span></li>`).join('')}</ul>` : `<p class="muted">${t('All settled')}</p>`}
       ${log.length ? `<h3>${t('Payments')}</h3><ul class="bal-list">${[...log].reverse().map(x => `<li><span><span class="user-text">${esc(memberName(tr, x.from))}</span> → <span class="user-text">${esc(memberName(tr, x.to))}</span> · ${esc(fmtDate(new Date(x.created).toISOString().slice(0, 10), { day: 'numeric', month: 'short' }))}</span>
         <span><b>${money(x.amount)}</b> <button type="button" class="text-btn" data-undo="${esc(x.id)}">${t('Undo')}</button></span></li>`).join('')}</ul>` : ''}
       <button type="button" class="text-btn" id="csv" ${tr.expenses.length ? '' : 'disabled'}>${t('Export CSV')}</button>`,

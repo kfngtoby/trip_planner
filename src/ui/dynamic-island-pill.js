@@ -47,17 +47,32 @@ function isStopVisited(tr, dayId, item) {
   return false;
 }
 
+function isZhIsland() {
+  return typeof window.language === 'string'
+    ? window.language === 'zh'
+    : document.documentElement.lang.startsWith('zh');
+}
+
+function locField(obj, field) {
+  if (!obj) return '';
+  if (typeof window.L === 'function') return window.L(obj, field) || obj[field] || '';
+  return obj[field] || '';
+}
+
 function deriveStateFromTrip(tr, preferredMode = 'itinerary') {
+  const zh = isZhIsland();
   if (!tr || !Array.isArray(tr.days)) {
     const trips = window.db?.trips || [];
     const first = trips[0];
     return {
       mode: 'idle',
       tripId: first?.id || null,
-      tripName: first?.name || 'Trip Companion',
+      tripName: locField(first, 'name') || 'Trip Companion',
       dayIdx: 0,
       dayId: null,
-      dayLabel: trips.length ? `${trips.length} trip${trips.length === 1 ? '' : 's'} ready` : 'Ready to plan',
+      dayLabel: trips.length
+        ? (zh ? `${trips.length} 個旅程準備就緒` : `${trips.length} trip${trips.length === 1 ? '' : 's'} ready`)
+        : (zh ? '準備開始計劃' : 'Ready to plan'),
       nextStop: null,
       progress: { visited: 0, total: 0 },
       balance: null,
@@ -104,7 +119,7 @@ function deriveStateFromTrip(tr, preferredMode = 'itinerary') {
           id: item.id,
           dayId: day.id,
           spotId: spot?.id || null,
-          name: item.title || spot?.name || 'Next stop',
+          name: locField(item, 'title') || locField(spot, 'name') || (zh ? '下一站' : 'Next stop'),
           time: item.time || '',
           lat,
           lon,
@@ -133,7 +148,7 @@ function deriveStateFromTrip(tr, preferredMode = 'itinerary') {
           id: item.id,
           dayId: day.id,
           spotId: spot?.id || null,
-          name: item.title || spot?.name || 'Next stop',
+          name: locField(item, 'title') || locField(spot, 'name') || (zh ? '下一站' : 'Next stop'),
           time: item.time || '',
           lat,
           lon,
@@ -156,20 +171,24 @@ function deriveStateFromTrip(tr, preferredMode = 'itinerary') {
     const net = window.balances(tr);
     const you = tr.members[0];
     const yourNet = you ? Number(net[you.id] || 0) : 0;
-    if (yourNet > 0) balanceSummary = `Owed ${formatMoney(yourNet, tr.currency)}`;
-    else if (yourNet < 0) balanceSummary = `Owe ${formatMoney(Math.abs(yourNet), tr.currency)}`;
-    else balanceSummary = 'Group settled';
+    if (yourNet > 0) balanceSummary = zh ? `應收 ${formatMoney(yourNet, tr.currency)}` : `Owed ${formatMoney(yourNet, tr.currency)}`;
+    else if (yourNet < 0) balanceSummary = zh ? `應付 ${formatMoney(Math.abs(yourNet), tr.currency)}` : `Owe ${formatMoney(Math.abs(yourNet), tr.currency)}`;
+    else balanceSummary = zh ? '群組已結清' : 'Group settled';
   }
 
   const mode = preferredMode === 'balance' ? 'balance' : 'itinerary';
+  const activeDayTitle = locField(activeDay, 'title');
+  const tripName = locField(tr, 'name') || (zh ? '旅程' : 'Trip');
   const dayLabel = activeDay
-    ? `Day ${activeDayIdx + 1}${activeDay.title ? ` · ${activeDay.title}` : ''}`
-    : tr.name;
+    ? (zh
+      ? `第 ${activeDayIdx + 1} 天${activeDayTitle ? ` · ${activeDayTitle}` : ''}`
+      : `Day ${activeDayIdx + 1}${activeDayTitle ? ` · ${activeDayTitle}` : ''}`)
+    : tripName;
 
   return {
     mode,
     tripId: tr.id,
-    tripName: tr.name || 'Trip',
+    tripName,
     dayIdx: activeDayIdx,
     dayId: activeDay?.id || null,
     dayLabel,

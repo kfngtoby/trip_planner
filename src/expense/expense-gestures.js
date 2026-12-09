@@ -80,19 +80,22 @@ export async function mountReceiptThumb(container, receiptId) {
 export async function openReceiptLightbox(receiptId) {
   const rec = await getReceiptRecord(receiptId);
   if (!rec?.fullBlob) return;
+  const zh = typeof window.language === 'string'
+    ? window.language === 'zh'
+    : document.documentElement.lang.startsWith('zh');
 
   const overlay = document.createElement('div');
   overlay.className = 'rc-lightbox';
   overlay.setAttribute('role', 'dialog');
   overlay.setAttribute('aria-modal', 'true');
-  overlay.setAttribute('aria-label', 'Receipt preview');
+  overlay.setAttribute('aria-label', zh ? '收據預覽' : 'Receipt preview');
 
   const stage = document.createElement('div');
   stage.className = 'rc-lightbox-stage';
 
   const img = document.createElement('img');
   img.className = 'rc-lightbox-img';
-  img.alt = 'Receipt full view';
+  img.alt = zh ? '完整收據相片' : 'Receipt full view';
   img.draggable = false;
   img.src = createManagedUrl(`full:${receiptId}`, rec.fullBlob);
   stage.append(img);
@@ -108,10 +111,10 @@ export async function openReceiptLightbox(receiptId) {
     if (aria) b.setAttribute('aria-label', aria);
     return b;
   };
-  const zoomOutBtn = makeBtn('−', 'Shrink receipt');
-  const resetBtn = makeBtn('1×', 'Reset zoom');
-  const zoomInBtn = makeBtn('+', 'Enlarge receipt');
-  const closeBtn = makeBtn('Done', 'Close receipt');
+  const zoomOutBtn = makeBtn('−', zh ? '縮小收據' : 'Shrink receipt');
+  const resetBtn = makeBtn('1×', zh ? '重設縮放' : 'Reset zoom');
+  const zoomInBtn = makeBtn('+', zh ? '放大收據' : 'Enlarge receipt');
+  const closeBtn = makeBtn(zh ? '完成' : 'Done', zh ? '關閉收據' : 'Close receipt');
   closeBtn.className = 'rc-lightbox-done';
   bar.append(zoomOutBtn, resetBtn, zoomInBtn, closeBtn);
 

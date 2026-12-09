@@ -58,9 +58,9 @@ const SEED_TRIP = {
           title: 'Check-in & bag drop at Hotel Groove Shinjuku',
           note: 'Quick JR Yamanote hop to Shinjuku East Exit; refresh before golden hour.',
           zh: {
-            title: 'Hotel Groove Shinjuku 辦理入住及寄放行李',
+            title: 'Hotel Groove Shinjuku 辦理入住及寄存行李',
             _title: 'Check-in & bag drop at Hotel Groove Shinjuku',
-            note: '搭 JR 山手線前往新宿東口寄放行李，稍作整頓迎接日落時分。',
+            note: '搭 JR 山手線前往新宿東口寄存行李，稍作整頓迎接日落時分。',
             _note: 'Quick JR Yamanote hop to Shinjuku East Exit; refresh before golden hour.'
           },
           spotId: 'shinjuku_hotel'
@@ -152,7 +152,7 @@ const SEED_TRIP = {
           zh: {
             title: '麻布台之丘 teamLab 無界美術館',
             _title: 'teamLab Borderless at Azabudai Hills',
-            note: '沉浸式數位藝術美術館，建議穿著平底鞋並預留約 2.5 小時。',
+            note: '沉浸式數碼藝術美術館，建議穿著平底鞋並預留約 2.5 小時。',
             _note: 'Immersive digital art museum — wear flat shoes and allow ~2.5 hours.'
           },
           spotId: 'teamlab_azabudai'
@@ -192,7 +192,7 @@ const SEED_TRIP = {
           zh: {
             title: '抵達京都站與當日行李寄送',
             _title: 'Arrive Kyoto Station & luggage delivery',
-            note: '行李可先寄放車站置物櫃或配送至烏丸御池的京都艾斯飯店。',
+            note: '行李可先寄存車站儲物櫃或配送至烏丸御池的京都艾斯酒店。',
             _note: 'Drop bags at station coin lockers or forward to Ace Hotel Kyoto in Karasuma Oike.'
           },
           spotId: 'kyoto_station'
@@ -354,13 +354,13 @@ const SEED_TRIP = {
       gmaps: 'https://www.google.com/maps/search/?api=1&query=Hotel+Groove+Shinjuku+Tokyo',
       note: 'Central Shinjuku base with skyline views and direct airport limousine access.',
       zh: {
-        name: '新宿 Hotel Groove 飯店',
+        name: '新宿 Hotel Groove 酒店',
         _name: 'Hotel Groove Shinjuku',
         city: '東京',
         _city: 'Tokyo',
         hours: '入住 15:00 · 退房 11:00',
         _hours: 'Check-in 15:00 · Check-out 11:00',
-        note: '新宿核心高空景觀飯店，往返機場巴士便利。',
+        note: '新宿核心高空景觀酒店，往返機場巴士便利。',
         _note: 'Central Shinjuku base with skyline views and direct airport limousine access.'
       },
       days: ['d1']
@@ -504,7 +504,7 @@ const SEED_TRIP = {
         _city: 'Tokyo',
         hours: '09:00–21:00',
         _hours: '09:00–21:00',
-        note: '位於麻布台之丘 Garden Plaza B 的無界互動數位藝術美術館。',
+        note: '位於麻布台之丘 Garden Plaza B 的無界互動數碼藝術美術館。',
         _note: 'Boundary-free interactive digital art museum in Azabudai Hills Garden Plaza B.'
       },
       days: ['d2']
@@ -706,7 +706,7 @@ const SEED_TRIP = {
     {
       id: 'exp-1',
       name: 'Hotel Groove Shinjuku (2 nights)',
-      zh: { name: '新宿 Hotel Groove 飯店（2 晚）', _name: 'Hotel Groove Shinjuku (2 nights)' },
+      zh: { name: '新宿 Hotel Groove 酒店（2 晚）', _name: 'Hotel Groove Shinjuku (2 nights)' },
       amount: 6600000,
       category: 'Accommodation',
       dayId: 'd1',

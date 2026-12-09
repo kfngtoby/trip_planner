@@ -67,7 +67,7 @@ export function showUndoBar(message, onUndo, onCommit, durationMs = 4500) {
 
   const btn = document.createElement('button');
   btn.type = 'button';
-  btn.textContent = ((typeof language !== 'undefined' && language === 'zh') || document.documentElement.lang === 'zh-Hant') ? '復原' : 'Undo';
+  btn.textContent = ((typeof language !== 'undefined' && language === 'zh') || document.documentElement.lang.startsWith('zh')) ? '復原' : 'Undo';
   btn.addEventListener('click', () => {
     clearTimeout(undoTimer);
     bar.remove();
@@ -126,7 +126,7 @@ function isLockedTrip(tr) {
 }
 
 function warnTripLocked() {
-  const zh = (typeof language !== 'undefined' && language === 'zh') || document.documentElement.lang === 'zh-Hant';
+  const zh = (typeof language !== 'undefined' && language === 'zh') || document.documentElement.lang.startsWith('zh');
   window.toast?.(zh ? '行程已鎖定（只讀模式），請先解鎖編輯。' : 'Trip is locked (read-only). Unlock editing first.');
 }
 
@@ -156,7 +156,7 @@ function deleteTripWithUndo(tripId) {
   const [removed] = trips.splice(idx, 1);
   window.saveDb?.();
   window.renderHome?.();
-  const zh = (typeof language !== 'undefined' && language === 'zh') || document.documentElement.lang === 'zh-Hant';
+  const zh = (typeof language !== 'undefined' && language === 'zh') || document.documentElement.lang.startsWith('zh');
   const name = (typeof window.L === 'function' ? window.L(removed, 'name') : removed.name) || removed.name;
   showUndoBar(zh ? `已刪除「${name}」` : `Removed "${name}"`, () => {
     trips.splice(idx, 0, removed);
@@ -190,7 +190,7 @@ function deleteStopWithUndo(dayId, itemId) {
   const [removed] = day.items.splice(idx, 1);
   window.saveDb?.();
   window.renderDaysTab?.();
-  const zh = (typeof language !== 'undefined' && language === 'zh') || document.documentElement.lang === 'zh-Hant';
+  const zh = (typeof language !== 'undefined' && language === 'zh') || document.documentElement.lang.startsWith('zh');
   const title = (typeof window.L === 'function' ? window.L(removed, 'title') : removed.title) || (zh ? '停留點' : 'stop');
   showUndoBar(zh ? `已刪除「${title}」` : `Removed "${title}"`, () => {
     day.items.splice(idx, 0, removed);
@@ -281,7 +281,7 @@ function wireUnifiedRowSwipes() {
     if (isDel || isEdit) {
       const pill = ensureSwipePill();
       const rect = state.target.getBoundingClientRect();
-      const zh = (typeof language !== 'undefined' && language === 'zh') || document.documentElement.lang === 'zh-Hant';
+      const zh = (typeof language !== 'undefined' && language === 'zh') || document.documentElement.lang.startsWith('zh');
       pill.dataset.intent = isDel ? 'delete' : 'edit';
       pill.textContent = isDel ? (zh ? '刪除' : 'Delete') : (zh ? '快速編輯' : 'Quick edit');
       pill.style.top = `${Math.max(56, rect.top + rect.height / 2 - 17)}px`;

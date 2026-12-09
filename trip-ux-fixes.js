@@ -61,6 +61,15 @@
           activeIdx = q ? 0 : Math.max(0, matches.findIndex(o => o.value === sel.value));
           highlight(activeIdx);
         }
+        const host = wrap.closest('#sheet-body') || document.documentElement;
+        const hostRect = host.getBoundingClientRect();
+        const wrapRect = wrap.getBoundingClientRect();
+        const spaceBelow = Math.min(window.innerHeight, hostRect.bottom) - wrapRect.bottom;
+        const spaceAbove = wrapRect.top - Math.max(0, hostRect.top);
+        const flipUp = spaceBelow < 220 && spaceAbove > spaceBelow;
+        list.classList.toggle('is-up', flipUp);
+        const avail = Math.max(120, Math.floor((flipUp ? spaceAbove : spaceBelow) - 12));
+        list.style.maxHeight = `${Math.min(220, avail)}px`;
         list.hidden = false;
       }
 
@@ -167,12 +176,15 @@
   function updateRouteModesUI() {
     const box = document.querySelector('#route-panel .rp-modes');
     if (!box) return;
-    if (typeof routeTravel !== 'undefined' && routeTravel === 'bicycling') routeTravel = 'driving';
+    const stopCount = typeof routeSeq !== 'undefined' && Array.isArray(routeSeq) ? routeSeq.length : 0;
+    if (typeof routeTravel !== 'undefined' && (routeTravel === 'bicycling' || (routeTravel === 'transit' && stopCount > 2))) {
+      routeTravel = 'driving';
+    }
     const zh = typeof language !== 'undefined' && language === 'zh';
     const modes = [
-      ['driving', '🚗', zh ? '駕車' : 'By car'],
-      ['transit', '🚆', zh ? '公共交通' : 'By public transport'],
-      ['walking', '🚶', zh ? '步行' : 'By walk']
+      ['driving', '🚗', zh ? '駕車' : 'Drive'],
+      ...(stopCount <= 2 ? [['transit', '🚆', zh ? '公共交通' : 'Transit']] : []),
+      ['walking', '🚶', zh ? '步行' : 'Walk']
     ];
     box.innerHTML = modes.map(([k, ico, label]) =>
       `<button type="button" class="rp-mode-pill user-text" data-rp-mode="${k}" aria-pressed="${typeof routeTravel !== 'undefined' && routeTravel === k}" aria-label="${label}">${ico} ${label}</button>`
@@ -182,113 +194,13 @@
   if (typeof window.renderRoutePanel === 'function') {
     const origRenderRoutePanel = window.renderRoutePanel;
     window.renderRoutePanel = function () {
-      if (typeof routeTravel !== 'undefined' && routeTravel === 'bicycling') routeTravel = 'driving';
+      const stopCount = typeof routeSeq !== 'undefined' && Array.isArray(routeSeq) ? routeSeq.length : 0;
+      if (typeof routeTravel !== 'undefined' && (routeTravel === 'bicycling' || (routeTravel === 'transit' && stopCount > 2))) {
+        routeTravel = 'driving';
+      }
       const res = origRenderRoutePanel.apply(this, arguments);
       updateRouteModesUI();
       return res;
-    };
-  }
-
-  /* Pin-anchored minimalistic Overview callout (MapLibre GL unified) */
-  let pinMoveHandler = null;
-  let pinAnchoredSpot = null;
-
-  function resolveSpot(arg) {
-    if (arg && typeof arg === 'object' && typeof arg.lat === 'number' && typeof arg.lon === 'number') return arg;
-    const id = typeof arg === 'string' ? arg : (typeof activeSpotId !== 'undefined' ? activeSpotId : null);
-    const tr = typeof trip === 'function' ? trip() : null;
-    if (!id || !tr || !Array.isArray(tr.spots)) return null;
-    return tr.spots.find(x => x.id === id) || null;
-  }
-
-  function clearPinAnchor() {
-    if (pinMoveHandler && typeof glMap !== 'undefined' && glMap?.off) {
-      try { glMap.off('move', pinMoveHandler); } catch {}
-    }
-    pinMoveHandler = null;
-    pinAnchoredSpot = null;
-  }
-
-  function positionPinCard() {
-    const s = pinAnchoredSpot;
-    const card = document.getElementById('spot-card');
-    const shell = document.querySelector('.map-shell');
-    if (!s || !card || card.hidden || !shell) return;
-    if (typeof s.lon !== 'number' || typeof s.lat !== 'number') return;
-    const mapInst = typeof glMap !== 'undefined' ? glMap : window.glMap;
-    if (!mapInst || typeof mapInst.project !== 'function') return;
-    const pt = mapInst.project([s.lon, s.lat]);
-    if (!pt) return;
-    const sw = shell.clientWidth || 360;
-    const sh = shell.clientHeight || 300;
-    const cw = card.offsetWidth || 210;
-    const ch = card.offsetHeight || 86;
-    const pad = 8;
-    const left = Math.max(pad, Math.min(sw - cw - pad, Math.round(pt.x - cw / 2)));
-    let top = Math.round(pt.y - ch - 20);
-    const below = top < 74 && (pt.y + 20 + ch < sh - 6);
-    if (below) top = Math.round(pt.y + 20);
-    else top = Math.max(70, top);
-    card.classList.toggle('below', below);
-    const ax = Math.max(14, Math.min(cw - 14, Math.round(pt.x - left)));
-    card.style.setProperty('--ax', ax + 'px');
-    card.style.transform = `translate3d(${left}px, ${top}px, 0)`;
-  }
-
-  function attachPinMiniCard(arg) {
-    const card = document.getElementById('spot-card');
-    const spot = resolveSpot(arg);
-    if (!card || card.hidden || !spot) {
-      clearPinAnchor();
-      return;
-    }
-    clearPinAnchor();
-    card.classList.remove('gl-dock-card');
-    card.classList.add('pin-mini-card');
-    const sub = card.querySelector('.spot-head small');
-    if (sub) {
-      const tr = typeof trip === 'function' ? trip() : null;
-      const dayNums = [];
-      if (tr && Array.isArray(tr.days)) {
-        tr.days.forEach((d, idx) => {
-          const inDay = (d.items || []).some(it => it.spotId === spot.id);
-          if (inDay) dayNums.push(idx + 1);
-        });
-      }
-      const zh = typeof language !== 'undefined' && language === 'zh';
-      if (dayNums.length) {
-        sub.textContent = zh ? `第 ${dayNums.join('・')} 天` : `Day ${dayNums.join(' · ')}`;
-        sub.style.display = '';
-      } else {
-        sub.textContent = '';
-        sub.style.display = 'none';
-      }
-    }
-    pinAnchoredSpot = spot;
-    requestAnimationFrame(() => {
-      positionPinCard();
-      setTimeout(positionPinCard, 40);
-    });
-    const mapInst = typeof glMap !== 'undefined' ? glMap : window.glMap;
-    if (mapInst?.on) {
-      pinMoveHandler = () => positionPinCard();
-      mapInst.on('move', pinMoveHandler);
-    }
-  }
-
-  if (typeof window.showSpotCard === 'function') {
-    const origShowSpotCard = window.showSpotCard;
-    window.showSpotCard = function (arg) {
-      const res = origShowSpotCard.apply(this, arguments);
-      setTimeout(() => attachPinMiniCard(arg), 0);
-      return res;
-    };
-  }
-  if (typeof window.hideSpotCard === 'function') {
-    const origHideSpotCard = window.hideSpotCard;
-    window.hideSpotCard = function () {
-      clearPinAnchor();
-      return origHideSpotCard.apply(this, arguments);
     };
   }
 
@@ -335,7 +247,6 @@
         lastTripId = id;
       } else if (view !== 'trip') {
         lastTripId = null;
-        clearPinAnchor();
       }
       const res = origRoute.apply(this, arguments);
       setTimeout(decorateTripHeaderAndCards, 0);
@@ -349,8 +260,6 @@
       const res = origRenderHome.apply(this, arguments);
       const btn = document.getElementById('new-trip');
       if (btn) btn.textContent = (typeof language !== 'undefined' && language === 'zh') ? '新增 / 匯入行程' : 'New / Import trip';
-      const tools = document.querySelector('.home-tools');
-      if (tools) tools.style.display = 'none';
       decorateTripHeaderAndCards();
       return res;
     };
@@ -365,7 +274,7 @@
         title: editing ? (zh ? '編輯行程' : 'Rename trip') : (zh ? '新增 / 匯入行程' : 'New / Import trip'),
         submit: editing ? t('Save') : (zh ? '建立行程' : 'Create trip'),
         body: `
-          <label>${t('Trip name')}<input name="name" required maxlength="80" value="${esc(tr?.name || '')}" placeholder="e.g. Kyoto Autumn Trip"></label>
+          <label>${t('Trip name')}<input name="name" required maxlength="80" value="${esc(editing ? L(tr, 'name') : '')}" placeholder="${esc(t('e.g. Kyoto Autumn Trip'))}"></label>
           ${editing ? `<label>${t('Currency')}<select name="currency">${currencySelectHtml(tr.currency)}</select></label>` : `
           <div class="pair">
             <label>${t('Start date')}<input name="start" type="date" required value="${todayIso()}"></label>
@@ -390,7 +299,9 @@
           if (!name) return sheetError('A name is required.');
           const currency = (f.get('currency') || 'JPY').trim().toUpperCase() || 'JPY';
           if (editing) {
-            Object.assign(tr, { name, currency });
+            if (typeof setL === 'function') setL(tr, 'name', name);
+            else tr.name = name;
+            tr.currency = currency;
             saveDb();
             closeSheet();
             route();

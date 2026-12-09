@@ -458,6 +458,14 @@ function spotColor(trip, spot, mode) {
 }
 // Text for the current language: the Chinese version while it still matches the English it was written for.
 const L = (o, f) => { const z = o && o.zh; return (typeof language !== 'undefined' && language === 'zh' && z && z[f] && z['_' + f] === (o[f] ?? '')) ? z[f] : o[f]; };
+function setL(o, f, val) {
+  if (!o) return;
+  if (typeof language !== 'undefined' && language === 'zh' && o.zh && o.zh['_' + f] === (o[f] ?? '')) {
+    o.zh[f] = val;
+  } else {
+    o[f] = val;
+  }
+}
 const hasCoords = s => Number.isFinite(s.lat) && Number.isFinite(s.lon);
 const memberName = (trip, id) => trip.members.find(m => m.id === id)?.name || '(removed)';
 const tripTotal = trip => trip.expenses.reduce((n, e) => n + e.amount, 0);
@@ -553,10 +561,16 @@ async function geocode(query, ctx = {}) {
     });
     if (ranked.length) return ranked;
   }
-  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=${typeof language !== 'undefined' && language === 'zh' ? 'zh,ja,en' : 'en,ja'}&q=${encodeURIComponent(query)}`;
-  const res = await fetch(url, { headers: { Accept: 'application/json' } });
-  if (!res.ok) throw Error('Place search is unavailable right now.');
-  return (await res.json()).map(r => ({ name: r.name || r.display_name.split(',')[0], label: r.display_name, lat: Number(r.lat), lon: Number(r.lon) }));
+  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=${typeof language !== 'undefined' && language === 'zh' ? 'zh-HK,zh-TW,ja,en' : 'en,ja'}&q=${encodeURIComponent(query)}`;
+  const ac = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = ac ? setTimeout(() => ac.abort(), 5000) : null;
+  try {
+    const res = await fetch(url, { headers: { Accept: 'application/json' }, signal: ac?.signal });
+    if (!res.ok) throw Error('Place search is unavailable right now.');
+    return (await res.json()).map(r => ({ name: r.name || r.display_name.split(',')[0], label: r.display_name, lat: Number(r.lat), lon: Number(r.lon) }));
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 /* ---------- small UI helpers shared by all screens ---------- */
@@ -594,7 +608,10 @@ const slug = s => (s || 'trip').toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/g
 /* Bottom sheet: one dialog reused for every form.
    opts: {title, body (html), submit (label) | null, onSubmit(formData, form) -> false to keep open, onOpen(root)} */
 let sheetHandlers = null;
+let sheetAbort = null;
 function openSheet(opts) {
+  if (sheetAbort) { try { sheetAbort.abort(); } catch {} sheetAbort = null; }
+  sheetAbort = typeof AbortController === 'function' ? new AbortController() : null;
   const dlg = $('#sheet');
   sheetHandlers = opts;
   const titleEl = $('#sheet-title');
@@ -602,6 +619,7 @@ function openSheet(opts) {
   titleEl.textContent = opts.title;
   const body = $('#sheet-body');
   body.onclick = body.oninput = body.onchange = null; // drop handlers left by the previous sheet
+  body._signal = sheetAbort?.signal;
   body.innerHTML = opts.body;
   $('#sheet-error').textContent = '';
   const submit = $('#sheet-submit');
@@ -610,5 +628,10 @@ function openSheet(opts) {
   $('#sheet-body').scrollTop = 0;
   opts.onOpen?.($('#sheet-body'));
 }
-function closeSheet() { const d = $('#sheet'); if (d.open) d.close(); sheetHandlers = null; }
+function closeSheet() {
+  if (sheetAbort) { try { sheetAbort.abort(); } catch {} sheetAbort = null; }
+  const body = $('#sheet-body');
+  if (body) { body.onclick = body.oninput = body.onchange = null; body._signal = undefined; }
+  const d = $('#sheet'); if (d.open) d.close(); sheetHandlers = null;
+}
 function sheetError(msg) { $('#sheet-error').textContent = t(msg); }

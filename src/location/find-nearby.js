@@ -30,15 +30,24 @@ const CHIPS = [
 ];
 
 const JP_HUBS = [
-  { name: 'Shinjuku', zhName: '新宿', city: 'Tokyo', lat: 35.6909, lon: 139.7003 },
-  { name: 'Shibuya', zhName: '澀谷', city: 'Tokyo', lat: 35.6580, lon: 139.7016 },
-  { name: 'Ginza', zhName: '銀座', city: 'Tokyo', lat: 35.6712, lon: 139.7650 },
-  { name: 'Harajuku', zhName: '原宿', city: 'Tokyo', lat: 35.6702, lon: 139.7027 },
-  { name: 'Asakusa', zhName: '淺草', city: 'Tokyo', lat: 35.7118, lon: 139.7983 },
-  { name: 'Kyoto Station', zhName: '京都站', city: 'Kyoto', lat: 34.9858, lon: 135.7588 },
-  { name: 'Gion · Kawaramachi', zhName: '祇園・河原町', city: 'Kyoto', lat: 35.0037, lon: 135.7751 },
-  { name: 'Namba · Shinsaibashi', zhName: '難波・心齋橋', city: 'Osaka', lat: 34.6669, lon: 135.5013 },
-  { name: 'Umeda · Osaka', zhName: '梅田・大阪', city: 'Osaka', lat: 34.7025, lon: 135.4959 }
+  { name: 'Shinjuku', zhName: '新宿', city: 'Tokyo', zhCity: '東京', lat: 35.6909, lon: 139.7003 },
+  { name: 'Shibuya', zhName: '澀谷', city: 'Tokyo', zhCity: '東京', lat: 35.6580, lon: 139.7016 },
+  { name: 'Ginza', zhName: '銀座', city: 'Tokyo', zhCity: '東京', lat: 35.6712, lon: 139.7650 },
+  { name: 'Harajuku', zhName: '原宿', city: 'Tokyo', zhCity: '東京', lat: 35.6702, lon: 139.7027 },
+  { name: 'Asakusa', zhName: '淺草', city: 'Tokyo', zhCity: '東京', lat: 35.7118, lon: 139.7983 },
+  { name: 'Kyoto Station', zhName: '京都站', city: 'Kyoto', zhCity: '京都', lat: 34.9858, lon: 135.7588 },
+  { name: 'Gion · Kawaramachi', zhName: '祇園・河原町', city: 'Kyoto', zhCity: '京都', lat: 35.0037, lon: 135.7751 },
+  { name: 'Namba · Shinsaibashi', zhName: '難波・心齋橋', city: 'Osaka', zhCity: '大阪', lat: 34.6669, lon: 135.5013 },
+  { name: 'Umeda · Osaka', zhName: '梅田・大阪', city: 'Osaka', zhCity: '大阪', lat: 34.7025, lon: 135.4959 }
+];
+
+const HK_HUBS = [
+  { name: 'Central', zhName: '中環', city: 'Hong Kong', zhCity: '香港', lat: 22.2819, lon: 114.1588 },
+  { name: 'Tsim Sha Tsui', zhName: '尖沙咀', city: 'Hong Kong', zhCity: '香港', lat: 22.2988, lon: 114.1722 },
+  { name: 'Causeway Bay', zhName: '銅鑼灣', city: 'Hong Kong', zhCity: '香港', lat: 22.2801, lon: 114.1850 },
+  { name: 'Mong Kok', zhName: '旺角', city: 'Hong Kong', zhCity: '香港', lat: 22.3193, lon: 114.1694 },
+  { name: 'Wan Chai', zhName: '灣仔', city: 'Hong Kong', zhCity: '香港', lat: 22.2770, lon: 114.1723 },
+  { name: 'West Kowloon', zhName: '西九龍', city: 'Hong Kong', zhCity: '香港', lat: 22.3036, lon: 114.1613 }
 ];
 
 const CHIP_CAT_MATCH = {
@@ -77,6 +86,11 @@ function isJapanBounds(pt) {
     && pt.lat >= 24 && pt.lat <= 46 && pt.lon >= 122 && pt.lon <= 146;
 }
 
+function isHongKongBounds(pt) {
+  return pt && Number.isFinite(pt.lat) && Number.isFinite(pt.lon)
+    && pt.lat >= 22.1 && pt.lat <= 22.6 && pt.lon >= 113.8 && pt.lon <= 114.5;
+}
+
 function computeInitialAnchor(tr, dayId, geoEngine) {
   const ctx = geoEngine?.computeAnchorContext ? geoEngine.computeAnchorContext(tr, dayId) : {};
   const userPos = geoEngine?.getLastUserLocation ? geoEngine.getLastUserLocation() : null;
@@ -99,7 +113,7 @@ function computeInitialAnchor(tr, dayId, geoEngine) {
   if (userPos) {
     return { lat: userPos.lat, lon: userPos.lon, name: z('Your location', '你的位置'), kind: 'gps' };
   }
-  return { lat: 35.6812, lon: 139.7671, name: 'Tokyo', kind: 'default' };
+  return { lat: 22.2819, lon: 114.1588, name: z('Central, Hong Kong', '香港中環'), kind: 'default' };
 }
 
 function buildQuickPicks(tr, geoEngine, anchor) {
@@ -127,16 +141,19 @@ function buildQuickPicks(tr, geoEngine, anchor) {
   }
 
   const tripCenter = geoEngine?.computeAnchorContext?.(tr, tr?.days?.[0]?.id)?.tripCentroid || anchor;
-  if (!out.length || isJapanBounds(tripCenter)) {
-    for (const h of JP_HUBS) {
-      addPick({
-        name: isZh() ? h.zhName : h.name,
-        city: h.city,
-        lat: h.lat,
-        lon: h.lon,
-        source: z('Popular hub', '熱門樞紐')
-      });
-    }
+  const hubs = isHongKongBounds(tripCenter)
+    ? HK_HUBS
+    : isJapanBounds(tripCenter)
+      ? JP_HUBS
+      : [...HK_HUBS.slice(0, 3), ...JP_HUBS.slice(0, 3)];
+  for (const h of hubs) {
+    addPick({
+      name: isZh() ? h.zhName : h.name,
+      city: isZh() ? (h.zhCity || h.city) : h.city,
+      lat: h.lat,
+      lon: h.lon,
+      source: z('Popular hub', '熱門樞紐')
+    });
   }
   return out.slice(0, 10);
 }
@@ -160,10 +177,10 @@ function getLocalTripCandidates(tr, anchor, chipId, geoEngine, radiusKm = 4.5) {
       name: (typeof window.L === 'function' ? window.L(s, 'name') : s.name) || s.name,
       jp: s.jp || '',
       city: (typeof window.L === 'function' ? window.L(s, 'city') : s.city) || '',
-      address: s.note || s.city || '',
+      address: (typeof window.L === 'function' ? window.L(s, 'note') : s.note) || (typeof window.L === 'function' ? window.L(s, 'city') : s.city) || '',
       lat: s.lat,
       lon: s.lon,
-      hours: s.hours || '',
+      hours: (typeof window.L === 'function' ? window.L(s, 'hours') : s.hours) || '',
       cat: s.cat || 'sights',
       link: s.link || '',
       gmaps: s.gmaps || '',
@@ -583,17 +600,43 @@ export function openFindNearby(tr, dayId, initialMode = 'shop') {
         setTimeout(() => { suggestList.hidden = true; }, 140);
       });
 
+      const matchBuiltInHub = (qRaw) => {
+        const qn = String(qRaw || '').trim().toLowerCase();
+        if (!qn) return null;
+        for (const h of [...HK_HUBS, ...JP_HUBS]) {
+          if (h.name.toLowerCase() === qn || h.zhName.toLowerCase() === qn) {
+            return {
+              name: isZh() ? h.zhName : h.name,
+              city: isZh() ? (h.zhCity || h.city) : h.city,
+              lat: h.lat,
+              lon: h.lon,
+              source: z('Popular hub', '熱門樞紐')
+            };
+          }
+        }
+        return null;
+      };
+
       const submitAreaSearch = async () => {
+        clearTimeout(suggestTimer);
+        suggestTimer = 0;
         const q = areaInput.value.trim();
         suggestList.hidden = true;
         if (!q) { runNearby(); return; }
+        const builtIn = matchBuiltInHub(q);
+        if (builtIn) {
+          anchor = { lat: builtIn.lat, lon: builtIn.lon, name: builtIn.name, kind: 'search' };
+          areaInput.value = builtIn.name;
+          runNearby();
+          return;
+        }
         if (areaController) { try { areaController.abort(); } catch {} }
         const ctl = new AbortController();
         areaController = ctl;
         statusEl.textContent = z(`Looking up “${q}”…`, `正在定位「${q}」…`);
         try {
           const hits = geo?.searchPlaces
-            ? await geo.searchPlaces(q, { trip: tr, dayId: activeDayId, lang: isZh() ? 'zh' : 'en', limit: 3, signal: ctl.signal })
+            ? await geo.searchPlaces(q, { trip: tr, dayId: activeDayId, lang: isZh() ? 'zh' : 'en', limit: 4, signal: ctl.signal })
             : [];
           if (closed || areaController !== ctl) return;
           if (hits?.[0] && Number.isFinite(hits[0].lat) && Number.isFinite(hits[0].lon)) {
@@ -601,7 +644,7 @@ export function openFindNearby(tr, dayId, initialMode = 'shop') {
             areaInput.value = hits[0].name;
             runNearby();
           } else {
-            statusEl.textContent = z(`Area “${q}” not found. Try a broader city or station name.`, `找不到「${q}」，請嘗試較大的城市或車站名稱。`);
+            statusEl.textContent = z(`Area “${q}” not found. Try a broader city or station name.`, `找不到「${q}」，請嘗試較大的地區或車站名稱。`);
           }
         } catch (err) {
           if (closed || err?.name === 'AbortError') return;

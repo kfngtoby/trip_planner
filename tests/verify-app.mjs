@@ -732,8 +732,39 @@ async function runNodePlaywrightE2E(baseUrl, chromePath) {
     await page.locator('.tabbar a[href$="/expenses"]').click();
     await page.waitForSelector('.spend', { timeout: 5000 });
     const zhExpText = await page.locator('main[data-panel="expenses"]').innerText();
-    assert.ok(zhExpText.includes('新宿 Hotel Groove 飯店（2 晚）'), 'Expenses tab must render localized expense names');
+    assert.ok(zhExpText.includes('新宿 Hotel Groove 酒店（2 晚）'), 'Expenses tab must render localized HK expense names');
     assert.ok(zhExpText.includes('結算'), 'Expenses tab must render localized Settle up section');
+
+    // Regression: itemForm listener leak + currency dropdown non-clipping + Days Expand all + Scrolled focusSpot
+    await page.locator('.tabbar a[href$="/days"]').click();
+    await page.waitForSelector('#exp-all', { timeout: 5000 });
+    await page.locator('#exp-all').click();
+    await page.waitForTimeout(120);
+    await page.locator('[data-toggle-day="d1"]').click();
+    await page.waitForTimeout(120);
+    const openAfterToggle = await page.locator('section.day.open').count();
+    assert.ok(openAfterToggle >= 3, `Expand all must keep other days open when toggling one day, got ${openAfterToggle}`);
+
+    await page.evaluate(() => {
+      const tr = window.trip();
+      window.__tpApp.editStop(tr.days[0].id, tr.days[0].items[0].id);
+    });
+    await page.waitForSelector('#sheet[open] #place-pick', { timeout: 5000 });
+    await page.locator('#sheet-close').click();
+    await page.locator('.tabbar a[href$="/expenses"]').click();
+    await page.waitForSelector('#add-expense', { timeout: 5000 });
+    await page.locator('#add-expense').click();
+    await page.waitForSelector('#sheet[open] .cur-search', { timeout: 5000 });
+    await page.locator('#sheet .cur-search').first().click();
+    await page.waitForTimeout(100);
+    const curRectCheck = await page.evaluate(() => {
+      const dd = document.querySelector('#sheet .cur-dropdown:not([hidden])');
+      const r = dd ? dd.getBoundingClientRect() : null;
+      return { open: Boolean(dd), fitsViewport: r ? r.bottom <= window.innerHeight + 2 && r.top >= -2 : false };
+    });
+    assert.equal(curRectCheck.open, true, 'Currency dropdown must open cleanly');
+    assert.equal(curRectCheck.fitsViewport, true, `Currency dropdown must stay inside viewport: ${JSON.stringify(curRectCheck)}`);
+    await page.locator('#sheet-close').click();
 
     await page.locator('.bar.trip-bar a.back').click();
     await page.waitForSelector('[data-lang="en"]', { timeout: 5000 });
@@ -742,6 +773,22 @@ async function runNodePlaywrightE2E(baseUrl, chromePath) {
       () => document.body.innerText.includes('Tokyo & Kyoto Showcase (4 Days)'),
       { timeout: 5000 }
     );
+
+    // Native Hong Kong (zh-HK) auto-detection on fresh load
+    const ctxHk = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'zh-HK', serviceWorkers: 'block' });
+    try {
+      const pageHk = await ctxHk.newPage();
+      await pageHk.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+      await pageHk.waitForSelector('.trip-row', { timeout: 8000 });
+      const hkAuto = await pageHk.evaluate(() => ({
+        lang: document.documentElement.lang,
+        text: document.body.innerText
+      }));
+      assert.equal(hkAuto.lang, 'zh-HK', `Expected html[lang="zh-HK"] on zh-HK locale, got ${hkAuto.lang}`);
+      assert.ok(hkAuto.text.includes('我的旅程') && hkAuto.text.includes('東京・京都精選示範（4 日遊）'), 'Fresh zh-HK load must auto-detect Hong Kong Traditional Chinese');
+    } finally {
+      await ctxHk.close();
+    }
 
     // Automatic OSM raster fallback when OpenFreeMap is blocked (fresh context with SW blocked)
     const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
@@ -758,7 +805,7 @@ async function runNodePlaywrightE2E(baseUrl, chromePath) {
     }
 
     assert.equal(errors.length, 0, `Unexpected browser errors:\n${errors.join('\n')}`);
-    console.log('PASS: Node Playwright E2E (Firebase config, streamlined menus, Dark Mode map, EN↔ZH round-trip, OSM fallback, 0 errors)');
+    console.log('PASS: Node Playwright E2E (Firebase config, streamlined menus, Dark Mode map, EN↔ZH round-trip, HK auto-detect, zero sheet leaks, OSM fallback, 0 errors)');
   } finally {
     await browser.close();
   }
@@ -919,10 +966,21 @@ with sync_playwright() as p:
     page.wait_for_selector('#sheet[open] .menu [data-act="export"]', timeout=5000)
     page.locator('#sheet-close').click()
 
-    page.locator('#place-list [data-open-place]').first.click()
-    time.sleep(0.35)
+    # Left-click place row in Overview after scrolling down -> must scroll map & docked spot-card with notes into view
+    page.evaluate("() => window.scrollTo(0, 700)")
+    time.sleep(0.15)
+    page.locator('#place-list [data-open-place]').last.click()
+    time.sleep(0.5)
     s1 = read_map()
     assert s1["layerExists"] and s1["spotCount"] == 17 and s1["spotCardOpen"], f"Place click failed: {s1}"
+    card_vis = page.evaluate("""() => {
+      const c = document.getElementById('spot-card');
+      const r = c ? c.getBoundingClientRect() : null;
+      const note = c?.querySelector('.spot-note');
+      const noteDisp = note ? getComputedStyle(note).display : 'none';
+      return { top: r ? Math.round(r.top) : -999, bottom: r ? Math.round(r.bottom) : -999, noteVisible: !note || noteDisp !== 'none' };
+    }""")
+    assert card_vis["bottom"] > 80 and card_vis["top"] < 844 and card_vis["noteVisible"], f"Spot card offscreen or note hidden: {card_vis}"
 
     page.locator('#week-bar [data-pos="1"]').click()
     time.sleep(0.35)
@@ -959,6 +1017,18 @@ with sync_playwright() as p:
     assert days_check["overflowX"] <= 0, f"Days horizontal overflow: {days_check}"
     assert days_check["dayCardCount"] >= 4 and days_check["insertCount"] >= 1, f"Expected section.day and [data-insert-day-after]: {days_check}"
 
+    # Days Expand all must stay open when toggling one day
+    page.locator('#exp-all').click()
+    time.sleep(0.15)
+    page.locator('[data-toggle-day="d1"]').click()
+    time.sleep(0.15)
+    assert page.locator('section.day.open').count() >= 3, "Expand all collapsed other days on single toggle"
+
+    # P0 itemForm listener leak regression + currency dropdown non-clipping
+    page.evaluate("() => { const tr = window.trip(); window.__tpApp.editStop(tr.days[0].id, tr.days[0].items[0].id); }")
+    page.wait_for_selector('#sheet[open] #place-pick', timeout=5000)
+    page.locator('#sheet-close').click()
+
     page.locator('.tabbar a[href$="/expenses"]').click()
     page.wait_for_selector('.spend', timeout=5000)
     ui_expenses = page.evaluate("""() => ({
@@ -967,6 +1037,18 @@ with sync_playwright() as p:
     })""")
     assert ui_expenses["spendTop"] <= 135, f"Expenses spend header pushed down: {ui_expenses}"
     assert ui_expenses["overflowX"] <= 0, f"Expenses horizontal overflow: {ui_expenses}"
+
+    page.locator('#add-expense').click()
+    page.wait_for_selector('#sheet[open] .cur-search', timeout=5000)
+    page.locator('#sheet .cur-search').first.click()
+    time.sleep(0.1)
+    cur_check = page.evaluate("""() => {
+      const dd = document.querySelector('#sheet .cur-dropdown:not([hidden])');
+      const r = dd ? dd.getBoundingClientRect() : null;
+      return { open: !!dd, fits: r ? (r.bottom <= window.innerHeight + 2 && r.top >= -2) : false };
+    }""")
+    assert cur_check["open"] and cur_check["fits"], f"Currency dropdown clipped or failed to open: {cur_check}"
+    page.locator('#sheet-close').click()
 
     page.locator('.tabbar a[href$="/map"]').click()
     time.sleep(0.4)
@@ -999,6 +1081,7 @@ with sync_playwright() as p:
       places: document.getElementById('place-list')?.innerText || ''
     })""")
     assert "新增地點" in zh_ov["addPlace"] and "週五" in zh_ov["day1"] and "明治神宮" in zh_ov["places"], f"Overview ZH failed: {zh_ov}"
+    assert "小红书" not in zh_ov["places"], "Simplified 小红书 must not appear in Overview"
     page.locator('#week-bar [data-pos="1"]').click()
     assert "第 1 天" in page.locator('#slider-label').inner_text(), f"Expected 第 1 天 slider label: {page.locator('#slider-label').inner_text()}"
     page.locator('#week-bar [data-pos="0"]').click()
@@ -1011,12 +1094,23 @@ with sync_playwright() as p:
     page.locator('.tabbar a[href$="/expenses"]').click()
     page.wait_for_selector('.spend', timeout=5000)
     zh_exp = page.locator('main[data-panel="expenses"]').inner_text()
-    assert "新宿 Hotel Groove 飯店（2 晚）" in zh_exp and "結算" in zh_exp, f"Expenses ZH failed: {zh_exp}"
+    assert "新宿 Hotel Groove 酒店（2 晚）" in zh_exp and "結算" in zh_exp, f"Expenses ZH failed: {zh_exp}"
+    assert "小红书" not in page.locator('body').inner_text(), "Simplified 小红书 must not appear in UI"
 
     page.locator('.bar.trip-bar a.back').click()
     page.wait_for_selector('[data-lang="en"]', timeout=5000)
     page.locator('[data-lang="en"]').click()
     page.wait_for_function("() => document.body.innerText.includes('Tokyo & Kyoto Showcase (4 Days)')", timeout=5000)
+
+    # Fresh zh-HK locale auto-detection
+    ctx_hk = browser.new_context(viewport={"width": 390, "height": 844}, locale="zh-HK", service_workers="block")
+    page_hk = ctx_hk.new_page()
+    page_hk.goto(base_url, wait_until="domcontentloaded")
+    page_hk.wait_for_selector(".trip-row", timeout=8000)
+    hk_auto = page_hk.evaluate("() => ({ lang: document.documentElement.lang, text: document.body.innerText })")
+    assert hk_auto["lang"] == "zh-HK", f"Expected html[lang=zh-HK], got {hk_auto['lang']}"
+    assert "我的旅程" in hk_auto["text"] and "東京・京都精選示範（4 日遊）" in hk_auto["text"], f"zh-HK auto-detect failed: {hk_auto['text'][:200]}"
+    ctx_hk.close()
 
     ctx2 = browser.new_context(viewport={"width": 390, "height": 844}, service_workers="block")
     page2 = ctx2.new_page()
@@ -1032,7 +1126,7 @@ with sync_playwright() as p:
     stdio: 'inherit',
     env: { ...process.env, VERIFY_BASE_URL: baseUrl, VERIFY_CHROME_PATH: chromePath }
   });
-  console.log('PASS: Python Playwright E2E (Firebase config, streamlined menus, Dark Mode map, EN↔ZH round-trip, OSM fallback, 0 errors)');
+  console.log('PASS: Python Playwright E2E (Firebase config, streamlined menus, Dark Mode map, EN↔ZH round-trip, HK auto-detect, zero sheet leaks, OSM fallback, 0 errors)');
 }
 
 async function runBrowserE2E() {

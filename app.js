@@ -58,11 +58,10 @@ function renderHome() {
           <span class="trip-strip">${tr.days.map((d, i) => `<i style="--c:${DAY_COLORS[i % DAY_COLORS.length]}"></i>`).join('')}</span>
         </li>`).join('')}</ul>`
       : `<p class="empty">${t('No trips yet. Create one to start planning.')}</p>`}
-      <div class="home-tools"><button id="import-trip" class="text-btn">${t('Import trip backup')}</button><input id="import-file" type="file" accept=".json,application/json" hidden></div>
+      <input id="import-file" type="file" accept=".json,application/json" hidden>
     </main>
     <div class="bottom-action"><button class="primary wide" id="new-trip">${t('New trip')}</button></div>`;
   $('#new-trip').onclick = () => tripForm();
-  $('#import-trip').onclick = () => $('#import-file').click();
   $('#import-file').onchange = importTrip;
   if (typeof renderAccount === 'function') renderAccount();
 }
@@ -74,7 +73,7 @@ function tripForm(trip) {
     title: editing ? t('Rename trip') : t('New trip'),
     submit: editing ? t('Save') : t('Create trip'),
     body: `
-      <label>${t('Trip name')}<input name="name" required maxlength="80" value="${esc(trip?.name || '')}" placeholder="e.g. Kyoto Autumn Trip"></label>
+      <label>${t('Trip name')}<input name="name" required maxlength="80" value="${esc(editing ? L(trip, 'name') : '')}" placeholder="${esc(t('e.g. Kyoto Autumn Trip'))}"></label>
       ${editing ? `<label>${t('Currency')}<input name="currency" maxlength="5" value="${esc(trip.currency)}"></label>` : `
       <div class="pair"><label>${t('Start date')}<input name="start" type="date" required value="${todayIso()}"></label>
       <label>${t('Number of days')}<input name="count" type="number" min="1" max="60" value="4" required inputmode="numeric"></label></div>
@@ -83,7 +82,7 @@ function tripForm(trip) {
     onSubmit: f => {
       const name = f.get('name').trim(); if (!name) return sheetError('A name is required.');
       const currency = (f.get('currency') || 'JPY').trim().toUpperCase() || 'JPY';
-      if (editing) { Object.assign(trip, { name, currency }); saveDb(); route(); return; }
+      if (editing) { setL(trip, 'name', name); trip.currency = currency; saveDb(); route(); return; }
       const count = Math.min(60, Math.max(1, parseInt(f.get('count'), 10) || 1));
       const start = f.get('start') || todayIso();
       const nt = { id: uid('trip'), name, currency, members: [{ id: uid('m'), name: t('You') }], spots: [], expenses: [], settlements: [],
@@ -219,15 +218,17 @@ function renderTrip() {
 function inlineRename() {
   const tr = trip(), wrap = $('#title-wrap');
   if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
-  wrap.innerHTML = `<input id="title-input" class="title-input" maxlength="80" aria-label="Trip name" value="${esc(tr.name)}">`;
+  const curName = L(tr, 'name');
+  wrap.innerHTML = `<input id="title-input" class="title-input" maxlength="80" aria-label="${esc(t('Trip name'))}" value="${esc(curName)}">`;
   const input = $('#title-input'); input.focus(); input.select();
   let finished = false;
   const done = save => {
     if (finished) return; finished = true; // Enter triggers blur when the input is removed
     const v = input.value.trim();
-    if (save && v && v !== tr.name) { tr.name = v; saveDb(); toast('Saved'); }
-    wrap.innerHTML = `<button class="bar-title trip-title user-text" id="trip-title" aria-label="Rename trip">${esc(tr.name)}</button>`;
-    $('#trip-title').onclick = inlineRename; document.title = tr.name;
+    if (save && v && v !== curName) { setL(tr, 'name', v); saveDb(); toast('Saved'); }
+    const shown = L(tr, 'name');
+    wrap.innerHTML = `<button class="bar-title trip-title user-text" id="trip-title" aria-label="${esc(t('Rename trip'))}">${esc(shown)}</button>`;
+    $('#trip-title').onclick = inlineRename; document.title = shown;
   };
   input.onkeydown = e => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); };
   input.onblur = () => done(true);
@@ -391,14 +392,14 @@ function dayForm(dayId) {
   const tr = trip(), d = tr.days.find(x => x.id === dayId);
   if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
   openSheet({
-    title: 'Edit day', submit: 'Save',
-    body: `<label>Date<input type="date" name="date" required value="${esc(d.date)}"></label>
-      <label>Day title<input name="title" maxlength="120" value="${esc(d.title)}"></label>
-      <label>Area<input name="place" maxlength="120" value="${esc(d.place)}" placeholder="e.g. Kyoto"></label>
+    title: t('Edit day'), submit: t('Save'),
+    body: `<label>${t('Date')}<input type="date" name="date" required value="${esc(d.date)}"></label>
+      <label>${t('Day title')}<input name="title" maxlength="120" value="${esc(L(d, 'title'))}"></label>
+      <label>${t('Area')}<input name="place" maxlength="120" value="${esc(L(d, 'place'))}" placeholder="${esc(t('e.g. Kyoto'))}"></label>
       <button type="button" class="danger wide del-big" id="del-day">${TRASH} ${t('Delete day')}${d.items.length ? ` · ${d.items.length} ${t('stops')}` : ''}</button>`,
     onOpen: root => root.querySelector('#del-day').onclick = () => deleteDay(dayId),
     onSubmit: f => {
-      d.date = f.get('date') || d.date; d.title = f.get('title').trim(); d.place = f.get('place').trim();
+      d.date = f.get('date') || d.date; setL(d, 'title', f.get('title').trim()); setL(d, 'place', f.get('place').trim());
       tr.days.sort((a, b) => a.date.localeCompare(b.date));
       saveDb(); closeSheet(); renderDaysTab();
     }
@@ -413,8 +414,8 @@ function itemForm(dayId, itemId) {
   openSheet({
     title: itemId ? t('Edit stop') : t('Add stop'), submit: t('Save'),
     body: `<div class="pair pair-time"><label>${t('Time')}<input name="time" maxlength="40" value="${esc(it.time)}" placeholder="09:00"></label>
-      <label>${t('Title')}<input name="title" required maxlength="160" value="${esc(it.title)}"></label></div>
-      <label>${t('Notes')}<textarea name="note" rows="3" maxlength="1500">${esc(it.note)}</textarea></label>
+      <label>${t('Title')}<input name="title" required maxlength="160" value="${esc(itemId ? L(it, 'title') : it.title)}"></label></div>
+      <label>${t('Notes')}<textarea name="note" rows="3" maxlength="1500">${esc(itemId ? L(it, 'note') : it.note)}</textarea></label>
       <label>${t('Type')}<select name="cat"><option value="">${t('Auto')}</option>${Object.entries(CATS).map(([k, c]) => `<option value="${k}" ${k === it.cat ? 'selected' : ''}>${esc(t(c.label))}</option>`).join('')}</select></label>
       <div class="place-pick" id="place-pick"><label for="pp-q">${t('Map place')}</label>
         <input type="hidden" name="spotId" value="${esc(it.spotId || '')}">
@@ -426,15 +427,24 @@ function itemForm(dayId, itemId) {
       <p class="field-hint">${itemId ? t('Swipe left on a stop to remove (with Undo) or swipe right to quick-edit.') : ''}</p>`,
     onOpen: root => {
       placePicker(root, tr, pending); if (!itemId) root.querySelector('[name=title]').focus();
-      const sel = root.querySelector('[name=cat]'), auto = sel.options[0], val = n => root.querySelector(`[name=${n}]`).value;
-      const upd = () => { const id = val('spotId'), sp = (pending.spot && pending.spot.id === id ? pending.spot : tr.spots.find(x => x.id === id)) || null;
-        auto.textContent = `${t('Auto')}: ${t(CATS[guessStopCat(val('title'), sp, val('note'))].label)}`; };
-      ['input', 'change', 'click'].forEach(ev => root.addEventListener(ev, () => setTimeout(upd, 0))); upd();
+      const sel = root.querySelector('[name=cat]'), auto = sel?.options?.[0];
+      const val = n => root.querySelector(`[name=${n}]`)?.value || '';
+      const upd = () => {
+        if (!auto || !root.querySelector('[name=spotId]')) return;
+        const id = val('spotId'), sp = (pending.spot && pending.spot.id === id ? pending.spot : tr.spots.find(x => x.id === id)) || null;
+        auto.textContent = `${t('Auto')}: ${t(CATS[guessStopCat(val('title'), sp, val('note'))].label)}`;
+      };
+      const opts = root._signal ? { signal: root._signal } : undefined;
+      ['input', 'change', 'click'].forEach(ev => root.addEventListener(ev, () => setTimeout(upd, 0), opts));
+      upd();
     },
     onSubmit: f => {
       const title = f.get('title').trim(); if (!title) return sheetError('A name is required.');
       if (pending.spot && f.get('spotId') === pending.spot.id) tr.spots.push(pending.spot);
-      Object.assign(it, { time: f.get('time').trim(), title, note: f.get('note').trim(), spotId: f.get('spotId') });
+      it.time = f.get('time').trim();
+      setL(it, 'title', title);
+      setL(it, 'note', f.get('note').trim());
+      it.spotId = f.get('spotId');
       if (CATS[f.get('cat')]) it.cat = f.get('cat'); else delete it.cat;
       const target = tr.days.find(x => x.id === f.get('dayId')) || d;
       if (!itemId) { it.id = uid('i'); target.items.push(it); }
@@ -454,8 +464,8 @@ function placePicker(root, tr, pending) {
   const field = n => root.querySelector(`[name=${n}]`)?.value || '';
   const all = () => (pending.spot ? [pending.spot] : []).concat(tr.spots);
   const byId = id => all().find(x => x.id === id);
-  const label = s => `<span class="pp-ico" style="--c:${CATS[s.cat]?.color || '#5b6472'}">${catIcon(s.cat, 16)}</span><span class="pp-txt"><strong class="user-text">${esc(s.name)}</strong><small class="user-text">${esc([s.city, hasCoords(s) ? '' : t('no pin')].filter(Boolean).join(' · '))}</small></span>`;
-  let rows = [], act = -1, token = 0, found = null;
+  const label = s => `<span class="pp-ico" style="--c:${CATS[s.cat]?.color || '#5b6472'}">${catIcon(s.cat, 16)}</span><span class="pp-txt"><strong class="user-text">${esc(L(s, 'name'))}</strong><small class="user-text">${esc([L(s, 'city'), hasCoords(s) ? '' : t('no pin')].filter(Boolean).join(' · '))}</small></span>`;
+  let rows = [], act = -1, token = 0, found = null, searching = false;
 
   const paintChip = () => {
     const s = byId(hid.value);
@@ -468,7 +478,7 @@ function placePicker(root, tr, pending) {
   const hits = text => {
     const hay = norm(text); if (!hay.trim()) return [];
     return tr.spots.map(s => {
-      const names = [s.name, s.jp].map(norm).filter(Boolean);
+      const names = [s.name, L(s, 'name'), s.jp].map(norm).filter(Boolean);
       let score = names.some(n => n.length > 2 && hay.includes(n)) ? 3 : 0;
       score += new Set(names.join(' ').split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 3 && hay.includes(w))).size;
       return { s, score };
@@ -481,16 +491,16 @@ function placePicker(root, tr, pending) {
       out.push({ head }); fresh.forEach(s => { seen.add(s.id); out.push({ s }); });
     };
     if (query) {
-      const rank = s => { const n = norm(s.name), j = norm(s.jp), c = norm(s.city); return n.startsWith(query) || j.startsWith(query) ? 0 : n.includes(query) || j.includes(query) ? 1 : c.includes(query) ? 2 : 9; };
-      const m = all().filter(s => rank(s) < 9).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name)).slice(0, 8);
+      const rank = s => { const n = norm(s.name), ln = norm(L(s, 'name')), j = norm(s.jp), c = norm(s.city), lc = norm(L(s, 'city')); return n.startsWith(query) || ln.startsWith(query) || j.startsWith(query) ? 0 : n.includes(query) || ln.includes(query) || j.includes(query) ? 1 : c.includes(query) || lc.includes(query) ? 2 : 9; };
+      const m = all().filter(s => rank(s) < 9).sort((a, b) => rank(a) - rank(b) || L(a, 'name').localeCompare(L(b, 'name'))).slice(0, 8);
       m.forEach(s => out.push({ s }));
       if (!m.length) out.push({ note: t('No saved place matches.') });
       out.push({ act: 'new' }, { act: 'find' });
       if (found) out.push(...found);
     } else {
       add(t('Suggested'), hits(`${field('title')} ${field('note')}`).slice(0, 3));
-      add(t('This day'), tr.spots.filter(s => s.days.includes(dayId)).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 6));
-      const rest = tr.spots.filter(s => !seen.has(s.id)).sort((a, b) => a.name.localeCompare(b.name));
+      add(t('This day'), tr.spots.filter(s => s.days.includes(dayId)).sort((a, b) => L(a, 'name').localeCompare(L(b, 'name'))).slice(0, 6));
+      const rest = tr.spots.filter(s => !seen.has(s.id)).sort((a, b) => L(a, 'name').localeCompare(L(b, 'name')));
       if (rest.length) { out.push({ head: `${t('All places')} (${rest.length})` }); rest.slice(0, 5).forEach(s => out.push({ s })); if (rest.length > 5) out.push({ note: t('Type to search the rest.') }); }
       if (!out.length) out.push({ note: t('No saved places yet. Type a name to add one.') });
     }
@@ -504,7 +514,7 @@ function placePicker(root, tr, pending) {
       const icoPlus = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
       const icoSearch = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
       if (r.s) return `<li role="option"><button type="button" class="pp-row" data-i="${n}">${label(r.s)}</button></li>`;
-      if (r.hit) return `<li role="option"><button type="button" class="pp-row" data-i="${n}"><span class="pp-ico">${icoPin}</span><span class="pp-txt"><strong>${esc(r.hit.name)}</strong><small>${esc(r.hit.reason || r.hit.label)}</small></span></button></li>`;
+      if (r.hit) return `<li role="option"><button type="button" class="pp-row" data-i="${n}"><span class="pp-ico">${icoPin}</span><span class="pp-txt"><strong class="user-text">${esc(r.hit.name)}</strong><small class="user-text">${esc(r.hit.reason || r.hit.label)}</small></span></button></li>`;
       const text = q.value.trim();
       return `<li role="option"><button type="button" class="pp-row pp-act" data-i="${n}"><span class="pp-ico">${r.act === 'new' ? icoPlus : icoSearch}</span><span class="pp-txt"><strong>${r.act === 'new' ? esc(t('Add as a new place')) : esc(t('Find on the map'))}: “${esc(text)}”</strong><small>${r.act === 'new' ? esc(t('No pin yet. You can set it later.')) : esc(t('Smart GPS & route-aware search with pin preview.'))}</small></span></button></li>`;
     }).join('');
@@ -532,9 +542,10 @@ function placePicker(root, tr, pending) {
     }
     if (r.act === 'new') return create(q.value.trim());
     if (r.act === 'find') {
-      const my = ++token, text = q.value.trim(); found = [{ note: t('Searching…') }]; render();
+      const my = ++token, text = q.value.trim(); searching = true; found = [{ note: t('Searching…') }]; render();
       try { const res = await geocode(text, { trip: tr, dayId: dayNow() }); if (my !== token) return; found = res.length ? res.map(hit => ({ hit })) : [{ note: t('No results. Try the Japanese name or add the city.') }]; }
       catch (e) { if (my !== token) return; found = [{ note: t(e.message) }]; }
+      finally { if (my === token) searching = false; }
       render();
     }
   };
@@ -546,8 +557,11 @@ function placePicker(root, tr, pending) {
     else { hid.value = ''; paintChip(); q.focus(); }
   });
   q.addEventListener('focus', () => { render(); setTimeout(() => list.scrollIntoView({ block: 'nearest' }), 0); });
-  q.addEventListener('input', () => { token++; found = null; act = -1; render(); });
-  q.addEventListener('blur', () => setTimeout(hide, 120));
+  q.addEventListener('input', () => { token++; searching = false; found = null; act = -1; render(); });
+  q.addEventListener('blur', () => setTimeout(() => {
+    if (searching || document.getElementById('tp-pin-confirm-overlay')) return;
+    hide();
+  }, 150));
   q.addEventListener('keydown', e => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (list.hidden) render(); if (rows.length) { act = (act + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length; mark(); list.querySelectorAll('.pp-row')[act]?.scrollIntoView({ block: 'nearest' }); } }
     else if (e.key === 'Enter') { e.preventDefault(); if (act >= 0) run(act); else if (rows.length && q.value.trim()) run(0); }

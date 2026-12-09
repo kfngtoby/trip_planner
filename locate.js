@@ -77,15 +77,23 @@ async function locatePlace({ title, hint, files, onStatus = () => {} }) {
   // 3 candidates
   for (const q of lcUniq([hint, ...ocr.slice(0, 3).map(x => `${x} ${lcCity(tt) || ''}`.trim()), web[0]]).slice(0, 4))
     for (const r of await gc(q)) cands.push({ ...r, src: 'nominatim' });
-  if (anchor && toks.length) try {
-    const rx = toks.slice(0, 8).map(x => x.replace(/[.*+?^${}()|[\]\\"]/g, '\\$&')).join('|'), ctl = new AbortController(); setTimeout(() => ctl.abort(), 20000);
-    const res = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: 'data=' + encodeURIComponent(`[out:json][timeout:15];nwr["name"~"${rx}",i](around:8000,${anchor.lat},${anchor.lon});out center 12;`) });
-    for (const e of (await res.json()).elements || []) {
-      const lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon, g = e.tags || {};
-      cands.push({ name: g.name, label: g['addr:full'] || [g['addr:province'], g['addr:city'], g['addr:suburb'], g['addr:housenumber']].filter(Boolean).join(' '), lat, lon, src: 'overpass' });
+  if (anchor && toks.length) {
+    const rx = toks.slice(0, 8).map(x => x.replace(/[.*+?^${}()|[\]\\"]/g, '\\$&')).join('|');
+    const qBody = 'data=' + encodeURIComponent(`[out:json][timeout:12];nwr["name"~"${rx}",i](around:8000,${anchor.lat},${anchor.lon});out center 12;`);
+    for (const ep of ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']) {
+      const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 8000);
+      try {
+        const res = await fetch(ep, { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: qBody });
+        if (!res.ok) continue;
+        const json = await res.json();
+        for (const e of json.elements || []) {
+          const lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon, g = e.tags || {};
+          cands.push({ name: g['name:zh-HK'] || g['name:zh-Hant'] || g.name, label: g['addr:full'] || [g['addr:province'], g['addr:city'], g['addr:suburb'], g['addr:housenumber']].filter(Boolean).join(' '), lat, lon, src: 'overpass' });
+        }
+        break;
+      } catch {} finally { clearTimeout(tm); }
     }
-  } catch {}
+  }
 
   // 4 rank
   const seen = new Map();
@@ -112,10 +120,13 @@ async function locatePlace({ title, hint, files, onStatus = () => {} }) {
 
 function wireLocate(root, show) {
   const $q = s => root.querySelector(s), st = $q('#lc-status');
-  $q('#lc-key').onclick = () => {
-    const k = prompt(t('Google Cloud Vision API key (saved on this device only; leave empty to remove)'), (() => { try { return localStorage.getItem('trip-vision-key') || ''; } catch { return ''; } })());
-    if (k === null) return; try { k.trim() ? localStorage.setItem('trip-vision-key', k.trim()) : localStorage.removeItem('trip-vision-key'); } catch {}
-  };
+  const keyBtn = $q('#lc-key');
+  if (keyBtn) {
+    keyBtn.onclick = () => {
+      const k = prompt(t('Google Cloud Vision API key (saved on this device only; leave empty to remove)'), (() => { try { return localStorage.getItem('trip-vision-key') || ''; } catch { return ''; } })());
+      if (k === null) return; try { k.trim() ? localStorage.setItem('trip-vision-key', k.trim()) : localStorage.removeItem('trip-vision-key'); } catch {}
+    };
+  }
   $q('#lc-go').onclick = async () => {
     const btn = $q('#lc-go'); btn.disabled = true;
     try {

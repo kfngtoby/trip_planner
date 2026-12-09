@@ -47,7 +47,7 @@ function renderLegend() {
   el.innerHTML = findBtn + addBtn + present.map(k => {
     const on = activeCats.has(k);
     return `<button type="button" class="cat-chip" data-cat="${k}" aria-pressed="${on}" style="--c:${CATS[k].color}">
-      <b class="cat-badge">${catIcon(k, 14)}</b><span class="cat-name">${esc(CATS[k].label)}</span><small>${base.filter(s => s.cat === k).length}</small></button>`;
+      <b class="cat-badge">${catIcon(k, 14)}</b><span class="cat-name">${esc(t(CATS[k].label))}</span><small>${base.filter(s => s.cat === k).length}</small></button>`;
   }).join('') + `${present.length ? `<button type="button" class="cat-act ghost" data-cat-none ${activeCats.size ? '' : 'disabled'}>${zh ? '清除' : 'Clear'}</button>` : ''}`;
 }
 
@@ -58,7 +58,7 @@ function placeRow(tr, s) {
   return `<li><button class="place-row" data-open-place="${esc(s.id)}">
       <span class="cat-badge" style="--c:${spotColor(tr, s)}">${catIcon(s.cat, 18)}</span>
       <span class="place-text"><strong class="user-text">${esc(L(s, 'name'))}</strong>
-        <small><span class="user-text">${esc(city)}</span>${city ? ' · ' : ''}<span>${esc(CATS[s.cat]?.label || '')}</span>${hasCoords(s) ? '' : ` · <em>${t('No location yet')}</em>`}</small></span>
+        <small><span class="user-text">${esc(city)}</span>${city ? ' · ' : ''}<span>${esc(t(CATS[s.cat]?.label || ''))}</span>${hasCoords(s) ? '' : ` · <em>${t('No location yet')}</em>`}</small></span>
       <span class="chev-r" aria-hidden="true">›</span></button></li>`;
 }
 function placeDetail(tr, s) {
@@ -181,7 +181,11 @@ function renderMapTab() {
   };
   $('#place-list').onclick = e => {
     const more = e.target.closest('[data-place-more]'); if (more) return placeSheet(more.dataset.placeMore);
-    const b = e.target.closest('[data-open-place]'); if (b) openSpot(b.dataset.openPlace);
+    const b = e.target.closest('[data-open-place]');
+    if (b) {
+      if (routeMode) return routeTap(b.dataset.openPlace);
+      openSpot(b.dataset.openPlace);
+    }
   };
   $('#fit-map').onclick = () => fitMap();
   $('#locate').onclick = locate;
@@ -295,7 +299,7 @@ function refreshPlaces(refit = false) {
   const groups = Object.keys(CATS).map(k => [k, spots.filter(s => s.cat === k)]).filter(([, a]) => a.length);
   $('#place-list').innerHTML = groups.length ? groups.map(([k, arr]) => `
     <section class="cat-group ${detail ? 'detailed' : ''}" style="--c:${CATS[k].color}">
-      <h3 class="cat-group-head"><b class="cat-badge">${catIcon(k, 20)}</b><span>${esc(CATS[k].label)}</span><small>${arr.length}</small></h3>
+      <h3 class="cat-group-head"><b class="cat-badge">${catIcon(k, 20)}</b><span>${esc(t(CATS[k].label))}</span><small>${arr.length}</small></h3>
       <ul>${arr.map(s => detail ? placeDetail(tr, s) : placeRow(tr, s)).join('')}</ul></section>`).join('')
     : `<p class="empty">${t('No places match. Clear search or filters.')}</p>`;
   renderRoutePanel();
@@ -361,7 +365,7 @@ function placeSheet(id) {
       <div class="link-grid">
         <a class="btn primary" target="_blank" rel="noopener noreferrer" href="${esc(gmapsPlaceUrl(s))}">${t('Open in Google Maps')}</a>
         <a class="btn" target="_blank" rel="noopener noreferrer" href="${esc(gmapsDirectionsUrl(s))}">${t('Directions')}</a>
-        ${cleanLink ? `<a class="btn" target="_blank" rel="noopener noreferrer" href="${esc(cleanLink)}">${/xiaohongshu|xhslink/.test(cleanLink) ? '小红书' : t('Source')}</a>` : ''}
+        ${cleanLink ? `<a class="btn" target="_blank" rel="noopener noreferrer" href="${esc(cleanLink)}">${/xiaohongshu|xhslink/.test(cleanLink) ? '小紅書' : t('Source')}</a>` : ''}
         <button type="button" id="edit-place">${t('Edit place')}</button>
       </div></div>`,
     onOpen: root => root.querySelector('#edit-place').onclick = () => placeForm(id)
@@ -381,22 +385,22 @@ function placeForm(id, draft) {
     title: id ? t('Edit place') : t('Add place'), submit: t('Save'),
     body: `
       ${id ? '' : addHeader('detailed', 'gmaps')}
-      <label>${t('Place name')}<input name="name" required maxlength="160" value="${esc(s.name)}"></label>
+      <label>${t('Place name')}<input name="name" required maxlength="160" value="${esc(L(s, 'name'))}"></label>
       <div class="finder">
-        <label>${t('Find place')}<span class="row"><input id="find-q" type="search" placeholder="${esc(t('Name, address or Japanese name'))}" value="${esc(s.jp || s.name)}"><button type="button" id="find-go">${t('Search')}</button></span></label>
+        <label>${t('Find place')}<span class="row"><input id="find-q" type="search" placeholder="${esc(t('Name, address or Japanese name'))}" value="${esc(s.jp || L(s, 'name'))}"><button type="button" id="find-go">${t('Search')}</button></span></label>
         <ul id="find-results" class="find-results"></ul>
       </div>
       <label>${t('Google Maps link')}<input name="gmaps" type="url" inputmode="url" placeholder="${esc(t('Paste a link from Google Maps → Share'))}" value="${esc(s.gmaps)}"></label>
       <p id="gmaps-hint" class="hint"></p>
       <div class="coord-row"><span><small>${t('Coordinates')}</small><b id="coord-text">${coordText()}</b></span><button type="button" id="pick-map">${t('Pick on map')}</button></div>
-      <div class="pair"><label>${t('City')}<input name="city" maxlength="100" value="${esc(s.city)}"></label>
+      <div class="pair"><label>${t('City')}<input name="city" maxlength="100" value="${esc(L(s, 'city'))}"></label>
         <label>${t('Category')}<select name="cat">${Object.entries(CATS).map(([k, c]) => `<option value="${k}" ${k === s.cat ? 'selected' : ''}>${t(c.label)}</option>`).join('')}</select></label></div>
       <fieldset class="day-pick"><legend>${t('Days')}</legend>${tr.days.map((d, i) => `<label class="pill" style="--c:${DAY_COLORS[i % DAY_COLORS.length]}"><input type="checkbox" name="days" value="${esc(d.id)}" ${s.days.includes(d.id) ? 'checked' : ''}><span>${zh ? `第 ${i + 1} 天` : `Day ${i + 1}`}</span></label>`).join('')}</fieldset>
       <fieldset class="day-pick sub-pick" ${s.cat === 'fashion' || (s.subs || []).length ? '' : 'hidden'}><legend>${t('Fashion styles')}</legend>${Object.keys(FASHION_SUBS).map(k => `<label class="pill"><input type="checkbox" name="subs" value="${k}" ${(s.subs || []).includes(k) ? 'checked' : ''}><span>${esc(subLabel(k))}</span></label>`).join('')}</fieldset>
-      <label>${t('Notes')}<textarea name="note" rows="3" maxlength="1500">${esc(s.note)}</textarea></label>
+      <label>${t('Notes')}<textarea name="note" rows="3" maxlength="1500">${esc(L(s, 'note'))}</textarea></label>
       <details class="more"><summary>${t('More')}</summary>
         <label>${t('Japanese name')}<input name="jp" maxlength="160" value="${esc(s.jp)}"></label>
-        <label>${t('Hours')}<input name="hours" maxlength="160" value="${esc(s.hours)}"></label>
+        <label>${t('Hours')}<input name="hours" maxlength="160" value="${esc(L(s, 'hours'))}"></label>
         <label>${t('Source')}<input name="link" type="url" maxlength="500" value="${esc(s.link)}" placeholder="https://…"></label>
       </details>
       ${id ? `<button type="button" class="danger wide" id="del-place">${t('Delete place')}</button>` : ''}`,
@@ -405,13 +409,13 @@ function placeForm(id, draft) {
       const readForm = () => {
         const f = new FormData($('#sheet-form'));
         const cleanUrl = v => typeof safeUrl === 'function' ? safeUrl(v) : (/^https?:\/\//i.test(String(v || '').trim()) ? String(v).trim() : '');
+        setL(s, 'name', f.get('name').trim());
+        setL(s, 'city', f.get('city').trim());
+        setL(s, 'note', f.get('note').trim());
+        setL(s, 'hours', f.get('hours').trim());
         Object.assign(s, {
-          name: f.get('name').trim(),
           jp: f.get('jp').trim(),
-          city: f.get('city').trim(),
           cat: f.get('cat'),
-          note: f.get('note').trim(),
-          hours: f.get('hours').trim(),
           link: cleanUrl(f.get('link')),
           gmaps: cleanUrl(f.get('gmaps')),
           days: f.getAll('days'),
@@ -473,7 +477,7 @@ function placeForm(id, draft) {
         pickCallback = ll => { s.lat = ll.lat; s.lon = ll.lng; placeForm(id, s); };
       };
       root.querySelector('#del-place')?.addEventListener('click', () => {
-        if (!confirm(`${t('Delete place')}: “${existing.name}”?`)) return;
+        if (!confirm(`${t('Delete place')}: “${L(existing, 'name')}”?`)) return;
         if (window.__tpPinSync?.deleteSpotAndSync) {
           window.__tpPinSync.deleteSpotAndSync(tr, id);
         } else {
@@ -485,7 +489,7 @@ function placeForm(id, draft) {
     },
     onSubmit: () => {
       $('#sheet-body')._read();
-      if (!s.name) return sheetError('A name is required.');
+      if (!L(s, 'name') && !s.name) return sheetError('A name is required.');
       const chosenDays = [...(s.days || [])];
       let savedSpot;
       if (existing) {
@@ -575,7 +579,7 @@ async function identifyPlaces(text, onStep, ctx = {}) {
     if (parsed.places.length) places = parsed.places.map(p => ({ name: p.name, address: p.address, note: p.note, lat: NaN, lon: NaN }));
     else {
       const title = (text.match(/【([^】]+)】/) || [])[1] || lines[0] || '';
-      const name = title.split(/\s+-\s+|\s*[|｜]\s*小红书|\s*小红书/)[0].replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '').trim().slice(0, 60);
+      const name = title.split(/\s+-\s+|\s*[|｜]\s*(?:小红书|小紅書)|\s*(?:小红书|小紅書)/)[0].replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '').trim().slice(0, 60);
       places = [{ name, address: '', note: '', lat: NaN, lon: NaN }];
     }
   } else if (lines.length) {
@@ -609,14 +613,14 @@ function simpleAdd(src = 'quick', prefillText = '') {
     body: `
       ${addHeader(mode)}
       ${mode === 'photo' ? '' : `<div class="sa-label-row"><label for="sa-text">${zh ? '貼上連結、小紅書文字或地點名稱' : 'Link, share text or place name'}</label><button type="button" id="sa-paste" class="sa-paste-btn">${zh ? '貼上剪貼簿' : 'Paste'}</button></div>
-      <textarea id="sa-text" rows="3" placeholder="${esc(zh ? '支援 Google 地圖、Apple 地圖連結、📍 小紅書文字或地點名稱…' : 'Paste Google Maps / Apple Maps link, 小红书 text, or place name…')}"></textarea>
+      <textarea id="sa-text" rows="3" placeholder="${esc(zh ? '支援 Google 地圖、Apple 地圖連結、📍 小紅書文字或地點名稱…' : 'Paste Google Maps / Apple Maps link, Xiaohongshu text, or place name…')}"></textarea>
       <p class="hint">${zh ? '支援手機短連結、Apple 地圖、座標及小紅書分享文字，自動辨識名稱與分類。' : 'Supports mobile share links, Apple Maps, coordinates, and note text.'}</p>`}
       <label>${t('Day')}<select id="sa-day"><option value="">${t('Unassigned day')}</option>${tr.days.map((d, i) => `<option value="${esc(d.id)}" ${defDay === d.id ? 'selected' : ''}>${zh ? `第 ${i + 1} 天` : `Day ${i + 1}`} · ${esc(fmtDate(d.date))}</option>`).join('')}</select></label>
       ${mode !== 'photo' ? '' : `<div class="lens-box"><p class="hint">${t('Not sure what the place is? Send the photo to Google Lens, then type what it finds in the hint box below.')}</p><a class="btn" id="lc-lens" target="_blank" rel="noopener noreferrer" href="https://lens.google.com/">${t('Open Google Lens')}</a></div>
         <label>${t('Post title')}<input id="lc-title" maxlength="200"></label>
         <label>${t('Hint: area, station or shop name')}<input id="lc-hint" maxlength="100"></label>
         <label>${t('Photos')}<input id="lc-photos" type="file" accept="image/*" multiple></label>
-        <div class="row"><button type="button" class="primary" id="lc-go">${t('Find place')}</button><button type="button" id="lc-key">${t('Vision key')}</button></div>
+        <div class="row"><button type="button" class="primary wide" id="lc-go">${t('Find place')}</button></div>
         <p id="lc-status" class="hint" aria-live="polite"></p><p id="lc-links"></p>
       `}
       <div id="sa-out" aria-live="polite"></div>`,
@@ -632,13 +636,16 @@ function simpleAdd(src = 'quick', prefillText = '') {
         }
         out.innerHTML = `<ul class="xhs-list">${r.places.map((p, i) => `
           <li><label class="xhs-row"><input type="checkbox" data-sa="${i}" ${p.unpick ? '' : 'checked'}>
-            <span><input data-sa-name="${i}" value="${esc(p.name)}" placeholder="${t('Place name')}" aria-label="${t('Place name')}">
+            <span><input data-sa-name="${i}" value="${esc(p.name)}" placeholder="${esc(p.shortUnresolved ? (zh ? '請輸入地點名稱…' : 'Enter place name…') : t('Place name'))}" aria-label="${t('Place name')}">
             <small>${Number.isFinite(p.lat) ? '📍 ' + p.lat.toFixed(4) + ', ' + p.lon.toFixed(4) : t('No location yet')}${p.city ? ' · ' + esc(p.city) : ''}</small>
-            ${p.shortUnresolved && !Number.isFinite(p.lat) ? `<small>${zh ? '無法離線展開短連結座標，可搜尋店名或於儲存後補上座標' : 'Short link stored; enter place name or search to pin coordinates'}</small>` : ''}
+            ${p.shortUnresolved && !Number.isFinite(p.lat) ? `<small>${zh ? '已保存短連結，請填入店名後儲存，或於「手動編輯」補上座標' : 'Short link saved — enter the place name above to add, or pin coordinates in Manual'}</small>` : ''}
             ${p.why ? `<small>${esc(p.why)}</small>` : ''}${p.address ? `<small>${esc(p.address)}</small>` : ''}${p.note ? `<small>${esc(p.note.slice(0, 120))}</small>` : ''}</span></label>
             <select data-sa-cat="${i}" aria-label="${t('Category')}">${Object.entries(CATS).map(([k, c]) => `<option value="${k}" ${k === p.cat ? 'selected' : ''}>${t(c.label)}</option>`).join('')}</select></li>`).join('')}</ul>
           <button type="button" class="primary wide" id="sa-add">${t('Add place')}</button>`;
         out.querySelector('#sa-add').onclick = add;
+        if (r.places.length === 1 && r.places[0].shortUnresolved && !r.places[0].name) {
+          out.querySelector('[data-sa-name="0"]')?.focus();
+        }
       };
       const identify = async () => {
         const text = ta.value.trim(), my = ++run; result = null;
@@ -745,7 +752,7 @@ function xhsImport() {
     title: t('Add place'), submit: null,
     body: `
       ${addHeader('detailed', 'xhs')}
-      <p class="hint">${t('In 小红书, open a note → Share → Copy link, then also copy the note text (long-press). Paste both below. Places marked with 📍 or 店名/地址 are picked up.')}</p>
+      <p class="hint">${t('In 小紅書, open a note → Share → Copy link, then also copy the note text (long-press). Paste both below. Places marked with 📍 or 店名/地址 are picked up.')}</p>
       <label>${t('Paste note text')}<textarea id="xhs-text" rows="7" placeholder="📍 錦市場 · Kyoto&#10;地址：京都市中京区…&#10;https://www.xiaohongshu.com/explore/…"></textarea></label>
       <div class="pair"><label>${t('Area hint')}<input id="xhs-area" placeholder="${esc(t('e.g. 京都 / Kyoto'))}"></label>
         <label>${t('Day')}<select id="xhs-day"><option value="">${t('Unassigned day')}</option>${tr.days.map((d, i) => `<option value="${esc(d.id)}" ${mapDay === d.id ? 'selected' : ''}>${esc(t('Day ' + (i + 1)))} · ${esc(fmtDate(d.date))}</option>`).join('')}</select></label></div>

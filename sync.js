@@ -295,30 +295,56 @@ async function joinSharedTrip(rawCode) {
 }
 
 function shareTripSheet(tripId) {
-  if (!SYNC.user) { toast('Sign in with Google on My trips first.'); return; }
+  const zh = typeof language !== 'undefined' && language === 'zh';
+  if (!SYNC.user) {
+    openSheet({
+      title: t('Share trip'), submit: null,
+      body: `<div class="place-detail">
+        <p>${t('Sign in with Google to sync this trip and generate a live share code for your travel partners.')}</p>
+        <button type="button" class="primary wide" id="share-signin-btn">${t('Sign in with Google to share')}</button>
+      </div>`,
+      onOpen: root => {
+        const btn = root.querySelector('#share-signin-btn');
+        btn.onclick = async () => {
+          btn.disabled = true;
+          try {
+            await signIn();
+            if (SYNC.user) {
+              shareTripSheet(tripId);
+              return;
+            }
+          } finally {
+            if (btn) btn.disabled = false;
+          }
+        };
+      }
+    });
+    return;
+  }
   openSheet({
-    title: 'Share trip', submit: null,
-    body: `<div id="share-box" class="place-detail"><p class="muted">Creating share code…</p></div>`,
+    title: t('Share trip'), submit: null,
+    body: `<div id="share-box" class="place-detail"><p class="muted">${t('Creating share code…')}</p></div>`,
     onOpen: async root => {
       const box = root.querySelector('#share-box');
       try {
         const { code, members, shareMode, isOwner } = await enableShareForTrip(tripId);
         const link = `${location.origin}${location.pathname}#/join/${code}`;
-        const modeDesc = m => m === 'view'
+        const modeDesc = m => t(m === 'view'
           ? 'Others can view this trip and receive live updates, but cannot edit it.'
-          : 'Anyone with the code can view and co-edit this trip in real time.';
+          : 'Anyone with the code can view and co-edit this trip in real time.');
+        const memberTxt = zh ? `${members} 位成員已連線` : `${members} member${members === 1 ? '' : 's'} connected`;
         box.innerHTML = `
-          <p id="share-desc">${modeDesc(shareMode)}</p>
-          ${isOwner ? `<label>Access level
+          <p id="share-desc">${esc(modeDesc(shareMode))}</p>
+          ${isOwner ? `<label>${t('Access level')}
             <select id="share-mode">
-              <option value="edit" ${shareMode !== 'view' ? 'selected' : ''}>Read &amp; Write (can edit)</option>
-              <option value="view" ${shareMode === 'view' ? 'selected' : ''}>Read only (view only)</option>
+              <option value="edit" ${shareMode !== 'view' ? 'selected' : ''}>${t('Read & Write (can edit)')}</option>
+              <option value="view" ${shareMode === 'view' ? 'selected' : ''}>${t('Read only (view only)')}</option>
             </select>
-          </label>` : `<p class="hint"><strong>Access:</strong> ${shareMode === 'view' ? 'Read only (view only)' : 'Read &amp; Write (can edit)'}</p>`}
-          <div class="coord-row"><span><strong>${esc(code)}</strong><small>${members} member${members === 1 ? '' : 's'} connected</small></span>
-            <button type="button" id="copy-code">Copy code</button></div>
-          <button type="button" class="primary wide" id="copy-link">Copy invite link</button>
-          <p class="hint">Share the code or link with your travel partner. They tap “Join shared trip” on My trips.</p>`;
+          </label>` : `<p class="hint"><strong>${t('Access level')}:</strong> ${t(shareMode === 'view' ? 'Read only (view only)' : 'Read & Write (can edit)')}</p>`}
+          <div class="coord-row"><span><strong>${esc(code)}</strong><small>${esc(memberTxt)}</small></span>
+            <button type="button" id="copy-code">${t('Copy code')}</button></div>
+          <button type="button" class="primary wide" id="copy-link">${t('Copy invite link')}</button>
+          <p class="hint">${t('Share the code or link with your travel partner. They tap “Join shared trip” on My trips.')}</p>`;
         box.querySelector('#copy-code').onclick = () => navigator.clipboard?.writeText(code).then(() => toast('Code copied'));
         box.querySelector('#copy-link').onclick = () => navigator.clipboard?.writeText(link).then(() => toast('Invite link copied'));
         const sel = box.querySelector('#share-mode');
@@ -339,7 +365,7 @@ function shareTripSheet(tripId) {
           };
         }
       } catch (e) {
-        box.innerHTML = `<p class="negative">${esc(e.message || 'Could not share trip. Check Firestore rules.')}</p>`;
+        box.innerHTML = `<p class="negative">${esc(t(e.message || 'Could not share trip. Check Firestore rules.'))}</p>`;
       }
     }
   });
@@ -348,9 +374,9 @@ function shareTripSheet(tripId) {
 function joinSharedTripSheet(prefill = '') {
   if (!SYNC.user) { toast('Sign in with Google first.'); return; }
   openSheet({
-    title: 'Join shared trip', submit: 'Join',
-    body: `<label>Share code<input name="code" required maxlength="12" autocomplete="off" autocapitalize="characters" value="${esc(prefill)}" placeholder="e.g. K7M9P2"></label>
-      <p class="hint">Ask the trip owner to tap Share to get the 6-character code.</p>`,
+    title: t('Join shared trip'), submit: t('Join'),
+    body: `<label>${t('Share code')}<input name="code" required maxlength="12" autocomplete="off" autocapitalize="characters" value="${esc(prefill)}" placeholder="K7M9P2"></label>
+      <p class="hint">${t('Ask the trip owner to tap Share to get the 6-character code.')}</p>`,
     onOpen: root => root.querySelector('[name=code]').focus(),
     onSubmit: async f => {
       try {

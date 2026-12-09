@@ -102,6 +102,12 @@ async function compressSafely(file) {
   }
 }
 
+function isZhLang() {
+  return typeof window.language === 'string'
+    ? window.language === 'zh'
+    : document.documentElement.lang.startsWith('zh');
+}
+
 function showUndoToast(label, onUndo, onCommit) {
   if (typeof window.__tpGestures?.showUndoBar === 'function') {
     window.__tpGestures.showUndoBar(label, onUndo, onCommit, 4000);
@@ -120,7 +126,7 @@ function showUndoToast(label, onUndo, onCommit) {
   msg.textContent = label;
   const btn = document.createElement('button');
   btn.type = 'button';
-  btn.textContent = 'Undo';
+  btn.textContent = isZhLang() ? '撤銷' : 'Undo';
   btn.addEventListener('click', () => {
     clearTimeout(undoTimer);
     bar.remove();
@@ -215,8 +221,9 @@ function enhanceExpensesList() {
         const [removed] = tr.expenses.splice(idx, 1);
         if (typeof window.saveDb === 'function') window.saveDb();
         if (typeof window.renderExpensesTab === 'function') window.renderExpensesTab();
+        const nm = typeof window.L === 'function' ? window.L(removed, 'name') : removed.name;
         showUndoToast(
-          `Deleted "${removed.name}"`,
+          isZhLang() ? `已刪除「${nm}」` : `Deleted "${nm}"`,
           () => {
             tr.expenses.splice(idx, 0, removed);
             if (typeof window.saveDb === 'function') window.saveDb();
@@ -230,7 +237,7 @@ function enhanceExpensesList() {
     });
   });
 
-  const isZh = () => (typeof window.language === 'string' ? window.language === 'zh' : document.documentElement.lang.startsWith('zh'));
+  const isZh = isZhLang;
   const dock = document.querySelector('.bottom-action.above-tabs');
   if (dock && !dock.querySelector('#tp-quick-scan')) {
     dock.classList.add('tp-thumb-dock');
@@ -281,10 +288,11 @@ function enhanceExpensesList() {
 }
 
 async function handlePdfReceipt(file, setStatus) {
+  const zh = isZhLang();
   if (typeof window.__tpEnsureLegacyOcr === 'function') await window.__tpEnsureLegacyOcr();
   if (typeof window.rcPreparePdf !== 'function') return false;
-  setStatus('Reading PDF receipt…');
-  emitScanProgress('scanning', 'Reading PDF receipt…');
+  setStatus(zh ? '正在讀取 PDF 收據…' : 'Reading PDF receipt…');
+  emitScanProgress('scanning', zh ? '讀取 PDF 收據…' : 'Reading PDF receipt…');
   const prep = await window.rcPreparePdf(file);
   const blob = await new Promise((res) => prep.canvas.toBlob(res, 'image/webp', 0.82));
   if (!blob) return false;
@@ -302,7 +310,7 @@ async function handlePdfReceipt(file, setStatus) {
     if (cands?.[0]?.val > 0) {
       const receipt = { amount: cands[0].val, currency: cur?.code || tr?.currency || 'JPY', merchant: '', category: 'Other' };
       applyExtractedReceipt(receipt);
-      setStatus(`✓ PDF parsed on-device (${receipt.currency} ${receipt.amount})`);
+      setStatus(zh ? `✓ 本機已解析 PDF（${receipt.currency} ${receipt.amount}）` : `✓ PDF parsed on-device (${receipt.currency} ${receipt.amount})`);
       emitScanProgress('done', `✓ ${receipt.currency} ${receipt.amount}`, 'success');
       return true;
     }
@@ -311,26 +319,29 @@ async function handlePdfReceipt(file, setStatus) {
   const cached = await getCachedCognition(hash);
   if (cached) {
     applyExtractedReceipt(cached);
-    setStatus(`✓ Instant cache hit · ${cached.currency} ${cached.amount}`);
+    setStatus(zh ? `✓ 快取即時辨識 · ${cached.currency} ${cached.amount}` : `✓ Instant cache hit · ${cached.currency} ${cached.amount}`);
     emitScanProgress('done', `✓ ${cached.currency} ${cached.amount}`, 'success');
     return true;
   }
 
   const q = getQuotaStatus();
   const pro = isPro();
-  setStatus(pro ? 'PDF attached · Edge AI scanning (Pro)…' : `PDF attached · Scanning (${Math.max(0, q.dayLimit - q.dayUsed)} free AI scans left today)…`);
-  emitScanProgress('scanning', 'Scanning receipt…');
+  const left = Math.max(0, q.dayLimit - q.dayUsed);
+  setStatus(pro
+    ? (zh ? '已附加 PDF · AI 辨識中（Pro）…' : 'PDF attached · Edge AI scanning (Pro)…')
+    : (zh ? `已附加 PDF · 辨識中（今日餘 ${left} 次免費 AI 掃描）…` : `PDF attached · Scanning (${left} free AI scans left today)…`));
+  emitScanProgress('scanning', zh ? '正在掃描收據…' : 'Scanning receipt…');
   const res = await scanReceiptWithEdge(fullBlob, VISION_WORKER_URL);
   if (res.ok && res.receipt) {
     await setCachedCognition(hash, res.receipt);
     applyExtractedReceipt(res.receipt);
-    setStatus(`✓ Scanned ${res.receipt.currency} ${res.receipt.amount}`);
+    setStatus(zh ? `✓ 已掃描 ${res.receipt.currency} ${res.receipt.amount}` : `✓ Scanned ${res.receipt.currency} ${res.receipt.amount}`);
     emitScanProgress('done', `✓ ${res.receipt.currency} ${res.receipt.amount}`, 'success');
     return true;
   }
   if (res.limitReached) openPaywall('edge_ai_scan');
-  setStatus(`PDF attached locally · ${res.error || 'Enter amount manually.'}`);
-  emitScanProgress('error', 'Receipt saved locally', 'warn');
+  setStatus(zh ? `已本機儲存 PDF · ${res.error || '請手動輸入金額。'}` : `PDF attached locally · ${res.error || 'Enter amount manually.'}`);
+  emitScanProgress('error', zh ? '收據已儲存於本機' : 'Receipt saved locally', 'warn');
   return true;
 }
 
@@ -350,6 +361,7 @@ function attachEdgeScanInterceptor() {
     if (files.length > 1 && !hasAiChannel) return;
 
     ev.stopImmediatePropagation();
+    const zh = isZhLang();
     const statusEl = document.getElementById('rc-status');
     const setStatus = (txt) => { if (statusEl) statusEl.textContent = txt; };
 
@@ -367,8 +379,8 @@ function attachEdgeScanInterceptor() {
         return;
       }
 
-      setStatus('Stripping EXIF & compressing on-device…');
-      emitScanProgress('scanning', 'Compressing receipt…');
+      setStatus(zh ? '正在移除定位資訊並壓縮相片…' : 'Stripping EXIF & compressing on-device…');
+      emitScanProgress('scanning', zh ? '正在壓縮收據…' : 'Compressing receipt…');
       const { fullBlob, thumbBlob, hash } = await compressSafely(file);
       const rid = `rc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       await saveReceiptBlob(rid, fullBlob, thumbBlob, { name: file.name, type: fullBlob.type });
@@ -378,7 +390,9 @@ function attachEdgeScanInterceptor() {
       const cached = await getCachedCognition(hash);
       if (cached) {
         applyExtractedReceipt(cached);
-        setStatus(`✓ Instant cache hit · ${cached.currency} ${cached.amount}${cached.merchant ? ` · ${cached.merchant}` : ''}`);
+        setStatus(zh
+          ? `✓ 快取即時辨識 · ${cached.currency} ${cached.amount}${cached.merchant ? ` · ${cached.merchant}` : ''}`
+          : `✓ Instant cache hit · ${cached.currency} ${cached.amount}${cached.merchant ? ` · ${cached.merchant}` : ''}`);
         emitScanProgress('done', `✓ ${cached.currency} ${cached.amount}`, 'success');
         return;
       }
@@ -389,7 +403,9 @@ function attachEdgeScanInterceptor() {
       if (nativeVision.ok && nativeVision.receipt) {
         await setCachedCognition(hash, nativeVision.receipt);
         applyExtractedReceipt(nativeVision.receipt);
-        setStatus(`✓ Apple Vision ($0 on-device) · ${nativeVision.receipt.currency} ${nativeVision.receipt.amount}`);
+        setStatus(zh
+          ? `✓ Apple Vision 本機辨識 · ${nativeVision.receipt.currency} ${nativeVision.receipt.amount}`
+          : `✓ Apple Vision ($0 on-device) · ${nativeVision.receipt.currency} ${nativeVision.receipt.amount}`);
         emitScanProgress('done', `✓ ${nativeVision.receipt.currency} ${nativeVision.receipt.amount}`, 'success');
         return;
       }
@@ -401,8 +417,11 @@ function attachEdgeScanInterceptor() {
 
       const q = getQuotaStatus();
       const pro = isPro();
-      setStatus(pro ? 'Attached locally · Edge AI scanning (Pro)…' : `Attached locally · Identifying (${Math.max(0, q.dayLimit - q.dayUsed)} free AI scans left today)…`);
-      emitScanProgress('scanning', 'Edge AI reading receipt…');
+      const left = Math.max(0, q.dayLimit - q.dayUsed);
+      setStatus(pro
+        ? (zh ? '已本機保存 · AI 掃描中（Pro）…' : 'Attached locally · Edge AI scanning (Pro)…')
+        : (zh ? `已本機保存 · 辨識中（今日餘 ${left} 次免費 AI 掃描）…` : `Attached locally · Identifying (${left} free AI scans left today)…`));
+      emitScanProgress('scanning', zh ? 'AI 讀取收據中…' : 'Edge AI reading receipt…');
       const res = await scanReceiptWithEdge(fullBlob, VISION_WORKER_URL);
 
       if (res.ok && res.receipt) {
@@ -410,18 +429,22 @@ function attachEdgeScanInterceptor() {
         applyExtractedReceipt(res.receipt);
         const qAfter = getQuotaStatus();
         setStatus(pro
-          ? `✓ Scanned ${res.receipt.currency} ${res.receipt.amount}${res.receipt.merchant ? ` · ${res.receipt.merchant}` : ''} (Pro)`
-          : `✓ Scanned ${res.receipt.currency} ${res.receipt.amount}${res.receipt.merchant ? ` · ${res.receipt.merchant}` : ''} (${qAfter.dayUsed}/${qAfter.dayLimit} today)`);
+          ? (zh
+            ? `✓ 已掃描 ${res.receipt.currency} ${res.receipt.amount}${res.receipt.merchant ? ` · ${res.receipt.merchant}` : ''}（Pro）`
+            : `✓ Scanned ${res.receipt.currency} ${res.receipt.amount}${res.receipt.merchant ? ` · ${res.receipt.merchant}` : ''} (Pro)`)
+          : (zh
+            ? `✓ 已掃描 ${res.receipt.currency} ${res.receipt.amount}${res.receipt.merchant ? ` · ${res.receipt.merchant}` : ''}（今日 ${qAfter.dayUsed}/${qAfter.dayLimit}）`
+            : `✓ Scanned ${res.receipt.currency} ${res.receipt.amount}${res.receipt.merchant ? ` · ${res.receipt.merchant}` : ''} (${qAfter.dayUsed}/${qAfter.dayLimit} today)`));
         emitScanProgress('done', `✓ ${res.receipt.currency} ${res.receipt.amount}`, 'success');
       } else if (!fallbackToLegacyOcr()) {
         if (res.limitReached) openPaywall('edge_ai_scan');
-        setStatus(`Receipt attached locally · ${res.error || 'Enter amount manually.'}`);
-        emitScanProgress('error', 'Saved locally', 'warn');
+        setStatus(zh ? `收據已儲存於本機 · ${res.error || '請手動輸入金額。'}` : `Receipt attached locally · ${res.error || 'Enter amount manually.'}`);
+        emitScanProgress('error', zh ? '已儲存於本機' : 'Saved locally', 'warn');
       }
     } catch (err) {
       if (!fallbackToLegacyOcr()) {
-        setStatus(`Receipt error: ${err?.message || 'Enter amount manually.'}`);
-        emitScanProgress('error', 'Scan error', 'warn');
+        setStatus(zh ? `收據掃描出錯：${err?.message || '請手動輸入金額。'}` : `Receipt error: ${err?.message || 'Enter amount manually.'}`);
+        emitScanProgress('error', zh ? '掃描出錯' : 'Scan error', 'warn');
       }
     } finally {
       try { input.value = ''; } catch {}

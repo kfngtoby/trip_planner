@@ -7,7 +7,11 @@ import { isNativeIOS } from '../ios/capacitor-bridge.js';
 
 function isZh() {
   if (typeof language !== 'undefined') return language === 'zh';
-  return document.documentElement.lang === 'zh-Hant' || (typeof localStorage !== 'undefined' && localStorage.getItem('tp_lang') === 'zh');
+  try {
+    return document.documentElement.lang.startsWith('zh') || localStorage.getItem('trip-lang') === 'zh';
+  } catch {
+    return document.documentElement.lang.startsWith('zh');
+  }
 }
 
 const FEATURE_COPY = {
@@ -400,7 +404,7 @@ function renderPaywallContent() {
   const termsBtn = document.createElement('button');
   termsBtn.type = 'button';
   termsBtn.className = 'tp-pw-link-btn';
-  termsBtn.textContent = zh ? '條款與隱私權' : 'Terms & Privacy';
+  termsBtn.textContent = zh ? '條款與私隱權' : 'Terms & Privacy';
   termsBtn.addEventListener('click', () => {
     legalExpanded = !legalExpanded;
     renderPaywallContent();

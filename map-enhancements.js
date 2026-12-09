@@ -107,6 +107,7 @@ window.__tpBackupSpotsForCatalog = function() {
 /* 4. Header up/down collapse + split Event-Card hold-to-drag (keeping Time Slots fixed) + single-open day accordion + touch speedups. */
 const openStops = new Set();
 let daysFilter = 'all';
+let multiOpenMode = false;
 let headerCollapsed = false;
 let mapToolsCollapsed = false;
 let daysToolsCollapsed = false;
@@ -138,7 +139,7 @@ function setHeaderCollapsed() {
     e.stopImmediatePropagation();
     const open = openSet();
     const willOpen = !open.has(id);
-    if (willOpen && daysFilter === 'all') {
+    if (willOpen && daysFilter === 'all' && !multiOpenMode) {
       open.forEach(oid => {
         if (oid === id) return;
         const oSec = document.getElementById('day-' + oid);
@@ -151,6 +152,7 @@ function setHeaderCollapsed() {
       open.clear();
     }
     if (willOpen) open.add(id); else open.delete(id);
+    if (!open.size) multiOpenMode = false;
     sec.classList.toggle('open', willOpen);
     btn.setAttribute('aria-expanded', String(willOpen));
     body.hidden = !willOpen;
@@ -339,6 +341,7 @@ function glActivateRasterFallback() {
   glReady = false;
   glPendingFit = true;
   glStyleEpoch++;
+  $('.map-shell')?.classList.toggle('is-raster-dark', glStyleKey === 'dark');
   const status = $('#map-status');
   if (status && !pickCallback) status.textContent = t('Switching to standard map tiles…');
   try {
@@ -353,7 +356,7 @@ function glActivateRasterFallback() {
   }, 3500);
 }
 
-function glArmStyleWatchdog(timeoutMs = 3500) {
+function glArmStyleWatchdog(timeoutMs = 6500) {
   glClearStyleWatchdog();
   glStyleTimer = setTimeout(() => {
     glStyleTimer = 0;
@@ -382,8 +385,12 @@ function glApplyStyle(nextKey) {
   glStyleReady = false;
   glReady = false;
   glPendingFit = false;
-  $('.map-shell')?.classList.add('is-loading');
-  glArmStyleWatchdog(3500);
+  const shell = $('.map-shell');
+  if (shell) {
+    shell.classList.remove('is-raster-dark');
+    shell.classList.add('is-loading');
+  }
+  glArmStyleWatchdog(6500);
   try {
     glMap.setStyle(GL_STYLES[key]);
     requestAnimationFrame(() => {
@@ -693,11 +700,13 @@ function glShowSpotCard(id) {
   if (!s || !card || !hasCoords(s)) return;
   activeSpotId = id;
   glSyncSources(false);
+  const zh = typeof language !== 'undefined' && language === 'zh';
   const tags = (s.days || []).map(did => {
     const i = tr.days.findIndex(d => d.id === did);
-    return i < 0 ? '' : `<span class="tag" style="--c:${dayColor(tr, did)}">Day ${i + 1}</span>`;
+    return i < 0 ? '' : `<span class="tag" style="--c:${dayColor(tr, did)}">${zh ? `第 ${i + 1} 天` : `Day ${i + 1}`}</span>`;
   }).join('');
   card.className = 'spot-card gl-dock-card';
+  card.style.transform = '';
   card.innerHTML = `
     <button type="button" class="spot-x" aria-label="${t('Close place')}">✕</button>
     <div class="spot-head"><span class="cat-badge" style="--c:${spotColor(tr, s)}">${catIcon(s.cat, 18)}</span>
@@ -730,6 +739,13 @@ window.focusSpot = function(id, move = true) {
     const s = trip()?.spots.find(x => x.id === id);
     if (!s || !hasCoords(s)) return;
     if (move) {
+      const shell = $('.map-shell');
+      if (shell) {
+        const rect = shell.getBoundingClientRect();
+        if (rect.top < 0 || rect.bottom < 120) {
+          shell.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
       const z = glMap.getZoom();
       glMap.easeTo({ center: [s.lon, s.lat], zoom: z < 13.5 ? 14.5 : z, duration: 220 });
     }
@@ -768,7 +784,7 @@ window.refreshPlaces = function(refit = false) {
   const groups = Object.keys(CATS).map(k => [k, spots.filter(s => s.cat === k)]).filter(([, a]) => a.length);
   $('#place-list').innerHTML = groups.length ? groups.map(([k, arr]) => `
     <section class="cat-group ${detail ? 'detailed' : ''}" style="--c:${CATS[k].color}">
-      <h3 class="cat-group-head"><b class="cat-badge">${catIcon(k, 20)}</b><span>${esc(CATS[k].label)}</span><small>${arr.length}</small></h3>
+      <h3 class="cat-group-head"><b class="cat-badge">${catIcon(k, 20)}</b><span>${esc(t(CATS[k].label))}</span><small>${arr.length}</small></h3>
       <ul>${arr.map(s => detail ? placeDetail(tr, s) : placeRow(tr, s)).join('')}</ul></section>`).join('')
     : `<p class="empty">${t('No places match. Clear search or filters.')}</p>`;
   glSyncSources(refit);
@@ -855,7 +871,11 @@ window.renderMapTab = function() {
   };
   $('#place-list').onclick = e => {
     const more = e.target.closest('[data-place-more]'); if (more) return placeSheet(more.dataset.placeMore);
-    const b = e.target.closest('[data-open-place]'); if (b) openSpot(b.dataset.openPlace);
+    const b = e.target.closest('[data-open-place]');
+    if (b) {
+      if (routeMode) return routeTap(b.dataset.openPlace);
+      openSpot(b.dataset.openPlace);
+    }
   };
   $('#fit-map').onclick = () => fitMap();
   window.__tpSetMapUserPos = (pos) => {
@@ -931,7 +951,7 @@ window.renderMapTab = function() {
     setTimeout(() => { if (glStyleReady) glMarkMapLoaded(); }, 250);
   };
 
-  glArmStyleWatchdog(3500);
+  glArmStyleWatchdog(6500);
 
   glMap.on('style.load', () => glOnStyleReady(false));
   glMap.on('styledata', () => {
@@ -1156,6 +1176,7 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
                 <small id="days-slider-sub" class="user-text">${esc(sliderSub)}</small>
               </div>
               <div class="days-inline-actions">
+                ${todayDay(tr) ? `<button id="jump-today" class="text-btn">${t('Today')}</button>` : ''}
                 <button id="exp-all" class="text-btn">${t('Expand all')}</button>
                 <button id="col-all" class="text-btn">${t('Collapse all')}</button>
               </div>
@@ -1172,13 +1193,19 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
 
       renderDayBodyList();
 
+      $('#jump-today')?.addEventListener('click', () => {
+        const td = todayDay(tr);
+        if (!td) return;
+        const idx = tr.days.findIndex(x => x.id === td.id);
+        if (idx >= 0) applyIdx(idx + 1);
+      });
       $('#exp-all').onclick = () => {
-        if (daysFilter === 'all') { tr.days.forEach(d => open.add(d.id)); }
+        if (daysFilter === 'all') { multiOpenMode = true; tr.days.forEach(d => open.add(d.id)); }
         else { const d = tr.days.find(x => x.id === daysFilter); d?.items.forEach(it => openStops.add(`${d.id}|${it.id}`)); }
         renderDayBodyList();
       };
       $('#col-all').onclick = () => {
-        if (daysFilter === 'all') { open.clear(); }
+        if (daysFilter === 'all') { multiOpenMode = false; open.clear(); }
         else { const d = tr.days.find(x => x.id === daysFilter); d?.items.forEach(it => openStops.delete(`${d.id}|${it.id}`)); }
         renderDayBodyList();
       };
@@ -1359,20 +1386,21 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
 function cleanUnusedSheet() {
   const tr = trip();
   if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
+  const zh = typeof language !== 'undefined' && language === 'zh';
   const unused = getUnusedPlannedSpots(tr);
   const backups = (tr.spots || []).filter(s => s.backup);
   openSheet({
-    title: typeof language !== 'undefined' && language === 'zh' ? '清理未排入行程的地點' : 'Clean unused places',
+    title: zh ? '清理未排入行程的地點' : 'Clean unused places',
     submit: null,
     body: `${unused.length
-      ? `<p class="field-hint">${unused.length} place(s) on your map are not linked to any day in your itinerary.</p>
-         <ul class="csv-queue">${unused.map(s => `<li class="csv-row"><span class="q-m"><b class="user-text">${esc(s.name)}</b><small>${esc(s.city || '')}</small></span></li>`).join('')}</ul>
+      ? `<p class="field-hint">${zh ? `地圖上有 ${unused.length} 個地點尚未連結到任何行程日。` : `${unused.length} place(s) on your map are not linked to any day in your itinerary.`}</p>
+         <ul class="csv-queue">${unused.map(s => `<li class="csv-row"><span class="q-m"><b class="user-text">${esc(L(s, 'name'))}</b><small class="user-text">${esc(L(s, 'city') || '')}</small></span></li>`).join('')}</ul>
          <div class="csv-top">
-           <button type="button" class="primary" id="cu-backup">Move to Backups (Find Nearby)</button>
-           <button type="button" class="danger" id="cu-delete">Delete permanently</button>
+           <button type="button" class="primary" id="cu-backup">${zh ? '移至備選（搜尋附近）' : 'Move to Backups (Find Nearby)'}</button>
+           <button type="button" class="danger" id="cu-delete">${zh ? '永久刪除' : 'Delete permanently'}</button>
          </div>`
-      : `<p class="field-hint">All places on your Overview map are linked to your planned itinerary.</p>`}
-      <p class="field-hint">${backups.length} backup place(s) are stored for Find Nearby and hidden from Days &amp; Overview.</p>`,
+      : `<p class="field-hint">${zh ? '總覽地圖上的所有地點均已連結到已規劃行程。' : 'All places on your Overview map are linked to your planned itinerary.'}</p>`}
+      <p class="field-hint">${zh ? `已儲存 ${backups.length} 個備選地點供「搜尋附近」使用（不會在總覽或每日行程顯示）。` : `${backups.length} backup place(s) are stored for Find Nearby and hidden from Days & Overview.`}</p>`,
     onOpen: root => {
       const run = del => {
         const snap = snapshot(tr);
@@ -1380,13 +1408,20 @@ function cleanUnusedSheet() {
         if (del) tr.spots = tr.spots.filter(s => !ids.has(s.id));
         else tr.spots.forEach(s => { if (ids.has(s.id)) { s.backup = true; s.days = []; } });
         saveDb(); closeSheet(); refreshPlaces(true);
-        const el = $('#toast'); el.replaceChildren(document.createTextNode(`${del ? 'Deleted' : 'Moved to Backups'}: ${ids.size} place(s) `));
+        const el = $('#toast');
+        const msg = zh
+          ? `${del ? '已刪除' : '已移至備選'}：${ids.size} 個地點 `
+          : `${del ? 'Deleted' : 'Moved to Backups'}: ${ids.size} place(s) `;
+        el.replaceChildren(document.createTextNode(msg));
         const b = document.createElement('button'); b.type = 'button'; b.className = 'text-btn'; b.style.cssText = 'color:#fff;text-decoration:underline;padding:0 4px';
         b.textContent = t('Undo'); b.onclick = () => { Object.assign(tr, structuredClone(snap)); saveDb(); el.hidden = true; refreshPlaces(true); };
         el.append(b); el.hidden = false; clearTimeout(toast.timer); toast.timer = setTimeout(() => el.hidden = true, 7000);
       };
       root.querySelector('#cu-backup')?.addEventListener('click', () => run(false));
-      root.querySelector('#cu-delete')?.addEventListener('click', () => { if (confirm(`Delete ${unused.length} unused place(s)?`)) run(true); });
+      root.querySelector('#cu-delete')?.addEventListener('click', () => {
+        const q = zh ? `確定永久刪除這 ${unused.length} 個未使用的地點？` : `Delete ${unused.length} unused place(s)?`;
+        if (confirm(q)) run(true);
+      });
     }
   });
 }

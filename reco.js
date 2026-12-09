@@ -9,11 +9,11 @@
 const reco = { mode: 'day', gps: null, gpsAt: 0, live: null, liveKey: '', liveBusy: false, showAll: false, layer: null };
 const EXTRA_KEY = 'trip-fashion-extra';
 const NO_FASHION = /daiso|ダイソー|大創|seria|セリア|can ?do|キャンドゥ|watts|ワッツ|100円|100均|3coins|スリーコインズ|uniform|ユニフォーム|学生服|制服|作業服|workman|ワークマン|school/i;
-const CITY_XHS = { Tokyo: '东京', Osaka: '大阪', Kyoto: '京都', Kobe: '神户', Himeji: '姬路', Okayama: '冈山', Takamatsu: '高松', Tottori: '鸟取' };
-const AREA_ZH = { Harajuku: '原宿', Shibuya: '涩谷', Daikanyama: '代官山', Nakameguro: '中目黑', Shimokitazawa: '下北泽', Koenji: '高圆寺', Nakano: '中野', Kichijoji: '吉祥寺',
-  Shinjuku: '新宿', Ikebukuro: '池袋', Ginza: '银座', Ueno: '上野', Akihabara: '秋叶原', Asakusa: '浅草', Kinshicho: '锦糸町', Oshiage: '押上 晴空塔', Odaiba: '台场',
-  Jiyugaoka: '自由之丘', Machida: '町田', Shinsaibashi: '心斋桥', Amerikamura: '美国村', Horie: '堀江', Namba: '难波', Umeda: '梅田', Nakazakicho: '中崎町',
-  Tenma: '天神桥筋', Nipponbashi: '日本桥', Kawaramachi: '河原町', Higashiyama: '清水寺', Sannomiya: '三宫', Motomachi: '元町', Harborland: '神户港', Station: '站前', Omotecho: '表町', Center: '市中心' };
+const CITY_XHS = { Tokyo: '東京', Osaka: '大阪', Kyoto: '京都', Kobe: '神戶', Himeji: '姬路', Okayama: '岡山', Takamatsu: '高松', Tottori: '鳥取' };
+const AREA_ZH = { Harajuku: '原宿', Shibuya: '澀谷', Daikanyama: '代官山', Nakameguro: '中目黑', Shimokitazawa: '下北澤', Koenji: '高圓寺', Nakano: '中野', Kichijoji: '吉祥寺',
+  Shinjuku: '新宿', Ikebukuro: '池袋', Ginza: '銀座', Ueno: '上野', Akihabara: '秋葉原', Asakusa: '淺草', Kinshicho: '錦糸町', Oshiage: '押上 晴空塔', Odaiba: '台場',
+  Jiyugaoka: '自由之丘', Machida: '町田', Shinsaibashi: '心齋橋', Amerikamura: '美國村', Horie: '堀江', Namba: '難波', Umeda: '梅田', Nakazakicho: '中崎町',
+  Tenma: '天神橋筋', Nipponbashi: '日本橋', Kawaramachi: '河原町', Higashiyama: '清水寺', Sannomiya: '三宮', Motomachi: '元町', Harborland: '神戶港', Station: '站前', Omotecho: '表町', Center: '市中心' };
 
 /* ---------- geography ---------- */
 function cityOfPoint(lat, lon) {
@@ -108,24 +108,34 @@ const OSM_TYPES = { clothes: 'Clothes', boutique: 'Clothes', fashion: 'Clothes',
 const OSM_SUBS = { second_hand: ['thrift', 'furugi'], shoes: ['shoes'], bag: ['bags'], jewelry: ['jewels'], fashion_accessories: ['jewels', 'hair'], hat: ['hats'],
   department_store: ['select', 'office', 'girly', 'shoes', 'bags'], mall: ['basics', 'girly', 'select'] };
 async function liveSearch(center, radiusM) {
-  const q = `[out:json][timeout:25];nwr["shop"~"^(${Object.keys(OSM_TYPES).join('|')})$"](around:${radiusM},${center.lat.toFixed(5)},${center.lon.toFixed(5)});out center tags 500;`;
-  const res = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(q) });
-  if (!res.ok) throw Error('Live shop search is busy. Try again in a minute.');
-  const data = await res.json();
+  const q = `[out:json][timeout:18];nwr["shop"~"^(${Object.keys(OSM_TYPES).join('|')})$"](around:${radiusM},${center.lat.toFixed(5)},${center.lon.toFixed(5)});out center tags 300;`;
+  const endpoints = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+  let data = null;
+  for (const ep of endpoints) {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 8000);
+    try {
+      const res = await fetch(ep, { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(q) });
+      if (res.ok) { data = await res.json(); break; }
+    } catch {} finally { clearTimeout(timer); }
+  }
+  if (!data || !Array.isArray(data.elements)) throw Error('Live shop search is busy. Try again in a minute.');
   return data.elements.map(e => {
-    const g = e.tags || {}, lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon, name = g['name:ja'] || g.name || g['name:en'];
-    if (!name || !Number.isFinite(lat) || /^(men|children|baby|school)/.test(g.clothes || '')) return null;
+    const g = e.tags || {}, lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon;
+    const zhName = g['name:zh-HK'] || g['name:zh-Hant'] || g['name:zh'] || '';
+    const jpName = g['name:ja'] || g.name || g['name:en'] || zhName;
+    if (!jpName || !Number.isFinite(lat) || /^(men|children|baby|school)/.test(g.clothes || '')) return null;
     const type = g.shop, vintage = type === 'second_hand' || /yes|only/.test(g.second_hand || '');
     return { id: `osm_${e.type}${e.id}`, src: 'osm', city: '', area: g['addr:suburb'] || g['addr:quarter'] || g['addr:neighbourhood'] || '',
-      name: g['name:en'] && g['name:en'] !== name ? g['name:en'] : name, jp: name, lat, lon, chain: chainOf(g),
+      name: g['name:en'] && g['name:en'] !== jpName ? g['name:en'] : jpName, jp: jpName, lat, lon, chain: chainOf(g),
       subs: vintage ? ['thrift', 'furugi'] : OSM_SUBS[type] || [], generic: ['clothes', 'boutique', 'fashion'].includes(type) && !vintage,
-      note: [t(OSM_TYPES[type] || 'Clothes'), g.opening_hours ? `${t('Hours')}: ${g.opening_hours}` : ''].filter(Boolean).join(' · '), zh: {} };
+      note: [t(OSM_TYPES[type] || 'Clothes'), g.opening_hours ? `${t('Hours')}: ${g.opening_hours}` : ''].filter(Boolean).join(' · '),
+      zh: zhName ? { name: zhName } : {} };
   }).filter(Boolean);
 }
 
 /* ---------- rendering ---------- */
-/* 小红书 safety: the app never opens xiaohongshu.com's own search page (login wall + rate limits, a likely cause of 账号异常).
-   The buttons open a panel: the 小红书 app (keywords copied) or web searches limited to 小红书 notes via Bing / Google / 百度, which need no 小红书 login. */
+/* 小紅書 safety: the app never opens xiaohongshu.com's own search page (login wall + rate limits, a likely cause of 帳號異常).
+   The buttons open a panel: the 小紅書 app (keywords copied) or web searches limited to 小紅書 notes via Bing / Google / 百度, which need no 小紅書 login. */
 const xhsWeb = {
   bing: kw => `https://www.bing.com/search?q=${encodeURIComponent('site:xiaohongshu.com ' + kw)}`,
   google: kw => `https://www.google.com/search?q=${encodeURIComponent('site:xiaohongshu.com ' + kw)}`,
@@ -133,10 +143,10 @@ const xhsWeb = {
 };
 function xhsPanel(kw) {
   const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-  openSheet({ title: t('Search 小红书'), submit: null, body: `<div class="xhs-panel">
+  openSheet({ title: t('Search 小紅書'), submit: null, body: `<div class="xhs-panel">
       <div class="xhs-kw user-text">${esc(kw)}</div>
-      ${mobile ? `<button type="button" class="primary" data-xhs-app>${t('Open in the 小红书 app')}</button><p class="hint">${t('The keywords are copied. If the app opens its home page, paste them into its search box.')}</p>` : ''}
-      <h4>${t('Search 小红书 notes without logging in')}</h4>
+      ${mobile ? `<button type="button" class="primary" data-xhs-app>${t('Open in the 小紅書 app')}</button><p class="hint">${t('The keywords are copied. If the app opens its home page, paste them into its search box.')}</p>` : ''}
+      <h4>${t('Search 小紅書 notes without logging in')}</h4>
       <a class="btn" target="_blank" rel="noopener noreferrer" href="${esc(xhsWeb.bing(kw))}">Bing</a>
       <a class="btn" target="_blank" rel="noopener noreferrer" href="${esc(xhsWeb.google(kw))}">Google</a>
       <a class="btn" target="_blank" rel="noopener noreferrer" href="${esc(xhsWeb.baidu(kw))}">百度</a>
@@ -169,9 +179,11 @@ function recoHtml(tr) {
   if (!ctx) return `<div class="reco">${seg}<p class="hint">${t('Add days to the trip first.')}</p></div>`;
   const di = ctx.day ? tr.days.indexOf(ctx.day) : -1;
   const cityName = ctx.city ? (zhMode() ? RECO_CITIES[ctx.city].zh : ctx.city) : '';
+  const dayPlace = ctx.day ? (L(ctx.day, 'place') || '') : '';
+  const showCityPrefix = cityName && !(dayPlace && dayPlace.startsWith(cityName));
   const head = ctx.kind === 'gps'
     ? `<strong>${t('Shops near you')}</strong><small>${[cityName ? esc(cityName) : t('Outside saved cities: tap “More nearby”'), reco.gps.acc ? `±${Math.round(reco.gps.acc)} m` : ''].filter(Boolean).join(' · ')}</small>`
-    : `<strong><span>Day ${di + 1}</span> · <span>${esc(fmtDate(ctx.day.date))}</span></strong><small>${cityName ? `<span>${esc(cityName)}</span>` : `<em>${t('Location unknown')}</em>`}${ctx.day.place ? ` · <span class="user-text">${esc(L(ctx.day, 'place'))}</span>` : ''}</small>`;
+    : `<strong><span>${zhMode() ? `第 ${di + 1} 天` : `Day ${di + 1}`}</span> · <span>${esc(fmtDate(ctx.day.date))}</span></strong><small>${showCityPrefix ? `<span>${esc(cityName)}</span>` : (!dayPlace ? `<em>${t('Location unknown')}</em>` : '')}${dayPlace ? `${showCityPrefix ? ' · ' : ''}<span class="user-text">${esc(dayPlace)}</span>` : ''}</small>`;
   const pool = allCatalog();
   // Near me: whole city if you are in a known city, else within 5 km. For this day: the whole city.
   const liveOn = !!(reco.live && reco.liveKey === liveKeyOf(ctx));
@@ -182,16 +194,17 @@ function recoHtml(tr) {
   const live = both.filter(x => x.src === 'osm' && !list.some(c => kmBetween(c, x) < 0.06)); // drop tenants of a mall already listed
   const max = reco.showAll ? 99 : 8, shown = list.slice(0, max);
   const near = list[0] || live[0];
-  const areaKw = `${ctx.city ? CITY_XHS[ctx.city] : ''} ${near ? (AREA_ZH[near.area] || near.area) : ''} 女生 买衣服`.replace(/\s+/g, ' ').trim();
-  const addLabel = ctx.day ? `+ <span>Day ${di + 1}</span>` : `+ ${t('Save')}`;
+  const areaKw = `${ctx.city ? CITY_XHS[ctx.city] : ''} ${near ? (AREA_ZH[near.area] || near.area) : ''} 購物 穿搭`.replace(/\s+/g, ' ').trim();
+  const addLabel = ctx.day ? `+ <span>${zhMode() ? `第 ${di + 1} 天` : `Day ${di + 1}`}</span>` : `+ ${t('Save')}`;
+  const areaDisp = a => (zhMode() && AREA_ZH[a] ? AREA_ZH[a] : a);
   const row = it => `<li class="reco-row" data-reco-id="${esc(it.id)}">
       <div class="reco-main"><div class="reco-line"><strong class="user-text">${esc(recoName(it))}</strong>${ctx.center ? `<b class="reco-km">${fmtDist(it.km)}</b>` : ''}</div>
-        <small>${[it.jp && it.jp !== it.name ? `<span class="user-text">${esc(it.jp)}</span>` : '', it.area ? `<span>${esc(it.area)}</span>` : '', it.src === 'osm' ? 'OSM' : it.source ? esc(it.source) : ''].filter(Boolean).join(' · ')}</small>
+        <small>${[it.jp && it.jp !== it.name ? `<span class="user-text">${esc(it.jp)}</span>` : '', it.area ? `<span>${esc(areaDisp(it.area))}</span>` : '', it.src === 'osm' ? 'OSM' : it.source ? esc(it.source) : ''].filter(Boolean).join(' · ')}</small>
         ${activeSubs.size && (it.subs || []).length ? `<span class="reco-subs">${it.subs.filter(k => activeSubs.has(k)).slice(0, 3).map(k => `<i>${esc(subLabel(k))}</i>`).join('')}</span>` : ''}
         ${recoNote(it) ? `<p class="user-text">${esc(recoNote(it))}</p>` : ''}</div>
       <div class="reco-act"><a class="btn" target="_blank" rel="noopener" href="${esc(gmapsDirectionsUrl({ ...it, name: it.jp || it.name }))}">${t('Directions')}</a>
         <button type="button" data-reco-add="${esc(it.id)}">${addLabel}</button>
-        <button type="button" class="btn xhs" data-xhs-kw="${esc(`${it.name} ${CITY_XHS[it.city || ctx.city] || ''}`.trim())}">小红书</button></div></li>`;
+        <button type="button" class="btn xhs" data-xhs-kw="${esc(`${it.name} ${CITY_XHS[it.city || ctx.city] || ''}`.trim())}">小紅書</button></div></li>`;
   return `<div class="reco">
     <div class="reco-head"><div class="reco-title">${head}</div>${seg}</div>
     ${ctx.kind === 'day' && window.mapDay === 'all' ? `<p class="hint">${t('Pick a week and slide to a day to change the shops.')}</p>` : ''}
@@ -200,7 +213,7 @@ function recoHtml(tr) {
     ${live.length ? `<h4 class="reco-sub">${t('More nearby · OpenStreetMap')}</h4><ol class="reco-list">${live.slice(0, reco.showAll ? 60 : 12).map(row).join('')}</ol>` : liveOn ? `<p class="hint">${t('No other shops found nearby.')}</p>` : ''}
     <div class="reco-tools">
       ${ctx.center ? `<button type="button" data-reco-live ${reco.liveBusy ? 'disabled' : ''}>${reco.liveBusy ? t('Searching…') : t('More nearby')}</button>` : ''}
-      <button type="button" class="btn xhs" data-xhs-kw="${esc(areaKw)}">${t('Search 小红书 for this area')}</button>
+      <button type="button" class="btn xhs" data-xhs-kw="${esc(areaKw)}">${t('Search 小紅書 for this area')}</button>
       <button type="button" class="text-btn" data-reco-import>${t('Import shop list')}</button><input type="file" id="reco-file" accept=".json,application/json" hidden>
     </div></div>`;
 }
@@ -311,7 +324,7 @@ function addShops(list) {
     const id = 'x_' + normName(name).slice(0, 40) + '_' + lat.toFixed(3);
     keep.set(id, { id, city, area: String(r.area || '').slice(0, 40), name, jp: String(r.jp || '').slice(0, 120), lat, lon,
       subs: (r.subs || []).filter(k => FASHION_SUBS[k]), note: String(r.note || '').slice(0, 300), zh: { name: String(r.zh_name || '').slice(0, 120), note: String(r.zh_note || '').slice(0, 300) },
-      chain: r.chain ? normName(r.chain) : id, source: String(r.source || '小红书').slice(0, 20) });
+      chain: r.chain ? normName(r.chain) : id, source: String(r.source || '小紅書').slice(0, 20) });
     added++;
   }
   try { localStorage.setItem(EXTRA_KEY, JSON.stringify([...keep.values()].slice(0, 2000))); }
@@ -327,13 +340,13 @@ async function importShopList(input) {
   } catch (err) { toast(err.message || 'Not a shop list.'); } finally { input.value = ''; }
 }
 
-// Import from pasted 小红书 text, screenshots (read on this phone with OCR) or a JSON list. Nothing is sent to 小红书.
+// Import from pasted 小紅書 text, screenshots (read on this phone with OCR) or a JSON list. Nothing is sent to 小紅書.
 function importSheet() {
   const tr = typeof trip === 'function' ? trip() : null;
   if (tr && typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
   let found = [];
   openSheet({ title: 'Import shop list', submit: null, body: `
-    <label>${t('Paste note text or a JSON list')}<textarea id="im-text" rows="6" placeholder="📍 店名｜…&#10;地址：东京都…"></textarea></label>
+    <label>${t('Paste note text or a JSON list')}<textarea id="im-text" rows="6" placeholder="📍 店名｜…&#10;地址：東京都…"></textarea></label>
     <label>${t('Or add screenshots of the note')}<input id="im-shots" type="file" accept="image/*" multiple></label>
     ${typeof aiAvailable === 'function' && aiAvailable() ? `<label class="check"><input type="checkbox" id="im-ai" checked> ${t('Read with AI (Gemini): text and screenshots are sent to Google')}</label>` : ''}
     <label>${t('Area hint')}<input id="im-area" placeholder="e.g. Tokyo / Koenji"></label>
@@ -375,7 +388,7 @@ function importSheet() {
           <span><b>${esc(p.name)}</b><small>${Number.isFinite(p.lat) ? '📍 ' + p.lat.toFixed(4) + ', ' + p.lon.toFixed(4) : t('No location yet')}</small>${p.note ? `<small>${esc(p.note.slice(0, 100))}</small>` : ''}</span></label></li>`).join('')}</ul>
           <button type="button" class="primary wide" id="im-add">${t('Add selected places')}</button>`;
         $q('#im-add').onclick = () => {
-          const picks = found.filter((p, i) => $q(`[data-im="${i}"]`).checked).map(p => ({ name: p.name, lat: p.lat, lon: p.lon, area, note: p.note, source: '小红书' }));
+          const picks = found.filter((p, i) => $q(`[data-im="${i}"]`).checked).map(p => ({ name: p.name, lat: p.lat, lon: p.lon, area, note: p.note, source: '小紅書' }));
           toast(`${addShops(picks)} ${t('places')} ✓`); renderFashionGuide(); closeSheet();
         };
       } catch (e) { st.textContent = e.message || String(e); } finally { btn.disabled = false; }

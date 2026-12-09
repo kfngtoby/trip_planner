@@ -243,7 +243,7 @@ function decorateHomeVault() {
     const copy = el('span', 'tp-vault-copy');
     copy.append(
       el('strong', '', trTxt('Private Trip Vault', '私密行程保險庫')),
-      el('small', '', trTxt('Locked on this device · Tap to unlock', '已於此裝置鎖定 · 點選解鎖'))
+      el('small', '', trTxt('Locked on this device · Tap to unlock', '已於此裝置鎖定 · 點按解鎖'))
     );
 
     const cta = el('span', 'tp-vault-cta', trTxt('Unlock', '解鎖'));

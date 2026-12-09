@@ -23,10 +23,27 @@ function buildSafeDirectionsUrl(spot) {
   return q ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}&travelmode=transit` : '';
 }
 
+function isZhNativeIsland() {
+  if (typeof window !== 'undefined') {
+    if (typeof window.language === 'string') return window.language === 'zh';
+    if (typeof document !== 'undefined') return document.documentElement.lang.startsWith('zh');
+  }
+  return false;
+}
+
+function locIslandField(obj, field) {
+  if (!obj) return '';
+  if (typeof window !== 'undefined' && typeof window.L === 'function') {
+    return window.L(obj, field) || obj[field] || '';
+  }
+  return obj[field] || '';
+}
+
 /**
  * Pure computation of Dynamic Island state from a Trip object + optional userPos (Node-testable).
  */
 export function computeTripIslandState(tr, userPos = null) {
+  const zh = isZhNativeIsland();
   if (!tr || typeof tr !== 'object') {
     return {
       mode: 'idle',
@@ -71,9 +88,9 @@ export function computeTripIslandState(tr, userPos = null) {
           id: it.id,
           dayId: d.id,
           spotId: sp?.id || '',
-          name: String(it.title || sp?.name || 'Next stop'),
+          name: String(locIslandField(it, 'title') || locIslandField(sp, 'name') || (zh ? '下一站' : 'Next stop')),
           time: String(it.time || ''),
-          city: String(sp?.city || d.place || ''),
+          city: String(locIslandField(sp, 'city') || locIslandField(d, 'place') || ''),
           lat: hasLL ? Number(sp.lat) : null,
           lon: hasLL ? Number(sp.lon) : null,
           distanceM: Number.isFinite(distKm) ? Math.round(distKm * 1000) : null,
@@ -93,12 +110,19 @@ export function computeTripIslandState(tr, userPos = null) {
     maximumFractionDigits: currency === 'JPY' ? 0 : 2
   });
 
+  const chosenDayTitle = locIslandField(chosenDay, 'title');
+  const dayLabel = chosenDay
+    ? (zh
+      ? `第 ${chosenDayIdx + 1} 天${chosenDayTitle ? ` · ${chosenDayTitle}` : ''}`
+      : `Day ${chosenDayIdx + 1}${chosenDayTitle ? ` · ${chosenDayTitle}` : ''}`)
+    : '';
+
   return {
     mode: nextStop ? 'itinerary' : totalCents > 0 ? 'balance' : 'idle',
     tripId: String(tr.id || ''),
-    tripName: String(tr.name || 'Trip'),
+    tripName: String(locIslandField(tr, 'name') || (zh ? '旅程' : 'Trip')),
     dayIdx: chosenDayIdx,
-    dayLabel: chosenDay ? `Day ${chosenDayIdx + 1}${chosenDay.title ? ` · ${chosenDay.title}` : ''}` : '',
+    dayLabel,
     nextStop,
     progress: { visited, total },
     balance: {
@@ -130,13 +154,14 @@ async function pushToNativeActivity(state) {
   if (!isDynamicIslandNativeAvailable() || !plugin) {
     return { ok: true, native: false, state };
   }
+  const doneLabel = isZhNativeIsland() ? '所有行程已完成' : 'All stops complete';
   try {
     if (!activeActivityId && typeof plugin.startActivity === 'function') {
       const res = await plugin.startActivity({
         tripId: state.tripId || '',
         tripName: state.tripName || 'Trip Companion',
         dayLabel: state.dayLabel || '',
-        nextStopName: state.scan?.label || state.nextStop?.name || 'All stops complete',
+        nextStopName: state.scan?.label || state.nextStop?.name || doneLabel,
         nextStopTime: state.nextStop?.time || '',
         distanceMeters: state.nextStop?.distanceM ?? -1,
         visitedCount: state.progress?.visited || 0,
@@ -152,7 +177,7 @@ async function pushToNativeActivity(state) {
         activityId: activeActivityId || '',
         tripName: state.tripName || 'Trip Companion',
         dayLabel: state.dayLabel || '',
-        nextStopName: state.scan?.label || state.nextStop?.name || 'All stops complete',
+        nextStopName: state.scan?.label || state.nextStop?.name || doneLabel,
         nextStopTime: state.nextStop?.time || '',
         distanceMeters: state.nextStop?.distanceM ?? -1,
         visitedCount: state.progress?.visited || 0,

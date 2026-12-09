@@ -19,11 +19,30 @@ const ALLOWED_PRO_PRODUCTS = new Set([
 const ALLOWED_GEO_LANGS = new Set(['en', 'de', 'fr', 'it', 'ja', 'zh']);
 
 // Hardcoded upstream allowlist (zero SSRF)
+const ARCGIS_GEOCODE_ENDPOINT = 'https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates';
 const PHOTON_ENDPOINT = 'https://photon.komoot.io/api';
 const OVERPASS_ENDPOINTS = [
   'https://overpass-api.de/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter'
 ];
+const ARCGIS_CATEGORY_MAP = Object.freeze({
+  any: 'Food,Shops and Service,Arts and Entertainment',
+  food: 'Food',
+  ramen: 'Japanese Food,Food',
+  sushi: 'Japanese Food,Food',
+  dessert: 'Coffee Shop,Bakery,Ice Cream Shop',
+  udon: 'Japanese Food,Food',
+  yakiniku: 'Steakhouse,Japanese Food,Food',
+  clothes: 'Clothing Store,Department Store,Shopping Center',
+  thrift: 'Clothing Store,Shops and Service',
+  tcg: 'Toy Store,Bookstore,Shops and Service',
+  budget: 'Department Store,Convenience Store,Shopping Center',
+  beauty: 'Pharmacy,Department Store,Shops and Service',
+  pharmacy: 'Pharmacy,Convenience Store',
+  arcade: 'Amusement Park,Arts and Entertainment',
+  hobby: 'Bookstore,Toy Store,Shops and Service',
+  sights: 'Arts and Entertainment,Landmarks and Outdoors,Museum,Park'
+});
 
 // Explicit allowlisted category -> Overpass tag selectors (zero Overpass QL injection)
 const OVERPASS_CATEGORY_TAGS = Object.freeze({
@@ -318,13 +337,51 @@ function normalizePhotonEdge(json) {
   });
 }
 
-function normalizeOverpassEdge(json, limit) {
+function normalizeArcgisEdge(json, limit = 10) {
+  const rows = [];
+  const seen = new Set();
+  for (const c of (json?.candidates || [])) {
+    if (rows.length >= limit) break;
+    const loc = c?.location;
+    const lat = Number(loc?.y);
+    const lon = Number(loc?.x);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    const a = c?.attributes || {};
+    const name = String(a.PlaceName || c.address || '').trim().slice(0, 140);
+    if (!name) continue;
+    const key = `${name.toLowerCase()}@${lat.toFixed(4)},${lon.toFixed(4)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const city = String(a.City || a.Subregion || a.Region || '').trim().slice(0, 80);
+    const addr = String(a.Place_addr || c.address || '').trim().slice(0, 200);
+    const rawLink = String(a.URL || '').trim();
+    const link = /^https?:\/\//i.test(rawLink) ? rawLink.slice(0, 300) : '';
+    rows.push({
+      name,
+      city,
+      address: addr || city,
+      label: [a.Type || '', addr || city].filter(Boolean).join(' · ').slice(0, 220),
+      lat: Math.round(lat * 1e6) / 1e6,
+      lon: Math.round(lon * 1e6) / 1e6,
+      link,
+      source: 'ArcGIS Edge'
+    });
+  }
+  return rows;
+}
+
+function normalizeOverpassEdge(json, limit, lang = 'en') {
+  const isZh = String(lang || '').toLowerCase().startsWith('zh');
   const rows = [];
   const seen = new Set();
   for (const e of (json?.elements || [])) {
     if (rows.length >= limit) break;
     const t = e?.tags || {};
-    const name = String(t['name:en'] || t.name || t['name:ja'] || '').trim().slice(0, 140);
+    const name = String(
+      isZh
+        ? (t['name:zh-HK'] || t['name:zh-Hant'] || t['name:zh'] || t.name || t['name:ja'] || t['name:en'] || '')
+        : (t['name:en'] || t.name || t['name:ja'] || '')
+    ).trim().slice(0, 140);
     const lat = e.lat ?? e.center?.lat;
     const lon = e.lon ?? e.center?.lon;
     if (!name || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
@@ -553,7 +610,7 @@ async function handleGeoSearch(request, env, origin, allowedList, ipHash) {
     upstreamParams.set('lon', String(Math.round(lon * 100) / 100));
   }
 
-  const cacheKeyUrl = `https://edge-cache.internal/api/geo/search?${upstreamParams.toString()}`;
+  const cacheKeyUrl = `https://edge-cache.internal/api/geo/search?${upstreamParams.toString()}&l=${lang}`;
   const cache = typeof caches !== 'undefined' ? caches.default : null;
   if (cache) {
     const cached = await cache.match(cacheKeyUrl);
@@ -565,28 +622,51 @@ async function handleGeoSearch(request, env, origin, allowedList, ipHash) {
     }
   }
 
+  let results = [];
+  let source = 'arcgis-edge';
   try {
-    const res = await fetch(`${PHOTON_ENDPOINT}?${upstreamParams.toString()}`, {
-      headers: { Accept: 'application/json', 'User-Agent': 'TripCompanionEdge/2.0' },
-      signal: AbortSignal.timeout(8000)
+    const arcParams = new URLSearchParams({
+      f: 'json',
+      singleLine: q,
+      maxLocations: String(limit),
+      outFields: 'PlaceName,Place_addr,City,Subregion,Region,Type,URL',
+      langCode: lang === 'zh' ? 'zh-HK' : lang
     });
-    if (!res.ok) {
-      return Response.json({ error: 'Upstream geocoder unavailable' }, { status: 502, headers: securityHeaders(origin, allowedList, 'GET, OPTIONS', 'no-store') });
+    if (lat !== null && lon !== null) {
+      arcParams.set('location', `${Math.round(lon * 100) / 100},${Math.round(lat * 100) / 100}`);
     }
-    const json = await res.json();
-    const results = normalizePhotonEdge(json);
-    const bodyText = JSON.stringify({ ok: true, source: 'photon-edge', results });
+    const arcRes = await fetch(`${ARCGIS_GEOCODE_ENDPOINT}?${arcParams.toString()}`, {
+      headers: { Accept: 'application/json', 'User-Agent': 'TripCompanionEdge/2.0' },
+      signal: AbortSignal.timeout(4500)
+    });
+    if (arcRes.ok) {
+      const arcJson = await arcRes.json();
+      results = normalizeArcgisEdge(arcJson, limit);
+    }
+  } catch {}
 
-    if (cache) {
-      await cache.put(cacheKeyUrl, new Response(bodyText, {
-        status: 200,
-        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600, s-maxage=86400' }
-      }));
-    }
-    return new Response(bodyText, { status: 200, headers: { ...cacheHeaders, 'Content-Type': 'application/json', 'X-Edge-Cache': 'MISS' } });
-  } catch {
-    return Response.json({ error: 'Geocoder request timed out' }, { status: 504, headers: securityHeaders(origin, allowedList, 'GET, OPTIONS', 'no-store') });
+  if (!results.length) {
+    try {
+      const res = await fetch(`${PHOTON_ENDPOINT}?${upstreamParams.toString()}`, {
+        headers: { Accept: 'application/json', 'User-Agent': 'TripCompanionEdge/2.0' },
+        signal: AbortSignal.timeout(4500)
+      });
+      if (res.ok) {
+        const json = await res.json();
+        results = normalizePhotonEdge(json);
+        source = 'photon-edge';
+      }
+    } catch {}
   }
+
+  const bodyText = JSON.stringify({ ok: true, source, results });
+  if (cache && results.length) {
+    await cache.put(cacheKeyUrl, new Response(bodyText, {
+      status: 200,
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600, s-maxage=86400' }
+    }));
+  }
+  return new Response(bodyText, { status: 200, headers: { ...cacheHeaders, 'Content-Type': 'application/json', 'X-Edge-Cache': 'MISS' } });
 }
 
 async function handleGeoNearby(request, env, origin, allowedList, ipHash) {
@@ -605,6 +685,8 @@ async function handleGeoNearby(request, env, origin, allowedList, ipHash) {
   const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(25, Math.round(limitRaw))) : 20;
   const catRaw = String(url.searchParams.get('category') || 'any').toLowerCase().trim();
   const category = Object.prototype.hasOwnProperty.call(OVERPASS_CATEGORY_TAGS, catRaw) ? catRaw : 'any';
+  const langParam = String(url.searchParams.get('lang') || 'en').toLowerCase();
+  const lang = ALLOWED_GEO_LANGS.has(langParam) ? langParam : 'en';
 
   const rl = await checkRateLimitKV(env, 'geo', ipHash, Number(env.GEO_DAILY_LIMIT || 120), 0);
   if (!rl.allowed) {
@@ -614,7 +696,7 @@ async function handleGeoNearby(request, env, origin, allowedList, ipHash) {
   // Round to 3 decimals (~110m grid) for location privacy & Cloudflare Cache API reuse
   const rLat = Math.round(lat * 1000) / 1000;
   const rLon = Math.round(lon * 1000) / 1000;
-  const cacheKeyUrl = `https://edge-cache.internal/api/geo/nearby?lat=${rLat}&lon=${rLon}&radius=${radius}&category=${category}&limit=${limit}`;
+  const cacheKeyUrl = `https://edge-cache.internal/api/geo/nearby?lat=${rLat}&lon=${rLon}&radius=${radius}&category=${category}&limit=${limit}&lang=${lang}`;
   const cache = typeof caches !== 'undefined' ? caches.default : null;
   if (cache) {
     const cached = await cache.match(cacheKeyUrl);
@@ -626,40 +708,64 @@ async function handleGeoNearby(request, env, origin, allowedList, ipHash) {
     }
   }
 
-  const selectors = OVERPASS_CATEGORY_TAGS[category];
-  const ql = `[out:json][timeout:8];(${selectors.map((sel) => `nwr${sel}(around:${radius},${rLat},${rLon});`).join('')});out center ${Math.min(80, limit * 3)};`;
+  let results = [];
+  let source = 'arcgis-edge';
+  try {
+    const arcCat = ARCGIS_CATEGORY_MAP[category] || ARCGIS_CATEGORY_MAP.any;
+    const arcParams = new URLSearchParams({
+      f: 'json',
+      category: arcCat,
+      location: `${rLon},${rLat}`,
+      maxLocations: String(limit),
+      outFields: 'PlaceName,Place_addr,City,Subregion,Region,Type,URL',
+      langCode: lang === 'zh' ? 'zh-HK' : lang
+    });
+    const arcRes = await fetch(`${ARCGIS_GEOCODE_ENDPOINT}?${arcParams.toString()}`, {
+      headers: { Accept: 'application/json', 'User-Agent': 'TripCompanionEdge/2.0' },
+      signal: AbortSignal.timeout(4500)
+    });
+    if (arcRes.ok) {
+      const arcJson = await arcRes.json();
+      results = normalizeArcgisEdge(arcJson, limit);
+    }
+  } catch {}
 
-  let overpassJson = null;
-  for (const endpoint of OVERPASS_ENDPOINTS) {
-    try {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-          'User-Agent': 'TripCompanionEdge/2.0'
-        },
-        body: new URLSearchParams({ data: ql }),
-        signal: AbortSignal.timeout(8000)
-      });
-      if (!res.ok) continue;
-      const j = await res.json();
-      if (j && Array.isArray(j.elements)) {
-        overpassJson = j;
-        break;
+  if (!results.length) {
+    const selectors = OVERPASS_CATEGORY_TAGS[category];
+    const ql = `[out:json][timeout:8];(${selectors.map((sel) => `nwr${sel}(around:${radius},${rLat},${rLon});`).join('')});out center ${Math.min(80, limit * 3)};`;
+
+    let overpassJson = null;
+    for (const endpoint of OVERPASS_ENDPOINTS) {
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'User-Agent': 'TripCompanionEdge/2.0'
+          },
+          body: new URLSearchParams({ data: ql }),
+          signal: AbortSignal.timeout(6000)
+        });
+        if (!res.ok) continue;
+        const j = await res.json();
+        if (j && Array.isArray(j.elements)) {
+          overpassJson = j;
+          break;
+        }
+      } catch {
+        // Fall through to secondary allowlisted Overpass mirror
       }
-    } catch {
-      // Fall through to secondary allowlisted Overpass mirror
+    }
+
+    if (overpassJson) {
+      results = normalizeOverpassEdge(overpassJson, limit, lang);
+      source = 'overpass-edge';
     }
   }
 
-  if (!overpassJson) {
-    return Response.json({ error: 'Nearby POI upstream unavailable' }, { status: 502, headers: securityHeaders(origin, allowedList, 'GET, OPTIONS', 'no-store') });
-  }
+  const bodyText = JSON.stringify({ ok: true, source, category, results });
 
-  const results = normalizeOverpassEdge(overpassJson, limit);
-  const bodyText = JSON.stringify({ ok: true, source: 'overpass-edge', category, results });
-
-  if (cache) {
+  if (cache && results.length) {
     await cache.put(cacheKeyUrl, new Response(bodyText, {
       status: 200,
       headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=1800, s-maxage=43200' }

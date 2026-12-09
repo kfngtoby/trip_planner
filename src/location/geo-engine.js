@@ -67,8 +67,9 @@ export function getLastUserLocation() {
  */
 export function requestUserLocation(opts = {}) {
   return new Promise((resolve, reject) => {
+    const zh = isZhLang(opts.lang);
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      reject(new Error('Location is unavailable on this device.'));
+      reject(new Error(zh ? '此裝置不支援定位功能。' : 'Location is unavailable on this device.'));
       return;
     }
     navigator.geolocation.getCurrentPosition(
@@ -84,10 +85,10 @@ export function requestUserLocation(opts = {}) {
       },
       (err) => {
         const msg = err?.code === 1
-          ? 'Location permission was denied.'
+          ? (zh ? '定位權限被拒絕，請在設定中允許取用位置。' : 'Location permission was denied.')
           : err?.code === 3
-            ? 'Location request timed out.'
-            : 'Could not determine location.';
+            ? (zh ? '定位逾時，請稍後再試。' : 'Location request timed out.')
+            : (zh ? '無法取得目前位置。' : 'Could not determine location.');
         reject(new Error(msg));
       },
       {
@@ -294,14 +295,235 @@ const DIRECT_OVERPASS_SELECTORS = {
   hobby: ['[shop~"^(second_hand|trading_cards|games|toys|hobby|books|music)$"]']
 };
 
-function normalizeOverpassClient(data, limit = 18) {
+const ARCGIS_GEOCODE_URL = 'https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates';
+const OVERPASS_CLIENT_ENDPOINTS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter'
+];
+
+const ARCGIS_CATEGORY_MAP = {
+  any: 'Food,Shops and Service,Arts and Entertainment,Landmarks and Outdoors',
+  food: 'Food',
+  ramen: 'Japanese Food,Noodle House,Food',
+  sushi: 'Sushi Restaurant,Japanese Food,Food',
+  dessert: 'Coffee Shop,Bakery,Ice Cream Shop,Pastry Shop',
+  udon: 'Japanese Food,Noodle House,Food',
+  yakiniku: 'Steak House,Japanese Food,BBQ',
+  sights: 'Arts and Entertainment,Landmarks and Outdoors,Museum,Historic Site,Park',
+  shopping: 'Shops and Service,Shopping Center,Department Store,Clothing Store',
+  clothes: 'Clothing Store,Department Store,Shopping Center',
+  thrift: 'Clothing Store,Antique Shop,Department Store',
+  tcg: 'Toy Store,Bookstore,Hobby Shop,Department Store',
+  budget: 'Department Store,Discount Store,Convenience Store',
+  beauty: 'Cosmetics Store,Pharmacy,Department Store',
+  pharmacy: 'Pharmacy,Convenience Store',
+  arcade: 'Amusement Park,Arts and Entertainment,Shopping Center',
+  hobby: 'Clothing Store,Bookstore,Hobby Shop,Toy Store,Shopping Center'
+};
+
+const HK_TO_JP_KANJI = {
+  '淺': '浅', '澀': '渋', '廣': '広', '橫': '横', '關': '関', '齋': '斎', '澤': '沢',
+  '濱': '浜', '櫻': '桜', '學': '学', '國': '国', '灣': '湾', '廳': '庁', '邊': '辺',
+  '萬': '万', '圓': '円', '繪': '絵', '寶': '宝', '龍': '竜', '豐': '豊', '樂': '楽',
+  '條': '条', '區': '区', '鐵': '鉄', '驛': '駅', '點': '点', '臺': '台', '雙': '双',
+  '實': '実', '舊': '旧', '當': '当', '會': '会', '畫': '画'
+};
+
+function toJpKanjiQuery(q) {
+  let out = String(q || '');
+  out = out
+    .replace(/晴空塔/g, '東京スカイツリー')
+    .replace(/機場/g, '空港')
+    .replace(/([\u4e00-\u9fff])站$/g, '$1駅');
+  let mapped = '';
+  for (const ch of out) mapped += HK_TO_JP_KANJI[ch] || ch;
+  return mapped;
+}
+
+function makeBoundedSignal(userSignal, timeoutMs = 5500) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => {
+    try { ctl.abort(new DOMException('Timeout', 'TimeoutError')); } catch { ctl.abort(); }
+  }, timeoutMs);
+  const onUserAbort = () => {
+    clearTimeout(timer);
+    try { ctl.abort(userSignal.reason); } catch { ctl.abort(); }
+  };
+  if (userSignal) {
+    if (userSignal.aborted) {
+      clearTimeout(timer);
+      ctl.abort(userSignal.reason);
+    } else {
+      userSignal.addEventListener('abort', onUserAbort, { once: true });
+    }
+  }
+  return {
+    signal: ctl.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      if (userSignal) userSignal.removeEventListener('abort', onUserAbort);
+    }
+  };
+}
+
+function mapArcgisTypeToCat(typeStr = '', fallbackCat = 'sights') {
+  const t = String(typeStr || '').toLowerCase();
+  if (/food|restaurant|cafe|coffee|bakery|bar|pub|sushi|pizza|ramen|noodle|ice cream|tea|dessert|fast food|diner|steak|bistro|izakaya/.test(t)) return 'food';
+  if (/hotel|motel|resort|hostel|inn|lodging/.test(t)) return 'base';
+  if (/airport/.test(t)) return 'flight';
+  if (/train|rail|metro|subway|station/.test(t)) return 'train';
+  if (/clothing|fashion|apparel|boutique|cosmetic|beauty/.test(t)) return 'fashion';
+  if (/shop|store|mall|market|pharmacy|supermarket|convenience|department|jewelry|book|toy|hobby|gift/.test(t)) return 'shopping';
+  if (/museum|temple|shrine|park|landmark|tourist|historic|attraction|castle|monument|gallery|zoo|aquarium|garden|theater/.test(t)) return 'sights';
+  return fallbackCat;
+}
+
+function normalizeArcgisCandidates(data, fallbackCat = 'sights') {
+  const seen = new Set();
+  const out = [];
+  for (const c of data?.candidates || []) {
+    const attr = c?.attributes || {};
+    const lat = Number(c?.location?.y);
+    const lon = Number(c?.location?.x);
+    if (!isValidCoord(lat, lon)) continue;
+    const placeName = String(attr.PlaceName || '').trim();
+    const rawAddr = String(attr.Place_addr || c.address || '').trim();
+    const name = placeName || rawAddr.split(',')[0].trim();
+    if (!name) continue;
+    const city = String(attr.City || attr.Subregion || attr.Region || '').trim();
+    const key = `${normText(name)}@${lat.toFixed(3)},${lon.toFixed(3)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      name,
+      jp: '',
+      city,
+      address: rawAddr || city,
+      label: rawAddr && rawAddr !== name ? `${name} · ${rawAddr}` : (city ? `${name}, ${city}` : name),
+      lat: Number(lat.toFixed(6)),
+      lon: Number(lon.toFixed(6)),
+      cat: mapArcgisTypeToCat(attr.Type, fallbackCat),
+      link: safeHttpUrl(attr.URL || ''),
+      source: 'ArcGIS'
+    });
+  }
+  return out;
+}
+
+async function queryArcgisSearch(q, { bias = null, lang = 'en', limit = 8, signal = null } = {}) {
+  const runOnce = async (queryText, withBias) => {
+    const qs = new URLSearchParams({
+      SingleLine: queryText,
+      f: 'pjson',
+      maxLocations: String(Math.max(1, Math.min(12, limit))),
+      langCode: isZhLang(lang) ? 'zh-HK' : 'en',
+      outFields: 'PlaceName,Place_addr,Type,City,Subregion,Region,URL'
+    });
+    if (withBias && bias && isValidCoord(bias.lat, bias.lon)) {
+      qs.set('location', `${roundCoord(bias.lon, 3)},${roundCoord(bias.lat, 3)}`);
+    }
+    const { signal: bSig, cleanup } = makeBoundedSignal(signal, 5000);
+    try {
+      const res = await fetch(`${ARCGIS_GEOCODE_URL}?${qs.toString()}`, { signal: bSig });
+      if (!res.ok) return [];
+      return normalizeArcgisCandidates(await res.json());
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      return [];
+    } finally {
+      cleanup();
+    }
+  };
+
+  let rows = await runOnce(q, Boolean(bias));
+  if (!rows.length && bias) rows = await runOnce(q, false);
+  if (!rows.length && /[\u4e00-\u9fff]/.test(q)) {
+    const jpQ = toJpKanjiQuery(q);
+    if (jpQ && jpQ !== q) {
+      rows = await runOnce(jpQ, Boolean(bias));
+      if (!rows.length && bias) rows = await runOnce(jpQ, false);
+    }
+  }
+  return rows;
+}
+
+async function queryArcgisNearby(lat, lon, { radiusM = 2000, category = 'any', limit = 18, lang = 'en', signal = null } = {}) {
+  const catStr = ARCGIS_CATEGORY_MAP[category] || ARCGIS_CATEGORY_MAP.any;
+  const dLat = Math.max(0.008, Math.min(0.15, radiusM / 111000));
+  const dLon = Math.max(0.008, Math.min(0.15, radiusM / (111000 * Math.max(0.25, Math.cos(lat * RAD)))));
+  const extent = `${(lon - dLon).toFixed(4)},${(lat - dLat).toFixed(4)},${(lon + dLon).toFixed(4)},${(lat + dLat).toFixed(4)}`;
+  const qs = new URLSearchParams({
+    category: catStr,
+    location: `${roundCoord(lon, 4)},${roundCoord(lat, 4)}`,
+    searchExtent: extent,
+    f: 'pjson',
+    maxLocations: String(Math.max(1, Math.min(25, limit))),
+    langCode: isZhLang(lang) ? 'zh-HK' : 'en',
+    outFields: 'PlaceName,Place_addr,Type,City,Subregion,URL'
+  });
+  const { signal: bSig, cleanup } = makeBoundedSignal(signal, 5500);
+  try {
+    const res = await fetch(`${ARCGIS_GEOCODE_URL}?${qs.toString()}`, { signal: bSig });
+    if (!res.ok) return [];
+    const fallbackCat = category === 'food' ? 'food' : category === 'shopping' || category === 'pharmacy' ? 'shopping' : category === 'hobby' ? 'fashion' : 'sights';
+    return normalizeArcgisCandidates(await res.json(), fallbackCat)
+      .filter((p) => haversineKm({ lat, lon }, p) <= Math.max(3, (radiusM / 1000) * 1.8));
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    return [];
+  } finally {
+    cleanup();
+  }
+}
+
+async function queryOpenMeteoSearch(q, { lang = 'en', limit = 6, signal = null } = {}) {
+  const qs = new URLSearchParams({
+    name: q,
+    count: String(Math.max(1, Math.min(10, limit))),
+    language: isZhLang(lang) ? 'zh' : 'en',
+    format: 'json'
+  });
+  const { signal: bSig, cleanup } = makeBoundedSignal(signal, 4000);
+  try {
+    const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?${qs.toString()}`, { signal: bSig });
+    if (!res.ok) return [];
+    const j = await res.json();
+    return (j?.results || []).flatMap((r) => {
+      const lat = Number(r.latitude);
+      const lon = Number(r.longitude);
+      const name = String(r.name || '').trim();
+      if (!name || !isValidCoord(lat, lon)) return [];
+      const addr = [r.admin1, r.country].filter(Boolean).join(', ');
+      return [{
+        name,
+        jp: '',
+        city: String(r.admin1 || r.name || ''),
+        address: addr,
+        label: addr ? `${name} · ${addr}` : name,
+        lat,
+        lon,
+        source: 'Open-Meteo'
+      }];
+    });
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    return [];
+  } finally {
+    cleanup();
+  }
+}
+
+function normalizeOverpassClient(data, limit = 18, lang) {
+  const zh = isZhLang(lang);
   const seen = new Set();
   const out = [];
   for (const e of data?.elements || []) {
     const g = e?.tags || {};
     const lat = Number(e.lat ?? e.center?.lat);
     const lon = Number(e.lon ?? e.center?.lon);
-    const name = String(g['name:en'] || g.name || g['name:ja'] || g['name:zh'] || '').trim();
+    const name = zh
+      ? String(g['name:zh-HK'] || g['name:zh-Hant'] || g['name:zh'] || g.name || g['name:ja'] || g['name:en'] || '').trim()
+      : String(g['name:en'] || g.name || g['name:ja'] || g['name:zh-HK'] || g['name:zh'] || '').trim();
     if (!name || !isValidCoord(lat, lon)) continue;
     const key = `${normText(name)}@${lat.toFixed(3)},${lon.toFixed(3)}`;
     if (seen.has(key)) continue;
@@ -441,13 +663,15 @@ export async function resolveMapLink(rawUrl, opts = {}) {
 }
 
 /**
- * GPS + context-aware place search. Prefers native iOS MapKit ($0) -> Cloudflare Edge /api/geo/search,
- * falling back cleanly to Photon and Nominatim.
+ * GPS + context-aware place search with hard per-provider timeouts:
+ * 1) Native iOS MapKit ($0) -> 2) Cloudflare Edge (/api/geo/search)
+ * -> 3) ArcGIS World GeocodeServer (zh-HK/en + JP kanji fallback)
+ * -> 4) Open-Meteo -> 5) Photon (4s) -> 6) Nominatim (4s).
  */
 export async function searchPlaces(query, context = {}) {
   const q = String(query || '').trim().slice(0, 120);
   if (!q) return [];
-  const { signal, lang = 'en', limit = 10, trip: tr, dayId } = context;
+  const { signal, lang = isZhLang() ? 'zh' : 'en', limit = 10, trip: tr, dayId } = context;
   const anchorCtx = tr ? computeAnchorContext(tr, dayId) : {};
   const userPos = context.userPos || getLastUserLocation();
   const prevStop = context.prevStop || anchorCtx.prevStop || null;
@@ -469,6 +693,7 @@ export async function searchPlaces(query, context = {}) {
 
   const workerBase = getWorkerBaseUrl();
   if (!raw.length && workerBase) {
+    const { signal: bSig, cleanup } = makeBoundedSignal(signal, 5500);
     try {
       const qs = new URLSearchParams({ q, limit: String(Math.min(20, Math.max(1, limit))) });
       if (lang === 'zh' || lang === 'ja' || lang === 'en') qs.set('lang', lang);
@@ -476,17 +701,28 @@ export async function searchPlaces(query, context = {}) {
         qs.set('lat', String(roundCoord(bias.lat, 3)));
         qs.set('lon', String(roundCoord(bias.lon, 3)));
       }
-      const res = await fetch(`${workerBase}/api/geo/search?${qs.toString()}`, { signal });
+      const res = await fetch(`${workerBase}/api/geo/search?${qs.toString()}`, { signal: bSig });
       if (res.ok) {
         const j = await res.json();
         if (Array.isArray(j.results)) raw = j.results;
       }
     } catch (err) {
-      if (err?.name === 'AbortError') throw err;
+      if (signal?.aborted) throw err;
+    } finally {
+      cleanup();
     }
   }
 
   if (!raw.length) {
+    raw = await queryArcgisSearch(q, { bias, lang, limit, signal });
+  }
+
+  if (!raw.length) {
+    raw = await queryOpenMeteoSearch(q, { lang, limit, signal });
+  }
+
+  if (!raw.length) {
+    const { signal: bSig, cleanup } = makeBoundedSignal(signal, 4000);
     try {
       const qs = new URLSearchParams({ q, limit: String(Math.min(12, Math.max(1, limit))) });
       if (lang === 'en') qs.set('lang', 'en');
@@ -494,18 +730,21 @@ export async function searchPlaces(query, context = {}) {
         qs.set('lat', String(roundCoord(bias.lat, 3)));
         qs.set('lon', String(roundCoord(bias.lon, 3)));
       }
-      const res = await fetch(`https://photon.komoot.io/api?${qs.toString()}`, { signal });
+      const res = await fetch(`https://photon.komoot.io/api?${qs.toString()}`, { signal: bSig });
       if (res.ok) raw = normalizePhotonFeatures(await res.json());
     } catch (err) {
-      if (err?.name === 'AbortError') throw err;
+      if (signal?.aborted) throw err;
+    } finally {
+      cleanup();
     }
   }
 
   if (!raw.length) {
+    const { signal: bSig, cleanup } = makeBoundedSignal(signal, 4000);
     try {
-      const accept = lang === 'zh' ? 'zh-HK,zh-TW,ja,en' : 'en,ja';
+      const accept = isZhLang(lang) ? 'zh-HK,zh-TW,ja,en' : 'en,ja';
       const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=${encodeURIComponent(accept)}&q=${encodeURIComponent(q)}`;
-      const res = await fetch(url, { signal, headers: { Accept: 'application/json' } });
+      const res = await fetch(url, { signal: bSig, headers: { Accept: 'application/json' } });
       if (res.ok) {
         const arr = await res.json();
         raw = (arr || []).flatMap((h) => {
@@ -517,31 +756,44 @@ export async function searchPlaces(query, context = {}) {
         });
       }
     } catch (err) {
-      if (err?.name === 'AbortError') throw err;
+      if (signal?.aborted) throw err;
+    } finally {
+      cleanup();
     }
   }
 
   return rankCandidates(raw, { query: q, userPos, prevStop, dayCentroid, tripCentroid, lang });
 }
 
-async function queryDirectOverpass(lat, lon, radiusM, category, limit, signal) {
+async function queryDirectOverpass(lat, lon, radiusM, category, limit, signal, lang) {
   const selectors = DIRECT_OVERPASS_SELECTORS[category] || DIRECT_OVERPASS_SELECTORS.any;
-  const ql = `[out:json][timeout:8];(${selectors.map((s) => `nwr${s}(around:${radiusM},${lat.toFixed(4)},${lon.toFixed(4)});`).join('')});out center ${Math.min(48, limit * 2)};`;
-  const timeoutSig = AbortSignal?.timeout ? AbortSignal.timeout(9500) : null;
-  const combined = signal && timeoutSig && AbortSignal.any ? AbortSignal.any([signal, timeoutSig]) : (signal || timeoutSig);
-  const res = await fetch('https://overpass-api.de/api/interpreter', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ data: ql }),
-    signal: combined || undefined
-  });
-  if (!res.ok) return [];
-  return normalizeOverpassClient(await res.json(), limit);
+  const ql = `[out:json][timeout:6];(${selectors.map((s) => `nwr${s}(around:${radiusM},${lat.toFixed(4)},${lon.toFixed(4)});`).join('')});out center ${Math.min(48, limit * 2)};`;
+  for (const endpoint of OVERPASS_CLIENT_ENDPOINTS) {
+    const { signal: bSig, cleanup } = makeBoundedSignal(signal, 6000);
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ data: ql }),
+        signal: bSig
+      });
+      if (!res.ok) continue;
+      const rows = normalizeOverpassClient(await res.json(), limit, lang);
+      if (rows.length) return rows;
+    } catch (err) {
+      if (signal?.aborted) throw err;
+    } finally {
+      cleanup();
+    }
+  }
+  return [];
 }
 
 /**
- * Nearby POI search:
- * 1) Native iOS MapKit ($0) -> 2) Cloudflare Edge (/api/geo/nearby) -> 3) Parallel Photon + compact Overpass fallback.
+ * Nearby POI search with strict timeouts (never hangs on dead upstreams):
+ * 1) Native iOS MapKit ($0) -> 2) Cloudflare Edge (/api/geo/nearby)
+ * -> 3) ArcGIS World GeocodeServer Nearby POI (zh-HK/en, <300ms worldwide)
+ * -> 4) Overpass mirror fallback if ArcGIS returns empty.
  */
 export async function findNearby(lat, lon, opts = {}) {
   if (!isValidCoord(lat, lon)) return [];
@@ -552,7 +804,7 @@ export async function findNearby(lat, lon, opts = {}) {
     signal,
     trip: tr,
     dayId,
-    lang
+    lang = isZhLang() ? 'zh' : 'en'
   } = opts;
   const rLat = roundCoord(lat, 3);
   const rLon = roundCoord(lon, 3);
@@ -574,40 +826,38 @@ export async function findNearby(lat, lon, opts = {}) {
   }
 
   if (!rows.length && workerBase) {
+    const { signal: bSig, cleanup } = makeBoundedSignal(signal, 6000);
     try {
       const qs = new URLSearchParams({
         lat: String(rLat),
         lon: String(rLon),
         radius: String(clampedR),
         category: String(category || 'any'),
+        lang: isZhLang(lang) ? 'zh' : 'en',
         limit: String(Math.max(1, Math.min(25, limit)))
       });
-      const res = await fetch(`${workerBase}/api/geo/nearby?${qs.toString()}`, { signal });
+      const res = await fetch(`${workerBase}/api/geo/nearby?${qs.toString()}`, { signal: bSig });
       if (res.ok) {
         const j = await res.json();
         if (Array.isArray(j.results)) rows = j.results;
       }
     } catch (err) {
-      if (err?.name === 'AbortError') throw err;
+      if (signal?.aborted) throw err;
+    } finally {
+      cleanup();
     }
   }
 
   if (!rows.length) {
-    const kw = CAT_KEYWORDS[category] || CAT_KEYWORDS.any;
-    const photonQs = new URLSearchParams({ q: kw, lat: String(rLat), lon: String(rLon), limit: '15' });
-    const [photonRows, overpassRows] = await Promise.all([
-      fetch(`https://photon.komoot.io/api?${photonQs.toString()}`, { signal })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((j) => (j ? normalizePhotonFeatures(j).filter((p) => haversineKm({ lat, lon }, p) <= 6) : []))
-        .catch((err) => { if (err?.name === 'AbortError') throw err; return []; }),
-      queryDirectOverpass(rLat, rLon, clampedR, category, limit, signal)
-        .catch((err) => { if (err?.name === 'AbortError') throw err; return []; })
-    ]);
-    rows = [...overpassRows, ...photonRows];
-    if (!rows.length && clampedR < 2200) {
-      rows = await queryDirectOverpass(rLat, rLon, 2500, category, limit, signal)
-        .catch((err) => { if (err?.name === 'AbortError') throw err; return []; });
+    rows = await queryArcgisNearby(lat, lon, { radiusM: clampedR, category, limit, lang, signal });
+    if (!rows.length && clampedR < 3500) {
+      rows = await queryArcgisNearby(lat, lon, { radiusM: 4000, category, limit, lang, signal });
     }
+  }
+
+  if (!rows.length) {
+    rows = await queryDirectOverpass(rLat, rLon, clampedR, category, limit, signal, lang)
+      .catch((err) => { if (signal?.aborted) throw err; return []; });
   }
 
   const anchorCtx = tr ? computeAnchorContext(tr, dayId) : {};
