@@ -104,7 +104,7 @@ const CSV_SAMPLE = [
   [2, '10:00', 'transfer', 'Metro to Shibuya', 'Shibuya Station', '35.658000, 139.701600', 'Ginza Line, about 30 min', [], 'Shopping day', 'Shibuya', '', ''],
   [2, '11:00', 'fashion', 'Fashion browsing', 'Shibuya 109', '35.659500, 139.698600', 'Ask about tax-free at the counter', ['Tax-free'], '', '', '10:00-21:00', ''],
   [2, '13:00', 'food', 'Ramen lunch', '', '', 'Order at the ticket machine', ['Queue early'], '', '', '', ''],
-  [2, '15:00', 'pokemon', 'Card shop stop', '', '', 'Singles and sealed boxes', [], '', '', '', ''],
+  [2, '15:00', 'pokemon', 'Hobby & collectibles stop', '', '', 'Anime figures and gift boxes', [], '', '', '', ''],
   [2, '17:30', 'activity', 'teamLab Planets', 'teamLab Planets', '35.649100, 139.789800', 'Barefoot, bring shorts', ['Book ahead'], '', '', '', ''],
   [2, '21:00', 'free', 'Free time at the hotel', '', '', '', [], '', '', '', ''],
   [3, '08:00', 'base', 'Hotel check-out', 'Asakusa Hotel', '', 'Leave the key at the desk', [], 'Departure day', 'Tokyo → Narita', '', ''],

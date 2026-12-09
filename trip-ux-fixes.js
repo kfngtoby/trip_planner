@@ -128,13 +128,25 @@
     });
   }
 
-  function watchSheetForCurrency() {
-    const body = document.getElementById('sheet-body');
-    if (!body || body.dataset.curWatched) return;
-    body.dataset.curWatched = '1';
-    const mo = new MutationObserver(() => upgradeCurrencySelects(body));
-    mo.observe(body, { childList: true, subtree: true });
-    upgradeCurrencySelects(body);
+  function hookSheetCurrencyUpgrade() {
+    if (typeof window.openSheet === 'function' && !window.openSheet.__tpCurWrapped) {
+      const origOpenSheet = window.openSheet;
+      window.openSheet = function (opts) {
+        if (!opts || typeof opts !== 'object') return origOpenSheet.call(this, opts);
+        const origOnOpen = opts.onOpen;
+        const wrapped = {
+          ...opts,
+          onOpen: (root) => {
+            const res = origOnOpen?.(root);
+            upgradeCurrencySelects(root || document.getElementById('sheet-body'));
+            return res;
+          }
+        };
+        return origOpenSheet.call(this, wrapped);
+      };
+      window.openSheet.__tpCurWrapped = true;
+    }
+    upgradeCurrencySelects(document.getElementById('sheet-body'));
   }
 
   function resetTripViewState() {
@@ -180,7 +192,6 @@
   /* Pin-anchored minimalistic Overview callout (MapLibre GL unified) */
   let pinMoveHandler = null;
   let pinAnchoredSpot = null;
-  let spotCardObserver = null;
 
   function resolveSpot(arg) {
     if (arg && typeof arg === 'object' && typeof arg.lat === 'number' && typeof arg.lon === 'number') return arg;
@@ -265,17 +276,6 @@
     }
   }
 
-  function watchSpotCard() {
-    const card = document.getElementById('spot-card');
-    if (!card) return;
-    if (spotCardObserver) spotCardObserver.disconnect();
-    spotCardObserver = new MutationObserver(() => {
-      if (card.hidden) clearPinAnchor();
-      else attachPinMiniCard();
-    });
-    spotCardObserver.observe(card, { attributes: true, attributeFilter: ['hidden'], childList: true });
-  }
-
   if (typeof window.showSpotCard === 'function') {
     const origShowSpotCard = window.showSpotCard;
     window.showSpotCard = function (arg) {
@@ -319,8 +319,7 @@
       });
     }
 
-    watchSpotCard();
-    watchSheetForCurrency();
+    hookSheetCurrencyUpgrade();
     updateRouteModesUI();
   }
 

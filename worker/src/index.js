@@ -44,6 +44,7 @@ const OVERPASS_CATEGORY_TAGS = Object.freeze({
   beauty: ['[shop~"^(chemist|cosmetics|beauty|perfumery)$"]'],
   pharmacy: ['[amenity="pharmacy"]', '[shop="chemist"]'],
   arcade: ['[leisure="amusement_arcade"]', '[amenity="amusement_arcade"]'],
+  hobby: ['[shop~"^(second_hand|trading_cards|collector|games|toys|hobby|anime|books|music)$"]'],
   sights: ['[tourism~"^(attraction|museum|viewpoint|gallery)$"]', '[historic~"^(castle|shrine|temple|monument)$"]']
 });
 
@@ -667,6 +668,226 @@ async function handleGeoNearby(request, env, origin, allowedList, ipHash) {
   return new Response(bodyText, { status: 200, headers: { ...cacheHeaders, 'Content-Type': 'application/json', 'X-Edge-Cache': 'MISS' } });
 }
 
+const GOOGLE_MAPS_HOST_RE = /^(?:www\.|maps\.)?google\.(?:com|co\.jp|com\.hk|com\.tw|co\.uk|com\.sg|com\.au|ca|de|fr|it|es|nl|co\.kr|com\.my|com\.th|com\.vn|com\.ph|co\.id|co\.in|com\.br|com\.mx|ch|at|se|no|dk|fi|pl|cz|pt|be|ie|co\.nz)$/i;
+const IPV4_LITERAL_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+
+export function validateMapLinkUrl(raw) {
+  const str = String(raw || '').trim();
+  if (!str || str.length > 1024) return { ok: false, error: 'Invalid or oversized URL' };
+  let u;
+  try {
+    u = new URL(str);
+  } catch {
+    return { ok: false, error: 'Malformed URL' };
+  }
+  if (u.protocol !== 'https:') return { ok: false, error: 'Only HTTPS map URLs are allowed' };
+  if (u.username || u.password || u.port) return { ok: false, error: 'Disallowed URL credentials or port' };
+  const host = u.hostname.toLowerCase();
+  if (!host || host.startsWith('[') || IPV4_LITERAL_RE.test(host) || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
+    return { ok: false, error: 'Disallowed host' };
+  }
+  const path = u.pathname || '/';
+  const allowed =
+    host === 'maps.app.goo.gl'
+    || (host === 'goo.gl' && path.startsWith('/maps'))
+    || (host === 'g.co' && (path.startsWith('/kgs') || path.startsWith('/maps')))
+    || host === 'maps.apple.com'
+    || host === 'xhslink.com'
+    || (GOOGLE_MAPS_HOST_RE.test(host) && path.startsWith('/maps'));
+
+  if (!allowed) return { ok: false, error: 'Host is not an allowlisted map provider' };
+  return { ok: true, url: u.href, host };
+}
+
+export function extractMapInfoFromUrl(rawUrl) {
+  const s = String(rawUrl || '').trim();
+  const out = { lat: null, lon: null, name: '', address: '', provider: 'unknown' };
+  let u;
+  try {
+    u = new URL(s);
+  } catch {
+    return out;
+  }
+  const host = u.hostname.toLowerCase();
+  out.provider = host === 'maps.apple.com' ? 'apple' : host.includes('xhslink') ? 'xhs' : 'google';
+
+  const llParam = u.searchParams.get('ll') || u.searchParams.get('sll') || '';
+  const coordMatch = s.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/)
+    || s.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/)
+    || llParam.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/)
+    || s.match(/[?&](?:q|query|destination|center)=(-?\d+(?:\.\d+)?)(?:,|%2C)\s*(-?\d+(?:\.\d+)?)/i);
+
+  if (coordMatch) {
+    const lat = Number(coordMatch[1]);
+    const lon = Number(coordMatch[2]);
+    if (Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
+      out.lat = Number(lat.toFixed(6));
+      out.lon = Number(lon.toFixed(6));
+    }
+  }
+
+  const placeSeg = s.match(/\/place\/([^/@?]+)/);
+  if (placeSeg) {
+    try { out.name = decodeURIComponent(placeSeg[1].replace(/\+/g, ' ')).trim(); } catch {}
+  }
+  if (!out.name) {
+    const qParam = u.searchParams.get('q') || u.searchParams.get('name') || u.searchParams.get('query') || '';
+    if (qParam && !/^\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*$/.test(qParam)) {
+      out.name = qParam.trim().slice(0, 120);
+    }
+  }
+  const addr = u.searchParams.get('address') || '';
+  if (addr) out.address = addr.trim().slice(0, 200);
+  return out;
+}
+
+async function readLimitedText(response, maxBytes = 65536) {
+  if (!response?.body) return '';
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        chunks.push(value.subarray(0, Math.max(0, value.byteLength - (total - maxBytes))));
+        try { await reader.cancel(); } catch {}
+        break;
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return '';
+  }
+  const combined = new Uint8Array(Math.min(total, maxBytes));
+  let offset = 0;
+  for (const c of chunks) {
+    combined.set(c, offset);
+    offset += c.byteLength;
+  }
+  return new TextDecoder('utf-8', { fatal: false }).decode(combined);
+}
+
+async function handleGeoResolveLink(request, env, origin, allowedList, ipHash) {
+  const noStore = securityHeaders(origin, allowedList, 'GET, OPTIONS', 'no-store');
+  const cacheHeaders = securityHeaders(origin, allowedList, 'GET, OPTIONS', 'public, max-age=2592000');
+  const reqUrl = new URL(request.url);
+  const rawTarget = reqUrl.searchParams.get('url') || '';
+
+  const check = validateMapLinkUrl(rawTarget);
+  if (!check.ok) {
+    return Response.json({ error: check.error }, { status: 400, headers: noStore });
+  }
+
+  const rl = await checkRateLimitKV(env, 'geo-resolve', ipHash, Number(env.GEO_RESOLVE_DAILY_LIMIT || 120), Number(env.GEO_RESOLVE_MONTHLY_LIMIT || 3000));
+  if (!rl.allowed) {
+    return Response.json({ error: 'Resolve link rate limit exceeded.' }, { status: 429, headers: noStore });
+  }
+
+  const cacheKeyUrl = `https://edge-cache.internal/api/geo/resolve-link?url=${encodeURIComponent(check.url)}`;
+  const cache = typeof caches !== 'undefined' ? caches.default : null;
+  if (cache) {
+    const cached = await cache.match(cacheKeyUrl);
+    if (cached) {
+      return new Response(cached.body, {
+        status: cached.status,
+        headers: { ...cacheHeaders, 'Content-Type': 'application/json', 'X-Edge-Cache': 'HIT' }
+      });
+    }
+  }
+
+  let currentUrl = check.url;
+  let lastHtml = '';
+  for (let hop = 0; hop < 3; hop++) {
+    const hopCheck = validateMapLinkUrl(currentUrl);
+    if (!hopCheck.ok) break;
+    let res;
+    try {
+      res = await fetch(hopCheck.url, {
+        method: 'GET',
+        redirect: 'manual',
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15',
+          Accept: 'text/html,application/xhtml+xml'
+        },
+        signal: AbortSignal.timeout(4500)
+      });
+    } catch {
+      return Response.json({ error: 'Map link resolution timed out' }, { status: 504, headers: noStore });
+    }
+
+    const loc = res.headers.get('Location');
+    if (res.status >= 300 && res.status < 400 && loc) {
+      let nextUrl = '';
+      try { nextUrl = new URL(loc, hopCheck.url).href; } catch { nextUrl = ''; }
+      if (!nextUrl) break;
+      try {
+        const nu = new URL(nextUrl);
+        if (nu.hostname.toLowerCase() === 'consent.google.com') {
+          const cont = nu.searchParams.get('continue') || '';
+          const contCheck = validateMapLinkUrl(cont);
+          if (contCheck.ok) {
+            currentUrl = contCheck.url;
+            continue;
+          }
+          break;
+        }
+      } catch {}
+      const nextCheck = validateMapLinkUrl(nextUrl);
+      if (!nextCheck.ok) {
+        return Response.json({ error: 'Redirect blocked by host policy' }, { status: 400, headers: noStore });
+      }
+      currentUrl = nextCheck.url;
+      continue;
+    }
+
+    if (res.ok && (res.headers.get('Content-Type') || '').includes('text/html')) {
+      lastHtml = await readLimitedText(res, 65536);
+    }
+    break;
+  }
+
+  const info = extractMapInfoFromUrl(currentUrl);
+  if ((!Number.isFinite(info.lat) || !info.name) && lastHtml) {
+    if (!Number.isFinite(info.lat)) {
+      const m = lastHtml.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || lastHtml.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
+      if (m) {
+        const lat = Number(m[1]);
+        const lon = Number(m[2]);
+        if (Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
+          info.lat = Number(lat.toFixed(6));
+          info.lon = Number(lon.toFixed(6));
+        }
+      }
+    }
+    if (!info.name) {
+      const og = lastHtml.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']{1,120})["']/i)
+        || lastHtml.match(/<title>([^<]{1,120})<\/title>/i);
+      if (og) info.name = og[1].replace(/\s*[-·]\s*(?:Google 地圖|Google Maps|Apple Maps).*$/i, '').trim();
+    }
+  }
+
+  const bodyText = JSON.stringify({
+    ok: true,
+    finalUrl: currentUrl,
+    lat: info.lat,
+    lon: info.lon,
+    name: info.name,
+    address: info.address,
+    provider: info.provider
+  });
+
+  if (cache) {
+    await cache.put(cacheKeyUrl, new Response(bodyText, {
+      status: 200,
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=2592000' }
+    }));
+  }
+  return new Response(bodyText, { status: 200, headers: { ...cacheHeaders, 'Content-Type': 'application/json', 'X-Edge-Cache': 'MISS' } });
+}
+
 export default {
   async fetch(request, env) {
     const allowedOrigins = String(env.ALLOWED_ORIGINS || '')
@@ -693,6 +914,7 @@ export default {
           vision: Boolean(env.AI),
           kvQuota: Boolean(env.QUOTA_KV),
           geoProxy: true,
+          linkResolver: true,
           entitlements: Boolean(env.ENTITLEMENT_SECRET)
         }
       }, { status: 200, headers });
@@ -719,6 +941,9 @@ export default {
     }
     if (path === '/api/geo/nearby' && request.method === 'GET') {
       return handleGeoNearby(request, env, origin, allowedOrigins, ipHash);
+    }
+    if (path === '/api/geo/resolve-link' && request.method === 'GET') {
+      return handleGeoResolveLink(request, env, origin, allowedOrigins, ipHash);
     }
 
     return Response.json({ error: 'Route or method not allowed' }, { status: 405, headers });

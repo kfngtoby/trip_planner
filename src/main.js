@@ -1,5 +1,6 @@
 // Single unified Light + Dark Mode iOS 18 stylesheet (replaces 8 legacy cascade layers)
 import './ui/app-ios.css';
+import './ui/launch-splash.js';
 
 // Core location consistency, GPS geo-engine, native iOS bridges, vault & monetization (loaded before legacy DOMContentLoaded boot)
 import './location/pin-sync.js';
@@ -8,11 +9,52 @@ import './ios/capacitor-bridge.js';
 import './ios/apple-vision-ocr.js';
 import './ios/storekit-bridge.js';
 import './ios/dynamic-island.js';
+import './ios/mapkit-search.js';
+import './ios/share-intake.js';
 import './monetization/entitlements.js';
 import './vault/trip-vault.js';
 
 // Core + consolidated patches bundled in deterministic dependency order
 import '@legacy-app';
+
+// Lazy-loaded Find Nearby + Excel/CSV IO + Receipt/Photo OCR + Fashion Guide chunks
+let _ioPromise;
+let _ocrPromise;
+let _fashionPromise;
+
+if (typeof window !== 'undefined') {
+  window.discover = async (tr, dayId, mode = 'shop') => {
+    const mod = await import('./location/find-nearby.js');
+    return mod.openFindNearby(tr, dayId, mode);
+  };
+
+  window.__tpEnsureLegacyIo = () => (_ioPromise ||= import('@legacy-io'));
+  window.__tpEnsureLegacyOcr = () => (_ocrPromise ||= import('@legacy-ocr'));
+  window.__tpEnsureLegacyFashion = () => (_fashionPromise ||= import('@legacy-fashion'));
+
+  const lazyIo = (fn, guardFirstArg = false) => function lazyIoStub(...args) {
+    if (guardFirstArg && typeof window.guardTripUnlocked === 'function' && !window.guardTripUnlocked(args[0])) return;
+    return window.__tpEnsureLegacyIo().then(() => {
+      const impl = window[fn];
+      if (typeof impl === 'function' && impl !== lazyIoStub) return impl(...args);
+    });
+  };
+  const lazyOcr = (fn) => function lazyOcrStub(...args) {
+    return window.__tpEnsureLegacyOcr().then(() => {
+      const impl = window[fn];
+      if (typeof impl === 'function' && impl !== lazyOcrStub) return impl(...args);
+    });
+  };
+
+  window.csvImportSheet = lazyIo('csvImportSheet', true);
+  window.xlsxExport = lazyIo('xlsxExport', false);
+  window.xlsxTemplateDownload = lazyIo('xlsxTemplateDownload', false);
+  window.expXlsxExport = lazyIo('expXlsxExport', false);
+  window.expXlsxTemplateDownload = lazyIo('expXlsxTemplateDownload', false);
+  window.csvExport = lazyIo('csvExport', false);
+  window.initReceiptScan = lazyOcr('initReceiptScan');
+  window.wireLocate = lazyOcr('wireLocate');
+}
 
 // Modern ES-module Expense & Receipt Cognition bridge
 import './expense/expense-bridge.js';

@@ -139,7 +139,14 @@ async function runUnitTests() {
     { query: 'Shibuya Sky', anchor: { lat: 35.66, lon: 139.70, source: 'day' } }
   );
   assert.equal(ranked[0].name, 'Shibuya Sky');
-  console.log('PASS: geo-engine.js (coord validation, safeHttpUrl, haversineKm, rankCandidates)');
+  const rankedZh = geo.rankCandidates(
+    [
+      { name: '渋谷カフェ', lat: 35.6595, lon: 139.7004, city: 'Tokyo', cat: 'food' }
+    ],
+    { query: '渋谷', anchor: { lat: 35.66, lon: 139.70, source: 'day', cat: 'food' }, lang: 'zh' }
+  );
+  assert.ok(/完全相符|步行|公里|同區|類別|相符/.test(rankedZh[0]?.reason || ''), `Expected localized ZH reason, got ${rankedZh[0]?.reason}`);
+  console.log('PASS: geo-engine.js (coord validation, safeHttpUrl, haversineKm, rankCandidates EN/ZH)');
 
   // 2c. entitlements.js
   const ent = await import(path.join(ROOT, 'src/monetization/entitlements.js'));
@@ -173,7 +180,32 @@ async function runUnitTests() {
     { ALLOWED_ORIGINS: 'https://kfngtoby.github.io' }
   );
   assert.equal(corsRes.headers.get('Access-Control-Allow-Origin'), null, 'Disallowed origin must not receive ACAO');
-  console.log('PASS: worker/src/index.js (JWT sign/verify, tamper reject, strict CORS allowlist)');
+
+  for (const goodUrl of [
+    'https://maps.app.goo.gl/abc123',
+    'https://maps.apple.com/?ll=35.6595,139.7004&q=Shibuya',
+    'https://g.co/kgs/xyz789',
+    'https://www.google.com/maps/place/Tokyo/@35.6812,139.7671,15z',
+    'https://www.google.co.jp/maps/place/Tokyo/@35.6812,139.7671,15z'
+  ]) {
+    assert.equal(workerMod.validateMapLinkUrl(goodUrl).ok, true, `Expected allowlisted URL to pass: ${goodUrl}`);
+  }
+  for (const badUrl of [
+    'http://127.0.0.1/',
+    'http://169.254.169.254/latest/meta-data/',
+    'https://evil.example.com/maps',
+    'https://google.top/maps/place/Test',
+    'javascript:alert(1)',
+    'https://user:pass@maps.google.com/'
+  ]) {
+    assert.equal(workerMod.validateMapLinkUrl(badUrl).ok, false, `Expected SSRF/evil URL to reject: ${badUrl}`);
+  }
+  const appleExtracted = workerMod.extractMapInfoFromUrl('https://maps.apple.com/?ll=35.6595,139.7004&q=Shibuya%20Sky');
+  assert.ok(Math.abs(appleExtracted.lat - 35.6595) < 0.001 && Math.abs(appleExtracted.lon - 139.7004) < 0.001);
+  assert.equal(appleExtracted.name, 'Shibuya Sky');
+  const gmapsExtracted = workerMod.extractMapInfoFromUrl('https://www.google.com/maps/place/Tokyo+Tower/@35.6586,139.7454,17z');
+  assert.ok(Math.abs(gmapsExtracted.lat - 35.6586) < 0.001 && Math.abs(gmapsExtracted.lon - 139.7454) < 0.001);
+  console.log('PASS: worker/src/index.js (JWT sign/verify, tamper reject, strict CORS, SSRF map-link allowlist & coord extraction)');
 
   // 2e. store.js legacy localStorage migration in sandboxed VM
   const storageMap = new Map();
@@ -239,7 +271,11 @@ async function runUnitTests() {
   const migratedParsed = JSON.parse(migratedRaw);
   const ids = migratedParsed.trips.map((t) => t.id);
   assert.deepEqual(ids, ['trip-tokyo-kyoto-demo', 'trip-user-preserved']);
-  console.log('PASS: store.js legacy localStorage migration replaces trip-setouchi and preserves user trips');
+  const parsedApple = vm.runInContext("parseGmapsLink('https://maps.apple.com/?ll=35.6595,139.7004&q=Shibuya+Sky')", sandbox);
+  assert.ok(parsedApple && Math.abs(parsedApple.lat - 35.6595) < 0.001 && Math.abs(parsedApple.lon - 139.7004) < 0.001, 'Apple Maps link must parse in store.js');
+  const parsedRawCoord = vm.runInContext("parseGmapsLink('35.6595, 139.7004')", sandbox);
+  assert.ok(parsedRawCoord && Math.abs(parsedRawCoord.lat - 35.6595) < 0.001 && Math.abs(parsedRawCoord.lon - 139.7004) < 0.001, 'Raw coords must parse in store.js');
+  console.log('PASS: store.js legacy localStorage migration & Apple Maps / raw coord parsing');
 
   // 2f. store.js flushDb() excludes _vaultId trips from plaintext localStorage
   let persistedCipherCalls = 0;
@@ -341,7 +377,18 @@ function runDistIntegrity() {
   assert.ok(sw.includes('tiles-gl-v2'), 'Workbox SW must use validated tiles-gl-v2 cache');
   assert.ok(sw.includes('tiles-style-v2'), 'Workbox SW must use StaleWhileRevalidate tiles-style-v2 cache');
   assert.ok(sw.includes('statuses:[200]') || sw.includes('statuses: [200]'), 'Workbox SW must restrict tile/CDN caching to HTTP 200');
-  console.log(`PASS: Dist assets (${refs.length}), strict MapLibre/Firebase CSP, unhashed manifest, Dark Mode CSS (!important=${importantCount}), and Workbox SW verified.`);
+  assert.equal(fs.existsSync(path.join(ROOT, 'dist/slowpoke.png')), false, 'dist/slowpoke.png must be removed');
+  assert.ok(!html.includes('slowpoke.png') && !html.includes('slowpoke.js'), 'dist/index.html must not reference slowpoke');
+  assert.ok(!sw.includes('slowpoke.png') && !sw.includes('slowpoke.js'), 'dist/sw.js must not precache slowpoke');
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'dist/manifest.webmanifest'), 'utf8'));
+  assert.equal(manifest.share_target?.params?.url, 'url', 'manifest.webmanifest must configure share_target');
+  const jsFiles = fs.existsSync(distAssetsDir) ? fs.readdirSync(distAssetsDir).filter((f) => f.endsWith('.js')) : [];
+  assert.ok(jsFiles.length >= 4, `Expected >= 4 split JS chunks in dist/assets, found ${jsFiles.length}`);
+  const entryJs = jsFiles.find((f) => f.startsWith('index-') && f.endsWith('.js'));
+  assert.ok(entryJs, 'Main index-*.js chunk must exist in dist/assets');
+  const entryBytes = fs.statSync(path.join(distAssetsDir, entryJs)).size;
+  assert.ok(entryBytes < 450 * 1024, `Main JS chunk ${entryJs} must be < 450 KB, got ${(entryBytes / 1024).toFixed(2)} KB`);
+  console.log(`PASS: Dist assets (${refs.length}), strict MapLibre/Firebase CSP, unhashed manifest + share_target, Dark Mode CSS (!important=${importantCount}), ${jsFiles.length} JS chunks (entry ${(entryBytes / 1024).toFixed(1)} KB), zero slowpoke.`);
 }
 
 /* ==========================================================================
@@ -400,13 +447,29 @@ async function runNodePlaywrightE2E(baseUrl, chromePath) {
       }
     });
     const page = await ctx.newPage();
+    await page.route('**://overpass-api.de/**', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: '{"elements":[]}'
+    }));
     const errors = [];
     page.on('pageerror', (e) => errors.push(`PAGEERROR: ${e.message}`));
     page.on('console', (m) => {
       if (m.type() === 'error') errors.push(`CONSOLE: ${m.text()}`);
     });
 
-    await page.goto(baseUrl, { waitUntil: 'networkidle' });
+    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    const splashInfo = await page.evaluate(() => {
+      const img = document.querySelector('#app-launch-splash img.launch-icon');
+      const r = img ? img.getBoundingClientRect() : null;
+      return {
+        slowpokeCount: document.querySelectorAll('#slowpoke, [src*="slowpoke"]').length,
+        hasLaunchImg: Boolean(img),
+        ratio: r && r.height > 0 ? r.width / r.height : 1
+      };
+    });
+    assert.equal(splashInfo.slowpokeCount, 0, 'No #slowpoke or slowpoke img may exist in DOM');
+    assert.ok(!splashInfo.hasLaunchImg || Math.abs(splashInfo.ratio - 1) < 0.08, `Splash icon must be ~1:1 square, got ${splashInfo.ratio}`);
     await page.waitForSelector('.trip-row', { timeout: 8000 });
 
     const mig = await page.evaluate(() => {
@@ -504,10 +567,40 @@ async function runNodePlaywrightE2E(baseUrl, chromePath) {
     assert.equal(lockRes.after, lockRes.before, 'Locked trip must block stop deletion');
     assert.equal(lockRes.unlockedClean, true, 'Unlocking showcase trip must remove lock banner');
 
-    // Verify "+ Add place" reachable chip, header Share button, and streamlined ⋯ menu + Import & Export
+    // Verify Unified "+ Add place" (3 tabs, #sa-paste, Apple Maps link resolution), header Share, and Find Nearby single WebGL canvas
     await page.waitForSelector('.bar.trip-bar [data-trip-share]', { timeout: 5000 });
     await page.locator('#cat-legend [data-add-place]').click();
-    await page.waitForSelector('#sheet[open]', { timeout: 5000 });
+    await page.waitForSelector('#sa-paste', { timeout: 5000 });
+    const addTabCount = await page.locator('#sheet .add-head .segment button[data-add-mode]').count();
+    assert.equal(addTabCount, 3, `Unified Add Place must have 3 segmented tabs, got ${addTabCount}`);
+    await page.locator('#sa-text').fill('https://maps.apple.com/?ll=35.6595,139.7004&q=Shibuya+Sky');
+    await page.waitForFunction(
+      () => (document.querySelector('#sa-out [data-sa-name="0"]')?.value || '').includes('Shibuya Sky'),
+      { timeout: 6000 }
+    );
+    await page.locator('#sheet-close').click();
+
+    await page.locator('#cat-legend [data-find]').click();
+    await page.waitForSelector('#disc-map canvas.maplibregl-canvas', { timeout: 10000 });
+    await page.evaluate(() => {
+      window.__fnCanvas0 = document.querySelector('#disc-map canvas.maplibregl-canvas');
+    });
+    await page.locator('#sheet [data-fn-chip="food"]').click();
+    await page.waitForTimeout(150);
+    await page.locator('#sheet [data-fn-chip="sights"]').click();
+    await page.waitForTimeout(150);
+    const fnCheck = await page.evaluate(() => {
+      const sheet = document.getElementById('sheet');
+      const txt = sheet?.innerText || '';
+      return {
+        sameCanvas: document.querySelector('#disc-map canvas.maplibregl-canvas') === window.__fnCanvas0,
+        hasOldChip: txt.includes('Pokémon & cards'),
+        detailsCount: sheet ? sheet.querySelectorAll('details:not(.maplibregl-ctrl-attrib)').length : 0
+      };
+    });
+    assert.equal(fnCheck.sameCanvas, true, 'Find Nearby must reuse a single persistent WebGL canvas across chip switches');
+    assert.equal(fnCheck.hasOldChip, false, 'Find Nearby must not show deprecated Pokémon & cards chip');
+    assert.equal(fnCheck.detailsCount, 0, 'Find Nearby must not use nested <details> accordions');
     await page.locator('#sheet-close').click();
 
     await page.locator('.bar.trip-bar [data-trip-menu]').click();
@@ -560,8 +653,13 @@ async function runNodePlaywrightE2E(baseUrl, chromePath) {
     // Switch Overview -> Days -> Expenses -> Overview
     await page.locator('.tabbar a[href$="/days"]').click();
     await page.waitForTimeout(200);
-    const daysOverflowX = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - window.innerWidth));
-    assert.ok(daysOverflowX <= 0, `Days overflowX must be <= 0, got ${daysOverflowX}`);
+    const daysCheck = await page.evaluate(() => ({
+      overflowX: Math.max(0, document.documentElement.scrollWidth - window.innerWidth),
+      insertCount: document.querySelectorAll('[data-insert-day-after]').length,
+      dayCardCount: document.querySelectorAll('section.day').length
+    }));
+    assert.ok(daysCheck.overflowX <= 0, `Days overflowX must be <= 0, got ${daysCheck.overflowX}`);
+    assert.ok(daysCheck.dayCardCount >= 4 && daysCheck.insertCount >= 1, `Expected section.day and [data-insert-day-after] without #app MutationObserver, got ${JSON.stringify(daysCheck)}`);
 
     await page.locator('.tabbar a[href$="/expenses"]').click();
     await page.waitForSelector('.spend', { timeout: 5000 });
@@ -693,11 +791,23 @@ with sync_playwright() as p:
       }
     })();""")
     page = ctx.new_page()
+    page.route("**://overpass-api.de/**", lambda r: r.fulfill(status=200, content_type="application/json", body='{"elements":[]}'))
     errors = []
     page.on("pageerror", lambda e: errors.append(f"PAGEERROR: {e}"))
     page.on("console", lambda m: errors.append(f"CONSOLE: {m.text}") if m.type == "error" else None)
 
-    page.goto(base_url, wait_until="networkidle")
+    page.goto(base_url, wait_until="domcontentloaded")
+    splash_info = page.evaluate("""() => {
+      const img = document.querySelector('#app-launch-splash img.launch-icon');
+      const r = img ? img.getBoundingClientRect() : null;
+      return {
+        slowpokeCount: document.querySelectorAll('#slowpoke, [src*="slowpoke"]').length,
+        hasLaunchImg: !!img,
+        ratio: r && r.height > 0 ? r.width / r.height : 1
+      };
+    }""")
+    assert splash_info["slowpokeCount"] == 0, f"Unexpected slowpoke element in DOM: {splash_info}"
+    assert (not splash_info["hasLaunchImg"]) or abs(splash_info["ratio"] - 1) < 0.08, f"Splash icon must be ~1:1 square, got {splash_info}"
     page.wait_for_selector(".trip-row", timeout=8000)
 
     mig = page.evaluate("""() => {
@@ -775,7 +885,31 @@ with sync_playwright() as p:
 
     page.wait_for_selector('.bar.trip-bar [data-trip-share]', timeout=5000)
     page.locator('#cat-legend [data-add-place]').click()
-    page.wait_for_selector('#sheet[open]', timeout=5000)
+    page.wait_for_selector('#sa-paste', timeout=5000)
+    assert page.locator('#sheet .add-head .segment button[data-add-mode]').count() == 3, "Unified Add Place must have 3 segmented tabs"
+    page.locator('#sa-text').fill('https://maps.apple.com/?ll=35.6595,139.7004&q=Shibuya+Sky')
+    page.wait_for_function("""() => (document.querySelector('#sa-out [data-sa-name]')?.value || '').includes('Shibuya Sky')""", timeout=6000)
+    page.locator('#sheet-close').click()
+
+    page.locator('#cat-legend [data-find]').click()
+    page.wait_for_selector('#disc-map canvas.maplibregl-canvas', timeout=10000)
+    page.evaluate("() => { window.__fnCanvas0 = document.querySelector('#disc-map canvas.maplibregl-canvas'); }")
+    page.locator('#sheet [data-fn-chip="food"]').click()
+    time.sleep(0.15)
+    page.locator('#sheet [data-fn-chip="sights"]').click()
+    time.sleep(0.15)
+    fn_check = page.evaluate("""() => {
+      const sheet = document.getElementById('sheet');
+      const txt = sheet?.innerText || '';
+      return {
+        sameCanvas: document.querySelector('#disc-map canvas.maplibregl-canvas') === window.__fnCanvas0,
+        hasOldChip: txt.includes('Pokémon & cards'),
+        detailsCount: sheet ? sheet.querySelectorAll('details:not(.maplibregl-ctrl-attrib)').length : 0
+      };
+    }""")
+    assert fn_check["sameCanvas"], f"Find Nearby must reuse single WebGL canvas: {fn_check}"
+    assert not fn_check["hasOldChip"], f"Find Nearby must not show Pokémon & cards chip: {fn_check}"
+    assert fn_check["detailsCount"] == 0, f"Find Nearby must not use <details>: {fn_check}"
     page.locator('#sheet-close').click()
 
     page.locator('.bar.trip-bar [data-trip-menu]').click()
@@ -817,8 +951,13 @@ with sync_playwright() as p:
 
     page.locator('.tabbar a[href$="/days"]').click()
     time.sleep(0.2)
-    days_overflow = page.evaluate("() => Math.max(0, document.documentElement.scrollWidth - window.innerWidth)")
-    assert days_overflow <= 0, f"Days horizontal overflow: {days_overflow}"
+    days_check = page.evaluate("""() => ({
+      overflowX: Math.max(0, document.documentElement.scrollWidth - window.innerWidth),
+      insertCount: document.querySelectorAll('[data-insert-day-after]').length,
+      dayCardCount: document.querySelectorAll('section.day').length
+    })""")
+    assert days_check["overflowX"] <= 0, f"Days horizontal overflow: {days_check}"
+    assert days_check["dayCardCount"] >= 4 and days_check["insertCount"] >= 1, f"Expected section.day and [data-insert-day-after]: {days_check}"
 
     page.locator('.tabbar a[href$="/expenses"]').click()
     page.wait_for_selector('.spend', timeout=5000)

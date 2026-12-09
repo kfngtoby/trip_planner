@@ -60,24 +60,29 @@ export async function recognizeReceiptOnDevice(blob, opts = {}) {
         category: String(res.parsed.category || 'Food'),
         date: String(res.parsed.date || '')
       };
-    } else if (lines.length && typeof window !== 'undefined' && typeof window.rcParseLines === 'function') {
-      const normalizedLines = lines.map((l) => ({
-        text: String(l.text || ''),
-        words: [{ text: String(l.text || ''), bbox: l.bbox || { x0: 0, y0: 0, x1: 100, y1: 16 } }]
-      }));
-      const cands = window.rcParseLines(normalizedLines);
-      if (cands?.[0]?.val > 0) {
-        const lang = typeof window.rcLanguage === 'function' ? window.rcLanguage(text) : 'en';
-        const cur = typeof window.rcCurrency === 'function'
-          ? window.rcCurrency(text, lang, opts.defaultCurrency)
-          : null;
-        receipt = {
-          amount: cands[0].val,
-          currency: cur?.code || opts.defaultCurrency || 'JPY',
-          merchant: String(lines[0]?.text || '').trim().slice(0, 80),
-          category: 'Food',
-          date: ''
-        };
+    } else if (lines.length && typeof window !== 'undefined') {
+      if (typeof window.__tpEnsureLegacyOcr === 'function' && typeof window.rcParseLines !== 'function') {
+        await window.__tpEnsureLegacyOcr();
+      }
+      if (typeof window.rcParseLines === 'function') {
+        const normalizedLines = lines.map((l) => ({
+          text: String(l.text || ''),
+          words: [{ text: String(l.text || ''), bbox: l.bbox || { x0: 0, y0: 0, x1: 100, y1: 16 } }]
+        }));
+        const cands = window.rcParseLines(normalizedLines);
+        if (cands?.[0]?.val > 0) {
+          const lang = typeof window.rcLanguage === 'function' ? window.rcLanguage(text) : 'en';
+          const cur = typeof window.rcCurrency === 'function'
+            ? window.rcCurrency(text, lang, opts.defaultCurrency)
+            : null;
+          receipt = {
+            amount: cands[0].val,
+            currency: cur?.code || opts.defaultCurrency || 'JPY',
+            merchant: String(lines[0]?.text || '').trim().slice(0, 80),
+            category: 'Food',
+            date: ''
+          };
+        }
       }
     }
 

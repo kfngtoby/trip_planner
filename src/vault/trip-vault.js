@@ -1,8 +1,6 @@
 // Zero-Plaintext Web Crypto Trip Vault (PBKDF2-HMAC-SHA256 600k iterations + AES-256-GCM)
 // Key material and decrypted state live strictly in module-private memory while unlocked.
 
-import bundledVault from './christmas-vault.json' with { type: 'json' };
-
 export const VAULT_OVERRIDE_KEY = 'tp_vault_override_v1';
 export const DEFAULT_ITERATIONS = 600000;
 
@@ -147,7 +145,17 @@ export async function reencryptWithKey(tripObj, key, saltB64, iterations, id = '
   };
 }
 
-function readActiveEnvelope() {
+let _bundledVaultCache = null;
+
+async function loadBundledVault() {
+  if (_bundledVaultCache) return _bundledVaultCache;
+  const mod = await import('./christmas-vault.json');
+  const data = mod?.default || mod;
+  _bundledVaultCache = data && data.v === 1 ? data : null;
+  return _bundledVaultCache;
+}
+
+function readLocalOverrideEnvelope() {
   try {
     if (typeof localStorage !== 'undefined') {
       const overrideRaw = localStorage.getItem(VAULT_OVERRIDE_KEY);
@@ -157,7 +165,11 @@ function readActiveEnvelope() {
       }
     }
   } catch {}
-  return bundledVault && bundledVault.v === 1 ? bundledVault : null;
+  return null;
+}
+
+async function readActiveEnvelope() {
+  return readLocalOverrideEnvelope() || (await loadBundledVault());
 }
 
 function emitVaultChange() {
@@ -167,16 +179,12 @@ function emitVaultChange() {
 }
 
 export function getVaultStatus() {
-  let hasOverride = false;
-  try {
-    hasOverride = Boolean(typeof localStorage !== 'undefined' && localStorage.getItem(VAULT_OVERRIDE_KEY));
-  } catch {}
-  const env = readActiveEnvelope();
+  const overrideEnv = readLocalOverrideEnvelope();
   return {
-    id: env?.id || 'christmas-13d',
+    id: overrideEnv?.id || _bundledVaultCache?.id || 'christmas-13d',
     unlocked: Boolean(activeKey && activeTripId),
     tripId: activeTripId,
-    hasLocalOverride: hasOverride
+    hasLocalOverride: Boolean(overrideEnv)
   };
 }
 
@@ -185,7 +193,7 @@ export function isTripLocked(tr) {
 }
 
 export async function unlockVault(passphrase) {
-  const env = readActiveEnvelope();
+  const env = await readActiveEnvelope();
   if (!env) throw new Error('Encrypted trip vault is unavailable.');
   const { trip, key, saltB64, iterations } = await decryptTripPayload(env, passphrase);
 

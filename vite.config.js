@@ -5,41 +5,49 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 const LEGACY_FILES = [
   ['firebase-config.js', []],
-  ['locale.js', ['t', 'setLanguage']],
+  ['locale.js', ['language', 't', 'setLanguage']],
   ['seed.js', ['SEED_TRIP']],
   ['seed-research.js', ['applySeedPatches']],
-  ['store.js', ['db', 'loadDb', 'saveDb', 'flushDb', 'migrateLegacySeedDb', 'guardTripUnlocked', 'getTrip', 'openSheet', 'closeSheet', 'toast', 'esc', 'safeUrl', 'safeJsonParse', 'sanitizeTrip', 'uid', 'spotColor', 'dayColor', 'money', 'toCents', 'fmtDate', 'todayIso', 'addDays', 'hasCoords', 'daySpots', 'tripTotal', 'gmapsPlaceUrl', 'gmapsDirectionsUrl', 'geocode']],
-  ['fashion-catalog.js', []],
-  ['places.js', ['renderMapTab', 'fitMap', 'showSpotCard', 'hideSpotCard', 'renderRoutePanel', 'destroyMap', 'placeForm', 'placeSheet', 'overviewDay', 'refreshPlaces', 'updatePins', 'filteredSpots', 'renderLegend', 'focusSpot', 'openSpot']],
-  ['reco.js', ['allCatalog']],
-  ['japan-chains.js', []],
-  ['fx.js', []],
-  ['receipt.js', ['rcClean', 'rcPrepare', 'rcCurrency', 'rcParseLines', 'rcPreparePdf', 'rcLanguage', 'rcContinue', 'receiptScanHtml', 'initReceiptScan']],
-  ['receipt-ocr-fixes.js', []],
-  ['locate.js', []],
-  ['splitter.js', ['renderExpensesTab', 'expenseForm', 'balances', 'simplifyDebts']],
+  ['store.js', ['db', '$', '$$', 'CATS', 'EXPENSE_CATS', 'FASHION_SUBS', 'FASHION_STARTERS', 'L', 'loadDb', 'saveDb', 'flushDb', 'migrateLegacySeedDb', 'guardTripUnlocked', 'getTrip', 'openSheet', 'closeSheet', 'toast', 'esc', 'safeUrl', 'safeJsonParse', 'sanitizeTrip', 'uid', 'spotColor', 'dayColor', 'money', 'toCents', 'fmtDate', 'todayIso', 'todayDay', 'addDays', 'hasCoords', 'daySpots', 'tripTotal', 'gmapsPlaceUrl', 'gmapsDirectionsUrl', 'parseGmapsLink', 'geocode', 'catFromText', 'guessStopCat', 'stopCat', 'subLabel', 'memberName', 'download', 'saveFile', 'slug']],
+  ['fx.js', ['fxDecimals']],
+  ['ai.js', ['aiAvailable', 'aiExtractPlaces']],
+  ['places.js', ['mapDay', 'activeSubs', 'cityOf', 'guessCat', 'parseXhs', 'weekDays', 'renderFashionGuide', 'renderMapTab', 'fitMap', 'showSpotCard', 'hideSpotCard', 'renderRoutePanel', 'destroyMap', 'placeForm', 'placeSheet', 'simpleAdd', 'overviewDay', 'refreshPlaces', 'updatePins', 'filteredSpots', 'renderLegend', 'focusSpot', 'openSpot']],
+  ['splitter.js', ['expHeadOf', 'expImportSheet', 'renderExpensesTab', 'expenseForm', 'balances', 'simplifyDebts']],
   ['sync.js', ['syncHook', 'syncDeleteTrip', 'shareTripSheet', 'renderAccount']],
-  ['ai.js', []],
-  ['discovery.js', ['discover']],
-  ['csv.js', []],
-  ['xlsx.js', ['xlsxBuild', 'xlsxReadGrid']],
-  ['xlsx-v2.js', []],
-  ['app.js', ['route', 'go', 'trip', 'renderHome', 'renderTrip', 'renderDaysTab', 'tripForm', 'tripMenu', 'importTrip', 'itemForm', 'removeItem', 'deleteDay', 'dayForm']],
-  ['map-enhancements.js', []],
-  ['backup-coords.js', []],
-  ['slowpoke.js', []],
-  ['nearby-fixes.js', []],
+  ['app.js', ['route', 'go', 'trip', 'kmBetween', 'openSet', 'snapshot', 'undoToast', 'renderHome', 'renderTrip', 'renderDaysTab', 'tripForm', 'tripMenu', 'importTrip', 'itemForm', 'removeItem', 'deleteDay', 'dayForm']],
+  ['map-enhancements.js', ['tabDirty']],
   ['visited.js', []],
   ['trip-ux-fixes.js', []],
   ['ux-feedback-fixes.js', []],
   ['pwa-onboarding.js', []]
 ];
 
+const MUTABLE_GLOBALS = new Set(['db', 'language', 'mapDay']);
+
+const LAZY_SPLIT_CHUNKS = {
+  '@legacy-io': {
+    files: ['csv.js', 'xlsx.js'],
+    imports: ['$', '$$', 'CATS', 'EXPENSE_CATS', 'addDays', 'catFromText', 'closeSheet', 'download', 'esc', 'expHeadOf', 'gmapsPlaceUrl', 'guardTripUnlocked', 'guessStopCat', 'hasCoords', 'memberName', 'openSet', 'openSheet', 'parseGmapsLink', 'renderDaysTab', 'saveDb', 'saveFile', 'slug', 'snapshot', 'stopCat', 't', 'toast', 'todayIso', 'trip', 'uid', 'undoToast'],
+    exports: ['CSV_TIME_TAGS', 'CSV_NOTE_TAGS', 'csvParse', 'csvPickFile', 'csvReadFile', 'csvImportRows', 'csvImportSheet', 'csvExport', 'csvRecords', 'csvSampleRecords', 'xlsxBuild', 'xlsxReadGrid', 'xlsxExport', 'xlsxTemplateDownload', 'xlsxReadFile', 'expXlsxExport', 'expXlsxTemplateDownload', 'expXlsxReadFile']
+  },
+  '@legacy-ocr': {
+    files: ['receipt.js', 'locate.js'],
+    imports: ['$', '$$', 'L', 'cityOf', 'download', 'esc', 'expenseForm', 'fxDecimals', 'geocode', 'go', 'guessCat', 'hasCoords', 'money', 'safeUrl', 't', 'toast', 'trip'],
+    exports: ['rcClean', 'rcPrepare', 'rcPreparePdf', 'rcCurrency', 'rcLanguage', 'rcParseLines', 'rcParse', 'rcContinue', 'initReceiptScan', 'lcLoadT', 'lcShrink', 'locatePlace', 'wireLocate']
+  },
+  '@legacy-fashion': {
+    files: ['fashion-catalog.js', 'reco.js'],
+    imports: ['$', '$$', 'FASHION_SUBS', 'L', 'activeSubs', 'aiAvailable', 'aiExtractPlaces', 'closeSheet', 'esc', 'fmtDate', 'geocode', 'gmapsDirectionsUrl', 'go', 'guardTripUnlocked', 'hasCoords', 'kmBetween', 'openSheet', 'parseXhs', 'refreshPlaces', 'renderFashionGuide', 'saveDb', 'subLabel', 't', 'toast', 'todayDay', 'trip', 'uid', 'weekDays'],
+    exports: ['RECO_CITIES', 'FASHION_CATALOG', 'reco', 'allCatalog', 'recoHtml', 'drawRecoMarkers', 'wireReco', 'importSheet']
+  }
+};
+
 // Top-level legacy functions overridden via `window.<fn> = ...` by downstream enhancement scripts.
 // Rewriting their declarations to `window.<fn> = function __orig_<fn>` keeps bare calls inside
 // the bundled ES module dynamically routed through `window.<fn>`, matching classic <script> scope.
 const PATCHABLE_GLOBALS = new Set([
   'applySeedPatches',
+  'openSheet',
   'spotColor',
   'saveDb',
   'filteredSpots',
@@ -54,16 +62,8 @@ const PATCHABLE_GLOBALS = new Set([
   'hideSpotCard',
   'destroyMap',
   'renderRoutePanel',
-  'allCatalog',
-  'discover',
-  'rcClean',
-  'rcPrepare',
-  'rcCurrency',
-  'rcParseLines',
   'renderExpensesTab',
   'expenseForm',
-  'xlsxBuild',
-  'xlsxReadGrid',
   'route',
   'renderHome',
   'renderTrip',
@@ -80,40 +80,66 @@ const PATCHABLE_DECL_RE = new RegExp(
 
 function legacyAppPlugin() {
   const virtualId = '@legacy-app';
-  const resolvedId = '\0' + virtualId;
+  const resolvedIds = new Map([
+    [virtualId, '\0' + virtualId],
+    ...Object.keys(LAZY_SPLIT_CHUNKS).map((k) => [k, '\0' + k])
+  ]);
+  const reverseIds = new Map([...resolvedIds.entries()].map(([k, v]) => [v, k]));
+
   return {
     name: 'legacy-app-bundle',
     resolveId(id) {
-      if (id === virtualId) return resolvedId;
+      if (resolvedIds.has(id)) return resolvedIds.get(id);
     },
     load(id) {
-      if (id !== resolvedId) return null;
+      const name = reverseIds.get(id);
+      if (!name) return null;
       const root = process.cwd();
-      const chunks = ["'use strict';\n"];
-      for (const [file, globals] of LEGACY_FILES) {
+
+      if (name === virtualId) {
+        const chunks = ["'use strict';\n"];
+        for (const [file, globals] of LEGACY_FILES) {
+          const fullPath = path.join(root, file);
+          this.addWatchFile(fullPath);
+          let src = fs.readFileSync(fullPath, 'utf8');
+          src = src.replace(/^\s*['"]use strict['"];?\s*/gm, '');
+          src = src.replace(PATCHABLE_DECL_RE, (_, asyncKw, fnName) => (
+            `window.${fnName} = ${asyncKw || ''}function __orig_${fnName}(`
+          ));
+          chunks.push(`\n/* === ${file} === */\n${src}\n`);
+          const exportGlobals = globals.filter((g) => !PATCHABLE_GLOBALS.has(g));
+          if (exportGlobals.length) {
+            const exportsLine = exportGlobals
+              .map((g) => MUTABLE_GLOBALS.has(g)
+                ? `if (typeof Object.defineProperty === 'function' && !Object.getOwnPropertyDescriptor(window, '${g}')) { Object.defineProperty(window, '${g}', { get: () => ${g}, set: (v) => { ${g} = v; }, configurable: true }); }`
+                : `if (typeof ${g} !== 'undefined') window.${g} = ${g};`)
+              .join(' ');
+            chunks.push(`${exportsLine}\n`);
+          }
+        }
+        return chunks.join('\n');
+      }
+
+      const spec = LAZY_SPLIT_CHUNKS[name];
+      if (!spec) return null;
+      const chunks = [`const { ${spec.imports.join(', ')} } = window;\n`];
+      for (const file of spec.files) {
         const fullPath = path.join(root, file);
         this.addWatchFile(fullPath);
         let src = fs.readFileSync(fullPath, 'utf8');
         src = src.replace(/^\s*['"]use strict['"];?\s*/gm, '');
-        src = src.replace(PATCHABLE_DECL_RE, (_, asyncKw, fnName) => (
-          `window.${fnName} = ${asyncKw || ''}function __orig_${fnName}(`
-        ));
         chunks.push(`\n/* === ${file} === */\n${src}\n`);
-        const exportGlobals = globals.filter((g) => !PATCHABLE_GLOBALS.has(g));
-        if (exportGlobals.length) {
-          const exportsLine = exportGlobals
-            .map((g) => g === 'db'
-              ? `if (typeof Object.defineProperty === 'function' && !Object.getOwnPropertyDescriptor(window, 'db')) { Object.defineProperty(window, 'db', { get: () => db, set: (v) => { db = v; }, configurable: true }); }`
-              : `if (typeof ${g} !== 'undefined') window.${g} = ${g};`)
-            .join(' ');
-          chunks.push(`${exportsLine}\n`);
-        }
       }
+      chunks.push(
+        spec.exports
+          .map((g) => `if (typeof ${g} !== 'undefined') window.${g} = ${g};`)
+          .join(' ') + '\n'
+      );
       return chunks.join('\n');
     },
     generateBundle() {
       const root = process.cwd();
-      for (const asset of ['exceljs.min.js', 'slowpoke.png', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png']) {
+      for (const asset of ['exceljs.min.js', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png']) {
         const p = path.join(root, asset);
         if (fs.existsSync(p)) {
           this.emitFile({ type: 'asset', fileName: asset, source: fs.readFileSync(p) });

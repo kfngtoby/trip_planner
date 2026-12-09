@@ -1,9 +1,9 @@
 'use strict';
 /* Low-CPU WebGL MapLibre GL JS + OpenFreeMap vector Overview engine,
-   GPU Retina category-icon sprites, centered automatic Slowpoke preloader overlay,
-   bottom-edge up/down header pull-tab, directional << / >> tool collapse,
-   single-row 4-action Days toolbar, split [Time Slot] | [Event Card] blocks where
-   holding the Event Card drags ONLY the event while Time Slots stay fixed (reorderKeepingTimes),
+   GPU Retina category-icon sprites, bottom-edge up/down header pull-tab,
+   directional << / >> tool collapse, single-row 4-action Days toolbar,
+   split [Time Slot] | [Event Card] blocks where holding the Event Card drags ONLY
+   the event while Time Slots stay fixed (reorderKeepingTimes),
    single-tap expands details, full-text display app-wide, Day scroll bar,
    dirty-flagged persistent tab panels, unified MapLibre GL engine,
    one-handed GPU zoom, and touch speedups. */
@@ -33,8 +33,6 @@ const OSM_RASTER_STYLE = {
     }
   ]
 };
-
-const PRELOAD_SLOWPOKE_URI = 'data:image/png;base64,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';
 
 const CHEV_UP_SVG = '<svg viewBox="0 0 16 10" width="14" height="9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 8l6-6 6 6"/></svg>';
 const CHEV_DN_SVG = '<svg viewBox="0 0 16 10" width="14" height="9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2l6 6 6-6"/></svg>';
@@ -90,24 +88,19 @@ if (typeof filteredSpots === 'function') {
   };
 }
 
-if (typeof allCatalog === 'function') {
-  const origAllCatalog = allCatalog;
-  window.allCatalog = function() {
-    const base = origAllCatalog();
-    const tr = typeof trip === 'function' ? trip() : null;
-    if (!tr || !Array.isArray(tr.spots)) return base;
-    const label = typeof discoveryLabel === 'function' ? discoveryLabel('Backup spot', '備用地點') : 'Backup spot';
-    const typeOf = s => s.cat === 'pokemon' || s.cat === 'slowpoke' ? 'tcg'
-      : s.cat === 'fashion' ? 'clothes'
-      : s.cat === 'shopping' ? 'budget'
-      : 'any';
-    const backups = tr.spots.filter(s => s.backup).map(s => ({
-      ...s, source: label, type: typeOf(s),
-      tags: [s.cat, s.city, s.note, 'backup'].filter(Boolean).join(' ')
-    }));
-    return [...backups, ...base];
-  };
-}
+window.__tpBackupSpotsForCatalog = function() {
+  const tr = typeof trip === 'function' ? trip() : null;
+  if (!tr || !Array.isArray(tr.spots)) return [];
+  const label = typeof language !== 'undefined' && language === 'zh' ? '備用地點' : 'Backup spot';
+  const typeOf = s => s.cat === 'pokemon' || s.cat === 'slowpoke' ? 'hobby'
+    : s.cat === 'fashion' ? 'hobby'
+    : s.cat === 'shopping' ? 'shopping'
+    : 'all';
+  return tr.spots.filter(s => s.backup).map(s => ({
+    ...s, source: label, type: typeOf(s),
+    tags: [s.cat, s.city, s.note, 'backup'].filter(Boolean).join(' ')
+  }));
+};
 
 /* 3. Unified MapLibre GL engine (zero Leaflet CDN requests). */
 
@@ -303,87 +296,7 @@ if (typeof saveDb === 'function') {
   };
 }
 
-/* 6. Centered Automatic Slowpoke Map Tile Preloader (appears while loading, disappears when done). */
-let preloadingMap = false, autoPreloadedTripId = null;
-function lonLatToTile(lon, lat, z) {
-  const n = 1 << z;
-  const x = Math.floor(((lon + 180) / 360) * n);
-  const rad = (lat * Math.PI) / 180;
-  const y = Math.floor(((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n);
-  return [x, y];
-}
-
-function hidePreloadOverlay(ov, delay = 280) {
-  if (!ov) return;
-  setTimeout(() => {
-    ov.classList.add('fading');
-    setTimeout(() => { ov.hidden = true; ov.classList.remove('fading', 'done'); }, 290);
-  }, delay);
-}
-
-async function preloadTripTiles() {
-  if (preloadingMap) return;
-  const ov = $('#preload-overlay'), fill = ov?.querySelector('.pl-fill');
-  const tr = trip();
-  if (!tr || !ov || !fill) return;
-  const spots = (tr.spots || []).filter(s => !s.backup && hasCoords(s));
-  if (!spots.length) { ov.hidden = true; return; }
-
-  preloadingMap = true;
-  ov.hidden = false;
-  ov.classList.remove('done', 'fading');
-  fill.style.width = '10%';
-
-  try {
-    const styleSrc = glMap?.getStyle?.()?.sources?.openmaptiles?.url || 'https://tiles.openfreemap.org/planet';
-    const tjRes = await fetch(styleSrc);
-    if (!tjRes.ok) throw Error('tilejson');
-    const tj = await tjRes.json();
-    const tmpl = tj?.tiles?.[0];
-    if (!tmpl) throw Error('no-tiles');
-
-    const keys = new Set();
-    for (const s of spots) {
-      for (const z of [11, 12, 13, 14]) {
-        const [x, y] = lonLatToTile(s.lon, s.lat, z);
-        keys.add(`${z}/${x}/${y}`);
-      }
-    }
-    const urls = [...keys].map(k => {
-      const [z, x, y] = k.split('/');
-      return tmpl.replace('{z}', z).replace('{x}', x).replace('{y}', y);
-    });
-
-    const cache = 'caches' in window ? await caches.open('tiles-gl-v2').catch(() => null) : null;
-    let done = 0;
-    const total = urls.length || 1;
-    let idx = 0;
-    const worker = async () => {
-      while (idx < urls.length) {
-        const u = urls[idx++];
-        try {
-          const hit = cache ? await cache.match(u) : null;
-          if (!hit) {
-            const res = await fetch(u);
-            if (res.ok && cache) await cache.put(u, res.clone());
-          }
-        } catch {}
-        done++;
-        fill.style.width = Math.max(12, Math.round((done / total) * 100)) + '%';
-      }
-    };
-    await Promise.all([worker(), worker(), worker(), worker()]);
-    fill.style.width = '100%';
-    ov.classList.add('done');
-    hidePreloadOverlay(ov, 320);
-  } catch {
-    hidePreloadOverlay(ov, 100);
-  } finally {
-    preloadingMap = false;
-  }
-}
-
-/* 7. Low-CPU WebGL MapLibre GL JS Overview Map Engine + GPU Retina Category Icon Sprites. */
+/* 6. Low-CPU WebGL MapLibre GL JS Overview Map Engine + GPU Retina Category Icon Sprites. */
 let glMap = null, glReady = false, glStyleReady = false, glPendingFit = false;
 let glStyleKey = 'light', glUserPos = null, glUsingRasterFallback = false;
 let glStyleTimer = 0, glResizeObserver = null, glStyleEpoch = 0, glStyleHandledEpoch = -1;
@@ -416,8 +329,6 @@ function glMarkMapLoaded() {
   const status = $('#map-status');
   if (status && !pickCallback) status.textContent = '';
   glCollapseAttrib();
-  const ov = $('#preload-overlay');
-  if (ov && !ov.hidden && !preloadingMap) hidePreloadOverlay(ov, 80);
 }
 
 function glActivateRasterFallback() {
@@ -881,7 +792,6 @@ window.renderMapTab = function() {
   glUsingRasterFallback = false;
   glPendingFit = true;
 
-  const showInitOverlay = autoPreloadedTripId !== tr.id;
   const locIco = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>';
   $('#view').innerHTML = `
     <div class="map-shell is-loading">
@@ -890,10 +800,6 @@ window.renderMapTab = function() {
         <button id="fit-map" class="map-btn">${t('Fit all')}</button>
         <button id="route-toggle" class="map-btn route-toggle" type="button" role="switch" aria-checked="false" aria-pressed="false" aria-label="${t('Numbered route')}"><span class="rt-ico" aria-hidden="true">1·2·3</span></button>
         <button id="locate" class="map-btn" aria-label="${t('Show my location')}">${locIco}</button>
-      </div>
-      <div id="preload-overlay" class="preload-overlay" role="status" aria-live="polite" ${showInitOverlay ? '' : 'hidden'}>
-        <img src="${PRELOAD_SLOWPOKE_URI}" alt="Preloading map" width="108" height="94">
-        <span class="pl-track" aria-hidden="true"><i class="pl-fill" style="width:${showInitOverlay ? '6%' : '0%'}"></i></span>
       </div>
       <div id="route-panel" class="route-panel" hidden></div>
       <p id="map-status" class="map-status" role="status">${t('Map tiles loading…')}</p>
@@ -917,8 +823,8 @@ window.renderMapTab = function() {
   renderWeekBar();
   $('#week-bar').onclick = e => {
     const b = e.target.closest('[data-week],[data-pos]'); if (!b) return;
-    if (b.dataset.week) { if (mapDay === b.dataset.week) return; mapDay = b.dataset.week; reco.showAll = false; renderWeekBar(); refreshPlaces(true); return; }
-    mapDay = sliderDayAt(tr, +b.dataset.pos); reco.showAll = false; updateSliderMarks(); refreshPlaces(true);
+    if (b.dataset.week) { if (mapDay === b.dataset.week) return; mapDay = b.dataset.week; if (window.reco) window.reco.showAll = false; renderWeekBar(); refreshPlaces(true); return; }
+    mapDay = sliderDayAt(tr, +b.dataset.pos); if (window.reco) window.reco.showAll = false; updateSliderMarks(); refreshPlaces(true);
   };
   $('#week-bar').oninput = e => {
     if (e.target.id !== 'day-range') return;
@@ -929,10 +835,10 @@ window.renderMapTab = function() {
   $('#week-bar').onchange = e => {
     if (e.target.id === 'day-range') refreshPlaces(true);
   };
-  wireReco($('#fashion-guide'), tr);
+  if (typeof window.wireReco === 'function') window.wireReco($('#fashion-guide'), tr);
   $('#fashion-guide').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.starter) { activeSubs.clear(); FASHION_STARTERS[+b.dataset.starter].subs.forEach(k => activeSubs.add(k)); activeCats.add('fashion'); }
+    if (b.dataset.starter) { activeSubs.clear(); (window.FASHION_STARTERS?.[+b.dataset.starter]?.subs || []).forEach(k => activeSubs.add(k)); activeCats.add('fashion'); }
     else if (b.dataset.sub) { activeSubs.has(b.dataset.sub) ? activeSubs.delete(b.dataset.sub) : activeSubs.add(b.dataset.sub); activeCats.add('fashion'); }
     else if (b.hasAttribute('data-sub-clear')) activeSubs.clear();
     else return;
@@ -941,7 +847,7 @@ window.renderMapTab = function() {
   $('#cat-legend').onclick = e => {
     const b = e.target.closest('button'); if (!b || b.disabled) return;
     if (b.dataset.cat) { activeCats.has(b.dataset.cat) ? activeCats.delete(b.dataset.cat) : activeCats.add(b.dataset.cat); if (!activeCats.has('fashion')) activeSubs.clear(); }
-    else if (b.dataset.find) { const d = overviewDay(tr); if (!d) { toast(t('Add a day first')); return; } discover(tr, d.id, b.dataset.find); return; }
+    else if (b.dataset.find) { const d = overviewDay(tr); if (!d) { toast(t('Add a day first')); return; } window.discover?.(tr, d.id, b.dataset.find); return; }
     else if (b.hasAttribute('data-add-place')) { if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return; simpleAdd(); return; }
     else if (b.hasAttribute('data-cat-none')) { activeCats.clear(); activeSubs.clear(); }
     else return;
@@ -1021,13 +927,6 @@ window.renderMapTab = function() {
     glEnsureLayers();
     glSyncSources(fitNow);
     requestAnimationFrame(() => glMap?.resize());
-    if (!glUsingRasterFallback && autoPreloadedTripId !== tr.id) {
-      autoPreloadedTripId = tr.id;
-      preloadTripTiles();
-    } else {
-      const ov = $('#preload-overlay');
-      if (ov && !ov.hidden) hidePreloadOverlay(ov, 120);
-    }
     glMarkMapLoaded();
     setTimeout(() => { if (glStyleReady) glMarkMapLoaded(); }, 250);
   };
@@ -1463,7 +1362,7 @@ function cleanUnusedSheet() {
   const unused = getUnusedPlannedSpots(tr);
   const backups = (tr.spots || []).filter(s => s.backup);
   openSheet({
-    title: typeof discoveryLabel === 'function' ? discoveryLabel('Clean unused places', '清理未排入行程的地點') : 'Clean unused places',
+    title: typeof language !== 'undefined' && language === 'zh' ? '清理未排入行程的地點' : 'Clean unused places',
     submit: null,
     body: `${unused.length
       ? `<p class="field-hint">${unused.length} place(s) on your map are not linked to any day in your itinerary.</p>
@@ -1503,7 +1402,7 @@ if (typeof renderLegend === 'function') {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'cat-act ghost';
-    btn.textContent = `${typeof discoveryLabel === 'function' ? discoveryLabel('Clean unused', '清理未使用') : 'Clean unused'} (${unused.length})`;
+    btn.textContent = `${typeof language !== 'undefined' && language === 'zh' ? '清理未使用' : 'Clean unused'} (${unused.length})`;
     btn.onclick = ev => { ev.stopPropagation(); cleanUnusedSheet(); };
     el.appendChild(btn);
   };

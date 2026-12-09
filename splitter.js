@@ -75,6 +75,32 @@ function renderExpensesTab() {
   $('.exp-list')?.addEventListener('click', e => { const b = e.target.closest('[data-edit-expense]'); if (b) expenseForm(b.dataset.editExpense); });
 }
 
+const RC_LANG_CHOICES = [
+  ['en', 'English'], ['ja', '日本語'], ['zh-Hant', '中文（繁）'], ['zh-Hans', '中文（简）'],
+  ['ko', '한국어'], ['th', 'ไทย'], ['vi', 'Tiếng Việt'], ['ru', 'Русский'], ['ar', 'العربية'],
+  ['fr', 'Français'], ['de', 'Deutsch'], ['es', 'Español'], ['it', 'Italiano'],
+  ['pt', 'Português'], ['nl', 'Nederlands'], ['id', 'Bahasa Indonesia'], ['tr', 'Türkçe'],
+  ['ms', 'Bahasa Melayu'], ['pl', 'Polski'], ['cs', 'Čeština'], ['sv', 'Svenska'],
+  ['da', 'Dansk'], ['fi', 'Suomi'], ['hu', 'Magyar'], ['el', 'Ελληνικά'],
+  ['uk', 'Українська'], ['he', 'עברית'], ['fa', 'فارسی'], ['hi', 'हिन्दी'],
+  ['bn', 'বাংলা'], ['km', 'ភាសាខ្មែរ']
+];
+
+function receiptScanHtml() {
+  return `<div class="scan-box">
+    <div class="scan-row">
+      <label class="btn scan-btn"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M4 16v2a2 2 0 0 0 2 2h2M16 20h2a2 2 0 0 0 2-2v-2"/><path d="M7 12h10"/></svg><span>${t('Scan receipt(s)')}</span><input id="rc-file" type="file" accept="image/*,application/pdf,.pdf" multiple></label>
+      <select id="rc-lang" aria-label="${t('Auto-detect language')}"><option value="auto">${t('Auto-detect language')}</option>${RC_LANG_CHOICES.map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+    </div>
+    <div id="rc-bar"><i></i></div>
+    <p id="rc-status" class="muted" role="status"></p>
+    <div id="rc-view" class="rc-view" hidden>
+      <div class="rc-zoom" id="rc-zoom-box"><div class="rc-stage" id="rc-stage"><img id="rc-img" alt="${t('Receipt photo')}" draggable="false"><div class="rc-marks" id="rc-marks"></div></div></div>
+      <div class="rc-tools"><p id="rc-picked" class="rc-picked"></p><button type="button" id="rc-zoom" class="rc-zoom-btn" aria-pressed="false">${t('Zoom')}</button></div>
+    </div>
+  </div>`;
+}
+
 /* ---------- add / edit expense ---------- */
 function expenseForm(id) {
   const tr = trip();
@@ -213,7 +239,7 @@ function expenseForm(id) {
         tr.expenses = tr.expenses.filter(x => x !== e); saveDb(); closeSheet(); renderExpensesTab();
       });
       root._shares = shares; root._total = total; root._fxDate = () => fxDate; root._fxManual = () => fxManual;
-      initReceiptScan(root, tr);
+      window.initReceiptScan?.(root, tr);
       render();
       onCurrency();
       if (!e) billIn.focus();
@@ -249,7 +275,7 @@ function expenseForm(id) {
       }
       saveDb(); closeSheet(); renderExpensesTab(); toast('Saved');
       if (typeof window.__tpOnExpenseSaved === 'function') window.__tpOnExpenseSaved(savedExp, !e);
-      if (!e && typeof rcContinue === 'function') rcContinue();   // more receipts queued from a multi-photo scan: open the next one
+      if (!e && typeof window.rcContinue === 'function') window.rcContinue();   // more receipts queued from a multi-photo scan: open the next one
     }
   });
 }
@@ -384,6 +410,12 @@ function expParsePairs(raw) {
 }
 
 function expImportRows(tr, grid, sheetMembers = []) {
+  const _expUnguard = x => (/^'[=+\-@]/.test(x) ? x.slice(1) : x);
+  const _expDate = raw => {
+    const m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(String(raw || '').trim()); if (!m) return '';
+    const iso = `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`, d = new Date(iso + 'T00:00:00');
+    return isNaN(d) || addDays(iso, 0) !== iso ? '' : iso;
+  };
   const head = grid[0].map(expHeadOf), at = n => head.indexOf(n);
   if (at('Item') < 0 || at('Amount') < 0) throw Error('Header row not recognised. Need at least Item and Amount columns.');
   const out = { added: 0, skipped: 0, newMembers: [], problems: [], rows: [] };
@@ -408,7 +440,7 @@ function expImportRows(tr, grid, sheetMembers = []) {
   };
 
   grid.slice(1).forEach((r, k) => {
-    const v = n => (at(n) < 0 ? '' : csvUnguard(String(r[at(n)] ?? '').trim())), line = k + 2;
+    const v = n => (at(n) < 0 ? '' : _expUnguard(String(r[at(n)] ?? '').trim())), line = k + 2;
     const item = v('Item').slice(0, 160), rawAmt = v('Amount'), rawDate = v('Date');
     if (!item && !rawAmt) return;
     const log = (status, date, text, detail = '') => out.rows.push({ line, status, date, text, detail });
@@ -420,7 +452,7 @@ function expImportRows(tr, grid, sheetMembers = []) {
 
     let dayId = '', iso = '';
     if (rawDate) {
-      iso = csvDate(rawDate);
+      iso = _expDate(rawDate);
       if (iso) dayId = tr.days.find(d => d.date === iso)?.id || '';
       else {
         const dm = /^day\s*(\d+)$/i.exec(rawDate);
@@ -502,7 +534,7 @@ function expImportRows(tr, grid, sheetMembers = []) {
       else return fail(`Exact split totals ${(sumCents / 100).toFixed(2)}, expected ${(T / 100).toFixed(2)}`);
     } else if (mode === 'percent' || mode === 'shares') {
       const pairs = expParsePairs(rawDet);
-      if (!pairs.length || !pairs.every(p => p.hasVal)) return fail(`${expModeLabel(mode)} split requires "Name: value" in Split details`);
+      if (!pairs.length || !pairs.every(p => p.hasVal)) return fail(`${_expModeLabel(mode)} split requires "Name: value" in Split details`);
       const wMap = {}, ids = [];
       for (const p of pairs) {
         const m = findOrAddMember(p.name); if (!m) return fail('Too many members (max 30)');
@@ -522,7 +554,7 @@ function expImportRows(tr, grid, sheetMembers = []) {
 
     const hit = existing.findIndex(e => (e.dayId || '') === dayId && e.name === item && e.amount === T && e.category === category && sameMap(e.paid, paid) && sameMap(e.owed, owed));
     const payerNames = Object.keys(paid).map(id => memberName(tr, id)).join(' + ');
-    const detail = [`${tr.currency} ${money(T)}`, category, `${payerNames} · ${expModeLabel(mode)}`, ...warns].filter(Boolean).join(' · ');
+    const detail = [`${tr.currency} ${money(T)}`, category, `${payerNames} · ${_expModeLabel(mode)}`, ...warns].filter(Boolean).join(' · ');
     if (hit >= 0) { existing.splice(hit, 1); out.skipped++; return log('skip', iso, item, detail); }
     tr.expenses.push({ id: uid('e'), created: Date.now() + k, ...rec });
     out.added++;
@@ -530,6 +562,11 @@ function expImportRows(tr, grid, sheetMembers = []) {
   });
   return out;
 }
+
+const EXP_PREVIEW_ROWS = 150;
+const EXP_CSV_STATUS = { new: 'New', skip: 'Already there', day: 'New day', error: 'Error' };
+const EXP_COLS_LABEL = ['Date', 'Item', 'Category', 'Amount', 'Who paid', 'How to split', 'Converted', 'Currency', 'FX Rate', 'Split details'];
+const _expModeLabel = m => ({ equal: 'Equal', exact: 'Exact', percent: 'Percent', shares: 'Shares' }[String(m || 'equal').toLowerCase()] || 'Equal');
 
 function expPreview(tr, grid, sheetMembers) {
   const trial = { currency: tr.currency, days: structuredClone(tr.days), members: structuredClone(tr.members), expenses: structuredClone(tr.expenses) };
@@ -552,14 +589,14 @@ function expApply(tr, grid, sheetMembers) {
 }
 
 function expPreviewHtml(res, fallback) {
-  const errs = res.rows.filter(x => x.status === 'error').length, shown = res.rows.slice(0, CSV_PREVIEW_ROWS);
+  const errs = res.rows.filter(x => x.status === 'error').length, shown = res.rows.slice(0, EXP_PREVIEW_ROWS);
   const sum = [
     `<b>${res.added}</b> ${t('new expenses')}`,
     res.newMembers.length ? `<b>+${res.newMembers.length}</b> ${t('new members')} (${esc(res.newMembers.join(', '))})` : '',
     res.skipped ? `<b>${res.skipped}</b> ${t('already there')}` : '',
     errs ? `<b>${errs}</b> ${t('rows with errors')}` : ''
   ].filter(Boolean).join(' · ');
-  const items = shown.map(x => `<li class="csv-row is-${x.status}"><span class="q-t">${esc(x.date || '—')}</span><span class="q-m"><b class="user-text">${esc(x.text)}</b>${x.detail ? `<small>${esc(x.detail)}</small>` : ''}</span><span class="csv-st">${t(CSV_STATUS[x.status])}</span></li>`).join('');
+  const items = shown.map(x => `<li class="csv-row is-${x.status}"><span class="q-t">${esc(x.date || '—')}</span><span class="q-m"><b class="user-text">${esc(x.text)}</b>${x.detail ? `<small>${esc(x.detail)}</small>` : ''}</span><span class="csv-st">${t(EXP_CSV_STATUS[x.status])}</span></li>`).join('');
   return `<h3 class="csv-h">${t('Preview')}</h3>
     ${fallback ? `<p class="field-hint csv-warn">${t('The file is not UTF-8; it was read as Big5. Check that the text looks right.')}</p>` : ''}
     <p class="csv-sum">${sum || t('No expenses found in the file.')}</p>
@@ -581,7 +618,7 @@ function expImportSheet(tr) {
         <li><b>${t('Import the filled-in file')}</b><small>${t('Choose the .xlsx (in Google Sheets: File → Download → Microsoft Excel) or a .csv. You see a preview before anything is saved.')}</small>
           <button type="button" data-exp="import">${t('Choose file')}</button></li></ol>
       <p class="field-hint"><button type="button" class="text-btn" data-exp="xlsx-sample">${t('Download sample Excel / Sheets template')}</button> ${t('shows filled-in sample expenses across categories and split types.')}</p>
-      <p class="field-hint">${t('Columns')}: ${EXP_XLSX_COLS.join(' · ')}. ${t('Importing only adds; matching expenses already in the trip are skipped.')}</p>
+      <p class="field-hint">${t('Columns')}: ${EXP_COLS_LABEL.join(' · ')}. ${t('Importing only adds; matching expenses already in the trip are skipped.')}</p>
       <div id="exp-preview"></div>`,
     onOpen: root => {
       const g = id => root.querySelector('#' + id);
@@ -593,16 +630,18 @@ function expImportSheet(tr) {
         const b = e.target.closest('button'); if (!b) return;
         switch (b.dataset.exp) {
           case 'import': {
-            const f = await csvPickFile(); if (!f) break;
+            if (window.__tpEnsureLegacyIo) await window.__tpEnsureLegacyIo();
+            const f = await window.csvPickFile(); if (!f) break;
             try {
-              if (/\.xlsx$/i.test(f.name)) { g('exp-preview').innerHTML = `<p class="field-hint">${t('Reading Excel…')}</p>`; const { grid, members } = await expXlsxReadFile(f); show(grid, members, false); break; }
-              const { text, fallback } = await csvReadFile(f), grid = csvParse(text); if (grid.length < 2) throw Error('The file has no expense rows.'); show(grid, [], fallback);
+              if (/\.xlsx$/i.test(f.name)) { g('exp-preview').innerHTML = `<p class="field-hint">${t('Reading Excel…')}</p>`; const { grid, members } = await window.expXlsxReadFile(f); show(grid, members, false); break; }
+              if (window.__tpEnsureLegacyIo) await window.__tpEnsureLegacyIo();
+              const { text, fallback } = await window.csvReadFile(f), grid = window.csvParse(text); if (grid.length < 2) throw Error('The file has no expense rows.'); show(grid, [], fallback);
             } catch (err) { pending = null; g('exp-preview').innerHTML = `<p class="csv-warn">${esc(t(err.message))}</p>`; }
             break;
           }
           case 'confirm': try { expApply(tr, pending.grid, pending.members); } catch (err) { toast(err.message); } break;
-          case 'xlsx-blank': expXlsxTemplateDownload(tr); break;
-          case 'xlsx-sample': expXlsxTemplateDownload(tr, true); break;
+          case 'xlsx-blank': if (window.__tpEnsureLegacyIo) await window.__tpEnsureLegacyIo(); window.expXlsxTemplateDownload(tr); break;
+          case 'xlsx-sample': if (window.__tpEnsureLegacyIo) await window.__tpEnsureLegacyIo(); window.expXlsxTemplateDownload(tr, true); break;
         }
       };
     }

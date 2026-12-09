@@ -322,25 +322,6 @@
     }
   }
 
-  /* 5. Re-entrancy-guarded MutationObserver on #app so every view gets enhanced on first paint */
-  let rafId = 0;
-  function scheduleEnhance() {
-    if (applying || rafId) return;
-    rafId = requestAnimationFrame(() => {
-      rafId = 0;
-      runAllEnhancements();
-    });
-  }
-
-  function startObserver() {
-    const app = document.getElementById('app');
-    if (app && !app.dataset.uxObserved) {
-      app.dataset.uxObserved = '1';
-      new MutationObserver(() => scheduleEnhance()).observe(app, { childList: true, subtree: true });
-    }
-    runAllEnhancements();
-  }
-
   document.addEventListener('click', e => {
     const ins = e.target.closest?.('[data-insert-day-after]');
     if (ins) {
@@ -367,10 +348,11 @@
   }, true);
 
   window.addEventListener('hashchange', () => { closeTimePopover(); setTimeout(runAllEnhancements, 40); });
+  window.addEventListener('tp:route-change', () => { closeTimePopover(); setTimeout(runAllEnhancements, 10); });
   window.addEventListener('langchange', () => { closeTimePopover(); setTimeout(runAllEnhancements, 20); });
   if (document.readyState === 'loading') {
-    window.addEventListener('DOMContentLoaded', startObserver);
+    window.addEventListener('DOMContentLoaded', () => setTimeout(runAllEnhancements, 40), { once: true });
   } else {
-    startObserver();
+    setTimeout(runAllEnhancements, 40);
   }
 })();

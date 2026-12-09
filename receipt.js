@@ -30,21 +30,7 @@ const RC_AUTO = 'eng+chi_sim+chi_tra+jpn';   // first pass when language is "Aut
 const RC_PDF = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js';
 const RC_PDF_WORKER = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
 let rcPdfLib;
-
-function receiptScanHtml() {
-  return `<div class="scan-box">
-    <div class="scan-row">
-      <label class="btn scan-btn"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M4 16v2a2 2 0 0 0 2 2h2M16 20h2a2 2 0 0 0 2-2v-2"/><path d="M7 12h10"/></svg><span>${t('Scan receipt(s)')}</span><input id="rc-file" type="file" accept="image/*,application/pdf,.pdf" multiple></label>
-      <select id="rc-lang" aria-label="${t('Auto-detect language')}"><option value="auto">${t('Auto-detect language')}</option>${Object.entries(RC_LANG).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select>
-    </div>
-    <div id="rc-bar"><i></i></div>
-    <p id="rc-status" class="muted" role="status"></p>
-    <div id="rc-view" class="rc-view" hidden>
-      <div class="rc-zoom" id="rc-zoom-box"><div class="rc-stage" id="rc-stage"><img id="rc-img" alt="${t('Receipt photo')}" draggable="false"><div class="rc-marks" id="rc-marks"></div></div></div>
-      <div class="rc-tools"><p id="rc-picked" class="rc-picked"></p><button type="button" id="rc-zoom" class="rc-zoom-btn" aria-pressed="false">${t('Zoom')}</button></div>
-    </div>
-  </div>`;
-}
+let lastPassRepairedCount = 0;
 
 function rcLoadPdf() {
   return rcPdfLib ||= new Promise((res, rej) => {
@@ -66,8 +52,7 @@ function rcLoad() {
   });
 }
 
-// Downscale, greyscale and boost contrast: faster OCR and better digits on thermal paper.
-// Returns the OCR canvas plus a colour preview of exactly the same size, so OCR boxes line up with the picture the person taps.
+// Downscale + min(R,G,B) ink-darkening + 2nd–92nd percentile stretch for thermal paper & handwritten slips.
 async function rcPrepare(file) {
   let bmp;
   try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { bmp = await createImageBitmap(file); }
@@ -77,12 +62,27 @@ async function rcPrepare(file) {
   bmp.close?.();
   const preview = await rcBlobUrl(c);
   const img = g.getImageData(0, 0, c.width, c.height), d = img.data;
-  for (let i = 0; i < d.length; i += 4) {
+  const hist = new Uint32Array(256);
+  const lum = new Uint8Array(d.length / 4);
+  for (let i = 0, j = 0; i < d.length; i += 4, j++) {
     const y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-    const v = Math.max(0, Math.min(255, (y - 128) * 1.5 + 128 + 10));
-    d[i] = d[i + 1] = d[i + 2] = v;
+    const m = Math.min(d[i], d[i + 1], d[i + 2]);
+    const v = Math.round(0.45 * y + 0.55 * m);
+    lum[j] = v;
+    hist[v]++;
+  }
+  const total = lum.length;
+  let acc = 0, lo = 0, hi = 255;
+  for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= total * 0.02) { lo = v; break; } }
+  acc = 0;
+  for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= total * 0.08) { hi = v; break; } }
+  const span = Math.max(40, hi - lo);
+  for (let i = 0, j = 0; i < d.length; i += 4, j++) {
+    const stretched = Math.max(0, Math.min(255, Math.round(((lum[j] - lo) / span) * 255)));
+    d[i] = d[i + 1] = d[i + 2] = stretched;
   }
   g.putImageData(img, 0, 0);
+  lastPassRepairedCount = 0;
   return { canvas: c, preview, w: c.width, h: c.height, lines: null };
 }
 const rcBlobUrl = c => new Promise(res => c.toBlob(b => res(b ? URL.createObjectURL(b) : c.toDataURL('image/jpeg', .85)), 'image/jpeg', .85));
@@ -196,16 +196,88 @@ const RC_CUR = [
   ['MXN', /\bMXN\b/g], ['BRL', /R\$|\bBRL\b/g], ['ZAR', /\bZAR\b/g], ['MOP', /\bMOP\b|澳門幣|澳门币/g], ['AED', /\bAED\b|د\.إ/g],
   ['ILS', /₪|\bILS\b|ש"ח/g], ['HUF', /\bHUF\b|\d\s?Ft\b/g], ['UAH', /₴|\bUAH\b|грн/gi], ['KHR', /៛|\bKHR\b/g], ['BDT', /৳|\bBDT\b/g]
 ];
+const RC_ISO_CODES = new Set([
+  'HKD', 'TWD', 'SGD', 'JPY', 'KRW', 'THB', 'MYR', 'CNY', 'RMB',
+  'USD', 'EUR', 'GBP', 'AUD', 'CAD', 'NZD', 'IDR', 'VND', 'PHP', 'INR', 'MOP', 'CHF'
+]);
+const RC_DOLLAR_CURS = new Set(['HKD', 'TWD', 'SGD', 'USD', 'AUD', 'CAD', 'NZD']);
+const RC_YEN_YUAN_CURS = new Set(['JPY', 'CNY']);
+const RC_HW_MAP = {
+  O: '0', o: '0', D: '0', Q: '0', 'Ø': '0', 'θ': '0',
+  l: '1', I: '1', '|': '1', '!': '1',
+  Z: '2', z: '2', A: '4', H: '4', S: '5', s: '5',
+  G: '6', b: '6', T: '7', F: '7', t: '7', B: '8', g: '9', q: '9'
+};
+const rcMapHw = tok => tok.replace(/[OoDQØθlI|!ZzAHSsGbTFtBgq]/g, ch => RC_HW_MAP[ch] || ch);
+const RC_VALID_NUM = /^(?:\d{1,3}(?:[.,'’ ]\d{3})*(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)$/;
+const rcNormSpaceThousands = s => s.replace(/(\d) (\d{3})\b/g, '$1,$2');
+const RC_NUM_CH = '0-9OoDQØθlI|!ZzAHSsGbTFtBgq';
+const RC_CUR_PREFIX_RE = new RegExp(
+  `((?:HK\\s?\\$|NT\\s?\\$|US\\s?\\$|S\\s?\\$|A\\s?\\$|MOP\\s?\\$?|[¥￥$€£₩฿₫₹₱]|\\b(?:RMB|CNY|JPY|HKD|TWD|KRW|THB|SGD|MYR|USD|EUR|GBP|AUD|CAD|NZD|Rp\\.?)\\b|\\bRM(?!B\\b))\\s?)([${RC_NUM_CH}][${RC_NUM_CH}.,'’]*(?: [${RC_NUM_CH}]{3}(?:[.,][${RC_NUM_CH}]{1,2})?)?)`,
+  'g'
+);
+const RC_CUR_SUFFIX_RE = new RegExp(
+  `(?<![A-Za-z])([${RC_NUM_CH}][${RC_NUM_CH}.,'’]*(?: [${RC_NUM_CH}]{3}(?:[.,][${RC_NUM_CH}]{1,2})?)?)(\\s?(?:円|元|圓|圆|块|塊|원|บาท|\\/-|\\/=-|—|~|也|整|正))(?![A-Za-z])`,
+  'g'
+);
+const RC_MIXED_NUM_RE = new RegExp(
+  `(?<![A-Za-z])[${RC_NUM_CH}][${RC_NUM_CH}.,'’]*(?: [${RC_NUM_CH}]{3}(?:[.,][${RC_NUM_CH}]{1,2})?)?(?![A-Za-z])`,
+  'g'
+);
+const RC_CN_Y_RE = new RegExp(`(?<![A-Za-z])Y([${RC_NUM_CH}][${RC_NUM_CH}.,'’]*)`, 'g');
+
+function rcRepairHandwrittenLine(line) {
+  let s = String(line || '');
+  if (/[\u4e00-\u9fff]/.test(s)) {
+    s = s.replace(RC_CN_Y_RE, (m, tok) => {
+      if (RC_ISO_CODES.has(tok.toUpperCase())) return m;
+      const rep = rcMapHw(tok);
+      return RC_VALID_NUM.test(rep) ? '¥' + rcNormSpaceThousands(rep) : m;
+    });
+  }
+  s = s.replace(RC_CUR_PREFIX_RE, (m, prefix, tok) => {
+    if (RC_ISO_CODES.has(tok.split(/\s/)[0].toUpperCase())) return m;
+    const rep = rcMapHw(tok);
+    return RC_VALID_NUM.test(rep) ? prefix + rcNormSpaceThousands(rep) : m;
+  });
+  s = s.replace(RC_CUR_SUFFIX_RE, (m, tok, sfx) => {
+    if (RC_ISO_CODES.has(tok.split(/\s/)[0].toUpperCase())) return m;
+    const rep = rcMapHw(tok);
+    return RC_VALID_NUM.test(rep) ? rcNormSpaceThousands(rep) + sfx : m;
+  });
+  s = s.replace(RC_MIXED_NUM_RE, tok => {
+    if (!/\d/.test(tok) || RC_ISO_CODES.has(tok.split(/\s/)[0].toUpperCase())) return tok;
+    const rep = rcMapHw(tok);
+    return RC_VALID_NUM.test(rep) ? rcNormSpaceThousands(rep) : tok;
+  });
+  return s;
+}
+
 function rcCurrency(text, lang, tripCur) {
+  if (/微信支付|支付宝|支付成功|交易成功|账单详情|美团|滴滴出行/.test(text || '')) {
+    return { code: 'CNY', sure: true };
+  }
   const hits = RC_CUR.map(([code, re]) => [code, (text.match(re) || []).length]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
   if (hits.length) return { code: hits[0][0], sure: true };
   const n = re => (text.match(re) || []).length;
-  if (n(/[¥￥]/g) || (lang === 'zh-Hans' && n(/元/g))) return { code: lang === 'zh-Hans' || (lang.startsWith('zh') && !n(/円/g)) ? 'CNY' : 'JPY', sure: lang === 'ja' };
-  if (lang === 'zh-Hant' && n(/元/g)) return { code: 'TWD', sure: false };
-  if (n(/\$/g)) return { code: lang === 'zh-Hant' ? 'HKD' : 'USD', sure: false };
-  const usual = RC_LANG[lang]?.[2];
-  if (usual) return { code: usual, sure: false };
-  return null;
+  let res = null;
+  if (n(/[¥￥]/g) || (lang === 'zh-Hans' && n(/元/g))) res = { code: lang === 'zh-Hans' || (lang.startsWith('zh') && !n(/円/g)) ? 'CNY' : 'JPY', sure: lang === 'ja' };
+  else if (lang === 'zh-Hant' && n(/元/g)) res = { code: 'TWD', sure: false };
+  else if (n(/\$/g)) res = { code: lang === 'zh-Hant' ? 'HKD' : 'USD', sure: false };
+  else {
+    const usual = RC_LANG[lang]?.[2];
+    if (usual) res = { code: usual, sure: false };
+  }
+  const tc = (tripCur || '').toUpperCase();
+  if (res && !res.sure && tc) {
+    if (RC_DOLLAR_CURS.has(res.code) && RC_DOLLAR_CURS.has(tc) && /\$/g.test(text || '') && !/HK\$|NT\$|US\$|S\$|A\$|C\$|NZ\$/i.test(text || '')) {
+      return { code: tc, sure: false };
+    }
+    if (RC_YEN_YUAN_CURS.has(res.code) && RC_YEN_YUAN_CURS.has(tc) && /[¥￥]/.test(text || '') && lang !== 'ja' && lang !== 'zh-Hans') {
+      return { code: tc, sure: false };
+    }
+  }
+  return res;
 }
 
 /* ---------- amounts ----------
@@ -256,8 +328,11 @@ const RC_INCL = /incl(?:uding|\.)?\s*(?:vat|tax|gst|mwst)|inkl\.?\s*(?:mwst|ust)
 
 // Clean one OCR / PDF fragment so the dictionary can match it: full-width -> ASCII, local digits, typical OCR letter/digit swaps inside words.
 function rcClean(text) {
-  return rcDigits(String(text).normalize('NFKC'))
+  const base = rcDigits(String(text).normalize('NFKC'))
     .replace(/(?<=[A-Za-z])0|0(?=[a-z])/g, 'o').replace(/(?<=[a-z])[|!1](?=[a-z])/gi, 'l');
+  const fixed = rcRepairHandwrittenLine(base);
+  if (fixed !== base) lastPassRepairedCount++;
+  return fixed;
 }
 // Which kind of label is this text?
 function rcKind(text) {
@@ -374,6 +449,42 @@ function rcParseLines(lines) {
     if (!prev || prev.final < s) best.set(t.val, t);
   }
   const list = [...best.values()].filter(t => t.kind !== 'count').sort((a, b) => b.final - a.final || b.val - a.val).map(t => ({ ...t, score: t.final }));
+  const fullText = lines.map(l => l.text || '').join('\n');
+  const hasChange = /找零|找续|找續|お釣り|おつり|\bchange\b/i.test(fullText);
+  const isEpay = /微信支付|支付宝|支付成功|交易成功|账单详情|美团|滴滴/.test(fullText);
+  const cashVals = [], changeVals = [];
+  lines.forEach(l => {
+    const txt = l.text || '';
+    const nums = [...txt.matchAll(/\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?/g)]
+      .map(m => parseFloat(m[0].replace(/,/g, '')))
+      .filter(v => v > 0 && v < 1e7);
+    if (!nums.length) return;
+    const last = nums[nums.length - 1];
+    if (/找零|找续|找續|お釣り|おつり|\bchange\b/i.test(txt)) changeVals.push(last);
+    else if (/现金|現金|收现|收現|お預り|お預かり|\bcash\b|\btender/i.test(txt)) cashVals.push(last);
+  });
+  const impliedTotals = [];
+  for (const c of cashVals) for (const ch of changeVals) if (c > ch) impliedTotals.push(Math.round((c - ch) * 100) / 100);
+  for (const item of list) {
+    const lbl = item.label || '';
+    if (!hasChange && /实收|實收/.test(lbl)) item.score += 13.5;
+    if (/小写|小寫/.test(lbl)) item.score += 6.5;
+    if (isEpay && /^\s*-\s*\d+(?:\.\d{1,2})?\s*$/.test(lbl)) item.score += 7.5;
+    if (/=\s*[¥￥$A-Za-z]*\s*\d/.test(lbl)) item.score += 2.0;
+    if (impliedTotals.some(v => near(v, item.val))) item.score += 2.5;
+  }
+  list.sort((a, b) => b.score - a.score || b.val - a.val);
+  if (lastPassRepairedCount >= 2 && typeof document !== 'undefined') {
+    setTimeout(() => {
+      const st = document.getElementById('rc-status');
+      if (st && st.textContent && !/verify|核對/i.test(st.textContent)) {
+        const zh = window.language === 'zh';
+        st.textContent += zh
+          ? ' · 手寫數字辨識 — 請核對或點選收據上的總額'
+          : ' · Handwritten scan — please verify or tap the total on the photo';
+      }
+    }, 120);
+  }
   const strong = new Set(tokens.filter(t => t.kind === 'due' || t.kind === 'total').map(t => t.val));
   list.multi = new Set(tokens.filter(t => (t.kind === 'due' || t.kind === 'total') && !t.cn).map(t => t.li)).size >= 2 && strong.size >= 2 && ![...strong].every(v => payVals.has(v));
   list.tokens = tokens.filter(t => t.bbox && t.kind !== 'count');

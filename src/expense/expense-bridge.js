@@ -281,6 +281,7 @@ function enhanceExpensesList() {
 }
 
 async function handlePdfReceipt(file, setStatus) {
+  if (typeof window.__tpEnsureLegacyOcr === 'function') await window.__tpEnsureLegacyOcr();
   if (typeof window.rcPreparePdf !== 'function') return false;
   setStatus('Reading PDF receipt…');
   emitScanProgress('scanning', 'Reading PDF receipt…');

@@ -42,7 +42,7 @@ const FASHION_CATALOG = [
   F('t_109', 'Tokyo', 'Shibuya', 'SHIBUYA109', 'SHIBUYA109 渋谷', [35.6595, 139.6987], ['gyaru', 'girly', 'jirai', 'shoes', 'bags', 'jewels', 'hair'],
     'Gyaru and girly trend brands on many floors. Closed Jan 1.', 'SHIBUYA109', '辣妹及少女系潮流品牌。1 月 1 日休息。', { trip: 'shibuya109' }),
   F('t_parco_shibuya', 'Tokyo', 'Shibuya', 'Shibuya PARCO', '渋谷パルコ', [35.6620, 139.6987], ['select', 'girly', 'shoes', 'bags', 'jewels'],
-    'Designer and select shops; Pokémon Center on 6F.', '澀谷 PARCO', '設計師及選物店；6 樓有寶可夢中心。', { chain: 'parco', trip: 'shibuya_parco' }),
+    'Designer and select shops, plus a pop-culture floor on 6F.', '澀谷 PARCO', '設計師及選物店；6 樓有多間流行文化專門店。', { chain: 'parco' }),
   F('t_miyashita', 'Tokyo', 'Shibuya', 'MIYASHITA PARK', 'MIYASHITA PARK', [35.6618, 139.7020], ['select', 'shoes'],
     'Rooftop-park mall: select shops and sneakers.', 'MIYASHITA PARK', '天台公園商場：選物店及球鞋。'),
   F('t_scramble', 'Tokyo', 'Shibuya', 'Shibuya Scramble Square', '渋谷スクランブルスクエア', [35.6584, 139.7022], ['select', 'office', 'jewels'],
@@ -96,7 +96,7 @@ const FASHION_CATALOG = [
 
   // ---------------- Tokyo · Ikebukuro ----------------
   F('t_alpa', 'Tokyo', 'Ikebukuro', 'Sunshine City ALPA', 'サンシャインシティ アルパ', [35.7292, 139.7187], ['basics', 'girly', 'jirai', 'cosplay'],
-    'Big mall with teen-to-20s brands; Pokémon Center Mega Tokyo is here.', '太陽城 ALPA', '大型商場，年輕品牌多；寶可夢中心 Mega Tokyo 在此。'),
+    'Big mall with teen-to-20s brands and specialty character shops.', '太陽城 ALPA', '大型商場，年輕品牌及多間主題商店集中於此。'),
   F('t_parco_ikebukuro', 'Tokyo', 'Ikebukuro', 'Ikebukuro PARCO', '池袋パルコ', [35.7302, 139.7114], ['girly', 'select', 'jirai', 'bags', 'jewels'],
     'Fashion building at the east exit.', '池袋 PARCO', '東口時裝大樓。', { chain: 'parco', trip: 'ikebukuro_parco' }),
   F('t_lumine_ikebukuro', 'Tokyo', 'Ikebukuro', 'LUMINE Ikebukuro', 'ルミネ池袋', [35.7284, 139.7104], ['girly', 'select', 'office'],

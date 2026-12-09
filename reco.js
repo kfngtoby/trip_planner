@@ -47,15 +47,19 @@ function dayWhere(tr, d) {
 }
 // The day the recommendations are for.
 function recoDay(tr) {
-  const picked = tr.days.find(d => d.id === mapDay); if (picked) return picked;
-  const today = todayDay(tr), wk = /^w\d+$/.test(mapDay) ? weekDays(tr, +mapDay.slice(1)) : null;
+  const md = window.mapDay || '';
+  const picked = tr.days.find(d => d.id === md); if (picked) return picked;
+  const today = todayDay(tr), wk = /^w\d+$/.test(md) ? weekDays(tr, +md.slice(1)) : null;
   if (today && (!wk || wk.includes(today))) return today;
   return (wk && wk[0]) || today || tr.days[0] || null;
 }
 
 /* ---------- catalogue ---------- */
 function extraCatalog() { try { return JSON.parse(localStorage.getItem(EXTRA_KEY)) || []; } catch { return []; } }
-function allCatalog() { return [...FASHION_CATALOG, ...extraCatalog()]; }
+function allCatalog() {
+  const backups = typeof window.__tpBackupSpotsForCatalog === 'function' ? window.__tpBackupSpotsForCatalog() : [];
+  return [...backups, ...FASHION_CATALOG, ...extraCatalog()];
+}
 const normName = s => String(s || '').toLowerCase().replace(/\s*[(（].*?[)）]/g, '').replace(/[\s　·・\-–_.,'’&]/g, '');
 // Chain key for a live result: brand tag, else the name without the branch part ("ユニクロ 原宿店" → "ユニクロ").
 // Same company written different ways (English / katakana) → one key, so a chain is never suggested twice.
@@ -146,7 +150,7 @@ function xhsPanel(kw) {
     } });
 }
 const fmtDist = km => km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(km < 10 ? 1 : 0)} km`;
-const zhMode = () => typeof language !== 'undefined' && language === 'zh';
+const zhMode = () => window.language === 'zh';
 const recoName = it => zhMode() && it.zh?.name ? it.zh.name : it.name;
 const recoNote = it => zhMode() && it.zh?.note ? it.zh.note : it.note;
 
@@ -190,7 +194,7 @@ function recoHtml(tr) {
         <button type="button" class="btn xhs" data-xhs-kw="${esc(`${it.name} ${CITY_XHS[it.city || ctx.city] || ''}`.trim())}">小红书</button></div></li>`;
   return `<div class="reco">
     <div class="reco-head"><div class="reco-title">${head}</div>${seg}</div>
-    ${ctx.kind === 'day' && mapDay === 'all' ? `<p class="hint">${t('Pick a week and slide to a day to change the shops.')}</p>` : ''}
+    ${ctx.kind === 'day' && window.mapDay === 'all' ? `<p class="hint">${t('Pick a week and slide to a day to change the shops.')}</p>` : ''}
     ${list.length ? `<ol class="reco-list">${shown.map(row).join('')}</ol>${list.length > max ? `<button type="button" class="text-btn" data-reco-more>${t('Show all')} (${list.length})</button>` : ''}`
       : `<p class="hint">${ctx.center ? (curated.length ? t('Your plan already has every saved shop here. Try “More nearby”.') : t('No saved shops here yet. Try “More nearby”.')) : t('This day has no map location yet. Add a place with a location, or set the day’s Area (e.g. Tokyo).')}</p>`}
     ${live.length ? `<h4 class="reco-sub">${t('More nearby · OpenStreetMap')}</h4><ol class="reco-list">${live.slice(0, reco.showAll ? 60 : 12).map(row).join('')}</ol>` : liveOn ? `<p class="hint">${t('No other shops found nearby.')}</p>` : ''}
@@ -231,9 +235,12 @@ function drawRecoMarkers(tr) {
 function recoFind(id) { return allCatalog().find(x => x.id === id) || (reco.live || []).find(x => x.id === id); }
 
 function wireReco(box, tr) {
+  if (!box || box.dataset.recoWired === '1') return;
+  box.dataset.recoWired = '1';
   box.addEventListener('click', async e => {
     const b = e.target.closest('[data-reco-mode],[data-reco-add],[data-reco-live],[data-reco-more],[data-reco-import],[data-xhs-kw]'); if (!b) return;
     e.stopPropagation();
+    const curTr = (typeof trip === 'function' ? trip() : null) || tr;
     if (b.dataset.xhsKw) return xhsPanel(b.dataset.xhsKw);
     if (b.dataset.recoMode === 'day') { reco.mode = 'day'; renderFashionGuide(); }
     else if (b.dataset.recoMode === 'gps') {
@@ -250,10 +257,10 @@ function wireReco(box, tr) {
         renderFashionGuide();
       }
     }
-    else if (b.dataset.recoAdd) addReco(tr, b.dataset.recoAdd);
+    else if (b.dataset.recoAdd) addReco(curTr, b.dataset.recoAdd);
     else if (b.hasAttribute('data-reco-more')) { reco.showAll = true; renderFashionGuide(); }
     else if (b.hasAttribute('data-reco-live')) {
-      const ctx = recoContext(tr); if (!ctx?.center) return;
+      const ctx = recoContext(curTr); if (!ctx?.center) return;
       reco.liveBusy = true; renderFashionGuide();
       try { reco.live = await liveSearch(ctx.center, ctx.kind === 'gps' ? 1200 : 1500); reco.liveKey = liveKeyOf(ctx); }
       catch (err) { toast(err.message || 'Live shop search is busy. Try again in a minute.'); }
@@ -265,6 +272,7 @@ function wireReco(box, tr) {
 }
 
 function addReco(tr, id) {
+  if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
   const it = recoFind(id); if (!it) return;
   const ctx = recoContext(tr), day = ctx?.day;
   const spotData = {
@@ -321,6 +329,8 @@ async function importShopList(input) {
 
 // Import from pasted 小红书 text, screenshots (read on this phone with OCR) or a JSON list. Nothing is sent to 小红书.
 function importSheet() {
+  const tr = typeof trip === 'function' ? trip() : null;
+  if (tr && typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
   let found = [];
   openSheet({ title: 'Import shop list', submit: null, body: `
     <label>${t('Paste note text or a JSON list')}<textarea id="im-text" rows="6" placeholder="📍 店名｜…&#10;地址：东京都…"></textarea></label>
@@ -345,7 +355,8 @@ function importSheet() {
         if (useAi) { st.textContent = t('Thinking…'); aiPlaces = await aiExtractPlaces(text, $q('#im-shots').files); }
         else for (const f of [...$q('#im-shots').files]) {
           st.textContent = t('Reading screenshot…') + ' ' + f.name;
-          const T = await lcLoadT(), res = await T.recognize(await lcShrink(f, 1800), 'chi_sim+chi_tra+jpn+eng');
+          if (window.__tpEnsureLegacyOcr) await window.__tpEnsureLegacyOcr();
+          const T = await window.lcLoadT(), res = await T.recognize(await window.lcShrink(f, 1800), 'chi_sim+chi_tra+jpn+eng');
           text += '\n' + (res.data.text || '').replace(/(?<=[\u3000-\u9fff]) (?=[\u3000-\u9fff])/g, '');
         }
         if (!useAi && !text.trim()) { st.textContent = t('Paste text or add a screenshot first.'); return; }

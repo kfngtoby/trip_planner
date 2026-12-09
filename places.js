@@ -8,7 +8,7 @@ let lastWeek = 0; // the week shown on the week button (arrow cycles it)
 const activeCats = new Set(); // categories switched on in the Overview legend (empty = show every category)
 
 function destroyMap() {
-  if (typeof reco !== 'undefined') reco.layer = null;
+  if (window.reco) window.reco.layer = null;
   pickCallback = null;
   activeSpotId = null;
   routeMode = false;
@@ -41,13 +41,14 @@ function renderLegend() {
   [...activeCats].forEach(k => { if (!present.includes(k)) activeCats.delete(k); });
   const findIco = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5 13.8 13.8 8.5 15.5 10.2 10.2 15.5 8.5z"/></svg>';
   const addIco = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
-  const findBtn = `<button type="button" class="cat-act find-nearby" data-find="shop">${findIco}<span>${discoveryLabel('Find Nearby', '搜尋附近')}</span></button>`;
+  const zh = typeof language !== 'undefined' && language === 'zh';
+  const findBtn = `<button type="button" class="cat-act find-nearby" data-find="shop">${findIco}<span>${zh ? '搜尋附近' : 'Find Nearby'}</span></button>`;
   const addBtn = `<button type="button" class="cat-act add-place" data-add-place>${addIco}<span>${t('Add place')}</span></button>`;
   el.innerHTML = findBtn + addBtn + present.map(k => {
     const on = activeCats.has(k);
     return `<button type="button" class="cat-chip" data-cat="${k}" aria-pressed="${on}" style="--c:${CATS[k].color}">
       <b class="cat-badge">${catIcon(k, 14)}</b><span class="cat-name">${esc(CATS[k].label)}</span><small>${base.filter(s => s.cat === k).length}</small></button>`;
-  }).join('') + `${present.length ? `<button type="button" class="cat-act ghost" data-cat-none ${activeCats.size ? '' : 'disabled'}>${discoveryLabel('Clear', '清除')}</button>` : ''}`;
+  }).join('') + `${present.length ? `<button type="button" class="cat-act ghost" data-cat-none ${activeCats.size ? '' : 'disabled'}>${zh ? '清除' : 'Clear'}</button>` : ''}`;
 }
 
 const spotDayTags = (tr, s) => s.days.map(did => { const i = tr.days.findIndex(d => d.id === did); return i < 0 ? '' : `<span class="tag" style="--c:${dayColor(tr, did)}">${typeof language !== 'undefined' && language === 'zh' ? `第 ${i + 1} 天` : `Day ${i + 1}`}</span>`; }).join('');
@@ -80,7 +81,20 @@ function placeDetail(tr, s) {
 function renderFashionGuide() {
   const el = $('#fashion-guide'); if (!el) return;
   const tr = trip();
-  if (!activeCats.has('fashion') && !activeSubs.size) { el.innerHTML = ''; el.hidden = true; drawRecoMarkers(tr); return; }
+  if (!activeCats.has('fashion') && !activeSubs.size) {
+    el.innerHTML = ''; el.hidden = true;
+    window.drawRecoMarkers?.(tr);
+    return;
+  }
+  if (typeof window.recoHtml !== 'function') {
+    el.hidden = false;
+    el.innerHTML = `<p class="hint">${t('Searching…')}</p>`;
+    window.__tpEnsureLegacyFashion?.().then(() => {
+      if (typeof window.wireReco === 'function') window.wireReco(el, tr);
+      renderFashionGuide();
+    });
+    return;
+  }
   el.hidden = false;
   const zh = typeof language !== 'undefined' && language === 'zh';
   const count = k => tr.spots.filter(s => (s.subs || []).includes(k)).length;
@@ -98,9 +112,9 @@ function renderFashionGuide() {
       ${v.tokyo ? `<p><span>${t('In Tokyo')}</span>: ${esc(zh && v.tokyo_zh ? v.tokyo_zh : v.tokyo)}</p>` : ''}
       <p class="fg-tip">${esc(zh && v.tip_zh ? v.tip_zh : v.tip)}</p>
       <a class="btn" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/search/?api=1&query=${q}">${t('Find nearby in Google Maps')}</a></div>`; }).join('');
-  el.innerHTML = `${recoHtml(tr)}<h3>${t('Not sure what to look for? Pick a style')}</h3>${starters}${chips}${cards}
+  el.innerHTML = `${window.recoHtml(tr)}<h3>${t('Not sure what to look for? Pick a style')}</h3>${starters}${chips}${cards}
     ${activeSubs.size ? `<button type="button" class="fg-clear" data-sub-clear>${t('Clear styles')}</button>` : ''}`;
-  drawRecoMarkers(tr);
+  window.drawRecoMarkers?.(tr);
 }
 
 function overviewDay(tr) {
@@ -138,8 +152,8 @@ function renderMapTab() {
   renderWeekBar();
   $('#week-bar').onclick = e => {
     const b = e.target.closest('[data-week],[data-pos]'); if (!b) return;
-    if (b.dataset.week) { if (mapDay === b.dataset.week) return; mapDay = b.dataset.week; reco.showAll = false; renderWeekBar(); refreshPlaces(true); return; }
-    mapDay = sliderDayAt(tr, +b.dataset.pos); reco.showAll = false; updateSliderMarks(); refreshPlaces(true);
+    if (b.dataset.week) { if (mapDay === b.dataset.week) return; mapDay = b.dataset.week; if (window.reco) window.reco.showAll = false; renderWeekBar(); refreshPlaces(true); return; }
+    mapDay = sliderDayAt(tr, +b.dataset.pos); if (window.reco) window.reco.showAll = false; updateSliderMarks(); refreshPlaces(true);
   };
   $('#week-bar').oninput = e => {
     if (e.target.id !== 'day-range') return;
@@ -147,7 +161,7 @@ function renderMapTab() {
     updateSliderMarks(); refreshPlaces(false);
   };
   $('#week-bar').onchange = e => { if (e.target.id === 'day-range') fitMap(); };
-  wireReco($('#fashion-guide'), tr);
+  if (typeof window.wireReco === 'function') window.wireReco($('#fashion-guide'), tr);
   $('#fashion-guide').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.starter) { activeSubs.clear(); FASHION_STARTERS[+b.dataset.starter].subs.forEach(k => activeSubs.add(k)); activeCats.add('fashion'); }
@@ -159,7 +173,7 @@ function renderMapTab() {
   $('#cat-legend').onclick = e => {
     const b = e.target.closest('button'); if (!b || b.disabled) return;
     if (b.dataset.cat) { activeCats.has(b.dataset.cat) ? activeCats.delete(b.dataset.cat) : activeCats.add(b.dataset.cat); if (!activeCats.has('fashion')) activeSubs.clear(); }
-    else if (b.dataset.find) { const d = overviewDay(tr); if (!d) { toast(t('Add a day first')); return; } discover(tr, d.id, b.dataset.find); return; }
+    else if (b.dataset.find) { const d = overviewDay(tr); if (!d) { toast(t('Add a day first')); return; } window.discover?.(tr, d.id, b.dataset.find); return; }
     else if (b.hasAttribute('data-add-place')) { if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return; simpleAdd(); return; }
     else if (b.hasAttribute('data-cat-none')) { activeCats.clear(); activeSubs.clear(); }
     else return;
@@ -409,14 +423,21 @@ function placeForm(id, draft) {
       root.querySelector('[name=cat]').addEventListener('change', e => { root.querySelector('.sub-pick').hidden = e.target.value !== 'fashion'; });
 
       const gm = root.querySelector('[name=gmaps]');
-      const onLink = () => {
+      const onLink = async () => {
         const v = gm.value.trim(), hint = root.querySelector('#gmaps-hint'); if (!v) { hint.textContent = ''; return; }
-        const p = parseGmapsLink(v);
+        let p = parseGmapsLink(v);
+        if (!Number.isFinite(p.lat) && (p.isShort || p.provider === 'apple') && window.__tpGeoEngine?.resolveMapLink) {
+          hint.textContent = t('Identifying…');
+          try {
+            const res = await window.__tpGeoEngine.resolveMapLink(v);
+            if (res && Number.isFinite(res.lat)) p = res;
+          } catch {}
+        }
         if (Number.isFinite(p.lat)) { setCoords(p.lat, p.lon); hint.textContent = '✓'; }
         else hint.textContent = p.isShort ? t('Short links open the exact place in Google Maps, but the map pin needs a location: search the name above or pick on map.') : '';
         if (p.name && !root.querySelector('[name=name]').value.trim()) root.querySelector('[name=name]').value = p.name;
       };
-      gm.addEventListener('change', onLink); gm.addEventListener('paste', () => setTimeout(onLink));
+      gm.addEventListener('change', onLink); gm.addEventListener('paste', () => setTimeout(onLink, 30));
 
       const runFind = async () => {
         const q = root.querySelector('#find-q').value.trim() || root.querySelector('[name=name]').value.trim(), list = root.querySelector('#find-results');
@@ -485,46 +506,69 @@ function placeForm(id, draft) {
   });
 }
 
-/* ---------- Add place: Simple / Detailed ----------
-   Simple  = paste one link (Google Maps or Xiaohongshu, or the app's share text). Name, category and
-             location are detected; the day defaults to the day chip that is active in Overview.
-   Detailed = the full forms: Google Maps / manual editor, and the Xiaohongshu note-text import. */
-const GMAPS_RE = /https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.)?google\.[a-z.]+\/maps|maps\.google\.[a-z.]+)[^\s，。！!）)"'】]*/i;
+/* ---------- Add place: Unified Quick Paste / Manual / Photo ----------
+   Quick Paste accepts Google Maps links (mobile short & web), Apple Maps links, raw coords,
+   Xiaohongshu share text, or plain place names — with 1-tap clipboard paste. */
+const GMAPS_RE = /https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|g\.co\/(?:kgs|maps)|maps\.apple\.com|(?:www\.)?google\.[a-z.]+\/maps|maps\.google\.[a-z.]+)[^\s，。！!）)"'】]*/i;
 const XHS_RE = /https?:\/\/(?:www\.)?(?:xiaohongshu\.com|xhslink\.com)\/[^\s，。！!）)"'】]+/i;
 
-function addHeader(tab, src) {
-  const tabs = [['simple', 'Simple'], ['detailed', 'Detailed']], srcs = [['gmaps', 'Google Maps / manual'], ['xhs', 'Xiaohongshu']];
-  const simple = [['link', 'Google Maps link'], ['photo', 'Photo'], ['text', '小红书 text']];
-  return `<div class="add-head"><div class="segment" role="tablist">${tabs.map(([k, l]) => `<button type="button" role="tab" data-add-tab="${k}" aria-pressed="${tab === k}">${t(l)}</button>`).join('')}</div>
-    ${tab === 'simple' ? `<div class="pills" role="group">${simple.map(([k, l]) => `<button type="button" data-sa-src="${k}" aria-pressed="${src === k}">${t(l)}</button>`).join('')}</div>` : ''}
-    ${tab === 'detailed' ? `<div class="pills" role="group">${srcs.map(([k, l]) => `<button type="button" data-add-src="${k}" aria-pressed="${src === k}">${t(l)}</button>`).join('')}</div>` : ''}</div>`;
+function addHeader(mode = 'quick') {
+  const active = mode === 'detailed' || mode === 'manual' ? 'manual' : mode === 'photo' ? 'photo' : 'quick';
+  const zh = typeof language !== 'undefined' && language === 'zh';
+  const tabs = [
+    ['quick', zh ? '快速貼上' : 'Quick Paste'],
+    ['manual', zh ? '手動編輯' : 'Manual'],
+    ['photo', zh ? '相片定位' : 'Photo']
+  ];
+  return `<div class="add-head"><div class="segment" role="tablist">${tabs.map(([k, l]) =>
+    `<button type="button" role="tab" data-add-mode="${k}" aria-pressed="${active === k}">${l}</button>`).join('')}</div></div>`;
 }
 function wireAddHeader(root) {
-  root.querySelectorAll('[data-add-tab]').forEach(b => b.onclick = () => b.dataset.addTab === 'simple' ? simpleAdd() : placeForm());
-  root.querySelectorAll('[data-add-src]').forEach(b => b.onclick = () => b.dataset.addSrc === 'xhs' ? xhsImport() : placeForm());
-  root.querySelectorAll('[data-sa-src]').forEach(b => b.onclick = () => simpleAdd(b.dataset.saSrc));
+  root.querySelectorAll('[data-add-mode]').forEach(b => b.onclick = () => {
+    const m = b.dataset.addMode;
+    if (m === 'manual') placeForm();
+    else simpleAdd(m);
+  });
 }
 
-// Best-guess type for a place from its name / text. Themed places (Slowpoke) first, then the shared classifier in store.js
-// (stations -> Train, airports -> Flight, hotels -> Hotel & stay, cafés -> Food & drink, ...). Unknown names are Sights & culture.
+// Best-guess type for a place from its name / text using shared classifier in store.js.
 function guessCat(text) {
-  const x = String(text || '').toLowerCase();
-  if (/ヤドン|呆呆獸|呆呆兽|slowpoke|yadon/.test(x)) return 'slowpoke';
   return guessStopCat(text, { name: String(text || '') });
 }
 const cityOf = label => (label || '').split(',').map(z => z.trim()).find((z, i) => i > 0 && /[市町村区]|city|ward/i.test(z)) || '';
 
-// Turn whatever was pasted into a list of candidate places (name, category, location).
-async function identifyPlaces(text, onStep) {
+// Turn whatever was pasted into candidate places (supports Apple Maps, Google Maps, short links, raw coords, Xiaohongshu, plain names).
+async function identifyPlaces(text, onStep, ctx = {}) {
+  const trimmed = String(text || '').trim();
+  const rawCoord = trimmed.match(/^\s*(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})\s*$/);
   const gm = text.match(GMAPS_RE), xh = text.match(XHS_RE);
   const lines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l && !/^https?:/i.test(l));
   let places = [], link = '', gmaps = '';
-  if (gm) {
+
+  if (rawCoord) {
+    places = [{ name: lines[0] || `Pin (${Number(rawCoord[1]).toFixed(4)}, ${Number(rawCoord[2]).toFixed(4)})`, address: '', note: '', lat: Number(rawCoord[1]), lon: Number(rawCoord[2]) }];
+  } else if (gm) {
     gmaps = gm[0];
-    const g = parseGmapsLink(gmaps);
-    // Google's share text is "Name / address / link", so use the lines above the link when the URL has no name.
+    let g = parseGmapsLink(gmaps);
     const before = text.slice(0, text.indexOf(gmaps)).split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-    places = [{ name: g.name || before[0] || '', address: !g.name && before[1] ? before[1] : '', note: '', lat: g.lat ?? NaN, lon: g.lon ?? NaN }];
+    if (!Number.isFinite(g.lat) && (g.isShort || g.provider === 'apple') && window.__tpGeoEngine?.resolveMapLink) {
+      try {
+        if (onStep) onStep('resolving');
+        const resolved = await window.__tpGeoEngine.resolveMapLink(gmaps);
+        if (resolved && (Number.isFinite(resolved.lat) || resolved.name)) {
+          g = { ...g, ...resolved };
+          if (resolved.finalUrl) gmaps = resolved.finalUrl;
+        }
+      } catch {}
+    }
+    places = [{
+      name: g.name || before[0] || '',
+      address: g.address || (!g.name && before[1] ? before[1] : ''),
+      note: '',
+      lat: g.lat ?? NaN,
+      lon: g.lon ?? NaN,
+      shortUnresolved: Boolean(g.isShort && !Number.isFinite(g.lat))
+    }];
   } else if (xh || /[📍📌]|地址|店名/.test(text)) {
     link = xh ? xh[0] : '';
     const parsed = parseXhs(text);
@@ -537,34 +581,38 @@ async function identifyPlaces(text, onStep) {
   } else if (lines.length) {
     places = [{ name: lines[0].slice(0, 60), address: lines[1] || '', note: '', lat: NaN, lon: NaN }];
   }
+
   for (const [n, p] of places.entries()) {
     p.cat = guessCat(`${p.name} ${p.address} ${p.note}`); p.city = '';
     if (Number.isFinite(p.lat)) continue;
-    for (const q of [p.address, p.name].filter(Boolean)) {
+    for (const q of [p.address && p.name ? `${p.name} ${p.address}` : '', p.address, p.name].filter(Boolean)) {
       if (onStep) onStep(n);
       let hit = null;
-      try { hit = (await geocode(q))[0]; } catch {}
-      if (hit) { p.lat = hit.lat; p.lon = hit.lon; p.city = cityOf(hit.label); break; }
-      await new Promise(r => setTimeout(r, 1100)); // Nominatim: ~1 request per second
+      try { hit = (await geocode(q, { trip: ctx.trip, dayId: ctx.dayId }))[0]; } catch {}
+      if (hit) { p.lat = hit.lat; p.lon = hit.lon; p.city = cityOf(hit.label) || hit.city || ''; break; }
+      await new Promise(r => setTimeout(r, 900));
     }
   }
   return { places: places.filter(p => p.name || Number.isFinite(p.lat) || gmaps || link), link, gmaps };
 }
 
-function simpleAdd(src = 'link') {
+function simpleAdd(src = 'quick', prefillText = '') {
   const tr = trip();
+  if (!tr) return;
   if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
-  const defDay = tr.days.some(d => d.id === mapDay) ? mapDay : ''; // the day chip that is active in Overview
+  const mode = src === 'photo' ? 'photo' : 'quick';
+  const zh = typeof language !== 'undefined' && language === 'zh';
+  const defDay = tr.days.some(d => d.id === mapDay) ? mapDay : '';
   let result = null, run = 0, timer = null;
   openSheet({
     title: t('Add place'), submit: null,
     body: `
-      ${addHeader('simple', src)}
-      ${src === 'photo' ? '' : src === 'text' ? `<label>${t('Paste 小红书 note text')}<textarea id="sa-text" rows="6" placeholder="📍 一鶴 高松店｜骨付鳥&#10;地址：香川県高松市…"></textarea></label>
-      <p class="hint">${t('Copy the note’s text in the 小红书 app and paste it here. Nothing is sent to 小红书.')}</p>` : `<label>${t('Paste a link')}<textarea id="sa-text" rows="3" inputmode="url" placeholder="${t('Google Maps link')}"></textarea></label>
-      <p class="hint">${t('Paste a Google Maps share link (or its share text). Name, label and location are filled in for you.')}</p>`}
-      <label>${t('Day')}<select id="sa-day"><option value="">${t('Unassigned day')}</option>${tr.days.map((d, i) => `<option value="${esc(d.id)}" ${defDay === d.id ? 'selected' : ''}>${typeof language !== 'undefined' && language === 'zh' ? `第 ${i + 1} 天` : `Day ${i + 1}`} · ${esc(fmtDate(d.date))}</option>`).join('')}</select></label>
-      ${src !== 'photo' ? '' : `<div class="lens-box"><p class="hint">${t('Not sure what the place is? Send the photo to Google Lens, then type what it finds in the hint box below.')}</p><a class="btn" id="lc-lens" target="_blank" rel="noopener" href="https://lens.google.com/">${t('Open Google Lens')}</a></div>
+      ${addHeader(mode)}
+      ${mode === 'photo' ? '' : `<div class="sa-label-row"><label for="sa-text">${zh ? '貼上連結、小紅書文字或地點名稱' : 'Link, share text or place name'}</label><button type="button" id="sa-paste" class="sa-paste-btn">${zh ? '貼上剪貼簿' : 'Paste'}</button></div>
+      <textarea id="sa-text" rows="3" placeholder="${esc(zh ? '支援 Google 地圖、Apple 地圖連結、📍 小紅書文字或地點名稱…' : 'Paste Google Maps / Apple Maps link, 小红书 text, or place name…')}"></textarea>
+      <p class="hint">${zh ? '支援手機短連結、Apple 地圖、座標及小紅書分享文字，自動辨識名稱與分類。' : 'Supports mobile share links, Apple Maps, coordinates, and note text.'}</p>`}
+      <label>${t('Day')}<select id="sa-day"><option value="">${t('Unassigned day')}</option>${tr.days.map((d, i) => `<option value="${esc(d.id)}" ${defDay === d.id ? 'selected' : ''}>${zh ? `第 ${i + 1} 天` : `Day ${i + 1}`} · ${esc(fmtDate(d.date))}</option>`).join('')}</select></label>
+      ${mode !== 'photo' ? '' : `<div class="lens-box"><p class="hint">${t('Not sure what the place is? Send the photo to Google Lens, then type what it finds in the hint box below.')}</p><a class="btn" id="lc-lens" target="_blank" rel="noopener noreferrer" href="https://lens.google.com/">${t('Open Google Lens')}</a></div>
         <label>${t('Post title')}<input id="lc-title" maxlength="200"></label>
         <label>${t('Hint: area, station or shop name')}<input id="lc-hint" maxlength="100"></label>
         <label>${t('Photos')}<input id="lc-photos" type="file" accept="image/*" multiple></label>
@@ -575,13 +623,18 @@ function simpleAdd(src = 'link') {
     onOpen: root => {
       wireAddHeader(root);
       const out = root.querySelector('#sa-out'), ta = root.querySelector('#sa-text') || document.createElement('textarea');
+      const pasteBtn = root.querySelector('#sa-paste');
       const show = r => {
         result = r;
-        if (!r.places.length) { out.innerHTML = `<p class="hint">${t('Could not identify a place. Check the link, or use the Detailed tab.')}</p>`; return; }
+        if (!r.places.length) {
+          out.innerHTML = `<p class="hint">${zh ? '無法識別地點，請檢查內容或改用「手動編輯」。' : 'Could not identify a place. Check the link, or use Manual.'}</p>`;
+          return;
+        }
         out.innerHTML = `<ul class="xhs-list">${r.places.map((p, i) => `
           <li><label class="xhs-row"><input type="checkbox" data-sa="${i}" ${p.unpick ? '' : 'checked'}>
             <span><input data-sa-name="${i}" value="${esc(p.name)}" placeholder="${t('Place name')}" aria-label="${t('Place name')}">
             <small>${Number.isFinite(p.lat) ? '📍 ' + p.lat.toFixed(4) + ', ' + p.lon.toFixed(4) : t('No location yet')}${p.city ? ' · ' + esc(p.city) : ''}</small>
+            ${p.shortUnresolved && !Number.isFinite(p.lat) ? `<small>${zh ? '無法離線展開短連結座標，可搜尋店名或於儲存後補上座標' : 'Short link stored; enter place name or search to pin coordinates'}</small>` : ''}
             ${p.why ? `<small>${esc(p.why)}</small>` : ''}${p.address ? `<small>${esc(p.address)}</small>` : ''}${p.note ? `<small>${esc(p.note.slice(0, 120))}</small>` : ''}</span></label>
             <select data-sa-cat="${i}" aria-label="${t('Category')}">${Object.entries(CATS).map(([k, c]) => `<option value="${k}" ${k === p.cat ? 'selected' : ''}>${t(c.label)}</option>`).join('')}</select></li>`).join('')}</ul>
           <button type="button" class="primary wide" id="sa-add">${t('Add place')}</button>`;
@@ -591,13 +644,28 @@ function simpleAdd(src = 'link') {
         const text = ta.value.trim(), my = ++run; result = null;
         if (!text) { out.innerHTML = ''; return; }
         out.innerHTML = `<p class="hint">${t('Identifying…')}</p>`;
-        const r = await identifyPlaces(text, () => {});
-        if (my !== run) return; // a newer paste replaced this one
+        const dayId = root.querySelector('#sa-day')?.value || '';
+        const r = await identifyPlaces(text, () => {}, { trip: tr, dayId });
+        if (my !== run) return;
         show(r);
       };
       const schedule = (delay) => { clearTimeout(timer); timer = setTimeout(identify, delay); };
       ta.addEventListener('paste', () => schedule(50));
-      ta.addEventListener('input', () => schedule(900));
+      ta.addEventListener('input', () => schedule(650));
+      pasteBtn?.addEventListener('click', async () => {
+        try {
+          const clip = await navigator.clipboard?.readText?.();
+          if (clip && clip.trim()) {
+            ta.value = clip.trim();
+            identify();
+          } else {
+            toast(zh ? '剪貼簿空白，請長按輸入框貼上。' : 'Clipboard empty — paste directly into the box.');
+          }
+        } catch {
+          ta.focus();
+          toast(zh ? '請長按輸入框貼上連結。' : 'Long-press the box to paste.');
+        }
+      });
       const add = () => {
         const dayId = root.querySelector('#sa-day').value;
         const picks = result.places.map((p, i) => ({ p, i })).filter(({ i }) => root.querySelector(`[data-sa="${i}"]`).checked);
@@ -621,7 +689,18 @@ function simpleAdd(src = 'link') {
         if (picks.length === 1 && hasCoords(last)) setTimeout(() => focusSpot(last.id), 50);
         toast(`${picks.length} ${t('places')} ✓`);
       };
-      if (src === 'photo') wireLocate(root, show); else ta.focus();
+      if (mode === 'photo') {
+        if (typeof window.wireLocate === 'function') window.wireLocate(root, show);
+        else window.__tpEnsureLegacyOcr?.().then(() => window.wireLocate?.(root, show));
+      }
+      else {
+        if (prefillText && String(prefillText).trim()) {
+          ta.value = String(prefillText).trim();
+          identify();
+        } else {
+          ta.focus();
+        }
+      }
     }
   });
 }

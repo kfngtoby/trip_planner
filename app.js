@@ -109,10 +109,10 @@ function tripIoMenu(id) {
       <button type="button" data-act="kml">${t('Export for Google My Maps (KML)')}</button></div>`,
     onOpen: root => root.onclick = e => {
       const act = e.target.closest('[data-act]')?.dataset.act; if (!act) return;
-      if (act === 'csv-in') { closeSheet(); if (typeof csvImportSheet === 'function') csvImportSheet(trip); return; }
-      if (act === 'xlsx-out') { closeSheet(); if (typeof xlsxExport === 'function') xlsxExport(trip); return; }
-      if (act === 'exp-in') { closeSheet(); if (typeof expImportSheet === 'function') expImportSheet(trip); return; }
-      if (act === 'exp-out') { closeSheet(); if (typeof expXlsxExport === 'function') expXlsxExport(trip); return; }
+      if (act === 'csv-in') { closeSheet(); window.csvImportSheet?.(trip); return; }
+      if (act === 'xlsx-out') { closeSheet(); window.xlsxExport?.(trip); return; }
+      if (act === 'exp-in') { closeSheet(); window.expImportSheet?.(trip); return; }
+      if (act === 'exp-out') { closeSheet(); window.expXlsxExport?.(trip); return; }
       if (act === 'export') { download(`${slug(trip.name)}.json`, JSON.stringify({ version: 3, trip }, null, 2)); closeSheet(); return; }
       if (act === 'kml') { exportKml(trip); closeSheet(); return; }
     }
@@ -319,8 +319,8 @@ function renderDaysTab() {
   $('#expand-all').onclick = () => { tr.days.forEach(d => open.add(d.id)); renderDaysTab(); };
   $('#collapse-all').onclick = () => { open.clear(); renderDaysTab(); $('#view').scrollTo({ top: 0 }); };
   $('#jump-today')?.addEventListener('click', () => { const td = todayDay(tr); open.add(td.id); renderDaysTab(); document.getElementById('day-' + td.id)?.scrollIntoView({ block: 'start' }); });
-  $('#csv-import').onclick = () => csvImportSheet(tr);
-  $('#xlsx-export').onclick = () => xlsxExport(tr);
+  $('#csv-import').onclick = () => window.csvImportSheet?.(tr);
+  $('#xlsx-export').onclick = () => window.xlsxExport?.(tr);
   $('#add-day').onclick = () => {
     if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
     const last = tr.days[tr.days.length - 1];

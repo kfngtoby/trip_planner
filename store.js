@@ -493,15 +493,46 @@ function gmapsSeqUrl(spots, mode = 'driving') {
   return `https://www.google.com/maps/dir/?api=1&origin=${pts[0]}&destination=${pts[pts.length - 1]}&travelmode=${mode}` +
     (mid.length ? `&waypoints=${encodeURIComponent(mid.join('|'))}` : '');
 }
-// Pull coordinates / name out of a pasted Google Maps URL.
+// Pull coordinates / name out of a pasted Google Maps, Apple Maps URL, or raw "lat, lon" text.
 function parseGmapsLink(url) {
-  const out = { url: url.trim() };
-  let m = url.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || url.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) ||
-          url.match(/[?&](?:q|query|ll|destination|center)=(-?\d+\.\d+)(?:,|%2C)\s*(-?\d+\.\d+)/i);
-  if (m) { out.lat = Number(m[1]); out.lon = Number(m[2]); }
-  const p = url.match(/\/place\/([^/@?]+)/);
+  const raw = String(url || '').trim();
+  const out = { url: raw };
+  const rawCoord = raw.match(/^\s*(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})\s*$/);
+  if (rawCoord) {
+    const lat = Number(rawCoord[1]), lon = Number(rawCoord[2]);
+    if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
+      out.lat = lat; out.lon = lon; out.provider = 'coords'; out.isShort = false;
+      return out;
+    }
+  }
+  let parsedUrl = null;
+  try { parsedUrl = new URL(raw); } catch {}
+  const host = parsedUrl ? parsedUrl.hostname.toLowerCase() : '';
+  out.provider = host === 'maps.apple.com' ? 'apple' : 'google';
+  const llParam = parsedUrl ? (parsedUrl.searchParams.get('ll') || parsedUrl.searchParams.get('sll') || '') : '';
+  const m = raw.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/)
+    || raw.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/)
+    || llParam.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/)
+    || raw.match(/[?&](?:q|query|ll|destination|center)=(-?\d+\.\d+)(?:,|%2C)\s*(-?\d+\.\d+)/i);
+  if (m) {
+    const lat = Number(m[1]), lon = Number(m[2]);
+    if (Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
+      out.lat = lat; out.lon = lon;
+    }
+  }
+  const p = raw.match(/\/place\/([^/@?]+)/);
   if (p) { try { out.name = decodeURIComponent(p[1].replace(/\+/g, ' ')); } catch {} }
-  out.isShort = /maps\.app\.goo\.gl|goo\.gl\/maps/.test(url);
+  if (!out.name && parsedUrl) {
+    const q = parsedUrl.searchParams.get('q') || parsedUrl.searchParams.get('name') || parsedUrl.searchParams.get('query') || '';
+    if (q && !/^\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*$/.test(q)) {
+      out.name = q.trim();
+    }
+  }
+  if (parsedUrl) {
+    const addr = parsedUrl.searchParams.get('address');
+    if (addr) out.address = addr.trim();
+  }
+  out.isShort = !Number.isFinite(out.lat) && /(?:maps\.app\.goo\.gl|goo\.gl\/maps|g\.co\/(?:kgs|maps))/.test(raw);
   return out;
 }
 // The trip's ordered stops for one day that are linked to a place.

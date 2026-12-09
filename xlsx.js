@@ -53,148 +53,219 @@ function xlsxHeadRow(ws, row, labels, firstCol = 1, fillOf = () => XL.green) {
   });
 }
 
+const VISIBLE_INPUT_COLS = new Set(['Day', 'Time', 'Stop', 'Location', 'Notes']);
+const REQUIRED_INPUT_COLS = new Set(['Day', 'Stop']);
+
 /* mode: 'export' (the trip's own stops), 'blank' (ready-made empty rows for each trip day) or 'sample' (a made-up trip using every type).
-   All three share this code, so they cannot drift apart. */
+   Merged 3-tab layout (Overview / Input / Lists) with 100% backward compatibility with older Itinerary sheets. */
 function xlsxBuild(ExcelJS, tr, now = new Date(), mode = 'export') {
-  const wb = new ExcelJS.Workbook(); wb.creator = 'Trips'; wb.created = now;
-  const it = wb.addWorksheet('Itinerary', { properties: { tabColor: { argb: XL.green } }, views: [{ state: 'frozen', ySplit: XLSX_HEAD_ROW }] });
-  const ti = wb.addWorksheet('Trip Info', { views: [{ state: 'frozen', ySplit: 1 }] });
-  const help = wb.addWorksheet('How to fill', { properties: { tabColor: { argb: XL.lime } } });
-  const ls = wb.addWorksheet('Lists');
-  it.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };   // prints on one page width
-  const stamp = now.toISOString().slice(0, 10), n = XLSX_COLS.length, col = name => XLSX_COLS.indexOf(name) + 1;
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Trips';
+  wb.created = now;
+
+  const ov = wb.addWorksheet('Overview', {
+    properties: { tabColor: { argb: XL.dark } },
+    views: [{ state: 'frozen', ySplit: 1 }]
+  });
+  const inp = wb.addWorksheet('Input', {
+    properties: { tabColor: { argb: XL.green } },
+    views: [{ state: 'frozen', ySplit: XLSX_HEAD_ROW }]
+  });
+  const ls = wb.addWorksheet('Lists', {
+    properties: { tabColor: { argb: XL.lime } },
+    views: [{ state: 'frozen', ySplit: 3 }]
+  });
+
+  inp.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+  const stamp = now.toISOString().slice(0, 10);
+  const n = XLSX_COLS.length;
+  const col = name => XLSX_COLS.indexOf(name) + 1;
   const sample = mode === 'sample', blank = mode === 'blank';
   const days = tr.days.length ? tr.days : [{ date: todayIso(), items: [] }];
   const start = days[0].date, end = days[days.length - 1].date;
-  // Dates are a formula off the start date, which is only right when the days follow each other.
   const consecutive = sample || days.every((d, i) => d.date === addDays(start, i));
 
-  /* ----- records for the Itinerary rows ----- */
   let recs;
   if (sample) recs = csvSampleRecords();
   else if (blank) recs = days.flatMap((d, i) => Array.from({ length: 5 }, () => ({ day: i + 1, blank: true })));
   else recs = csvRecords(tr);
   const serialOf = r => consecutive ? xlsxSerial(start) + r.day - 1 : xlsxSerial(r.date || days[r.day - 1]?.date || start);
+  const label = mode === 'export'
+    ? `Exported from Trips · ${stamp}`
+    : blank ? 'Blank template · fill Input tab, then Import in Trips' : 'Sample · edit Input tab and Import in Trips';
 
-  /* ----- Lists (dropdown sources) ----- */
-  const times = []; for (let h = 6; h <= 23; h++) for (const m of ['00', '30']) times.push(`${String(h).padStart(2, '0')}:${m}`);
-  const quick = CSV_TIME_TAGS.map(([, v]) => v), timeList = [...quick, ...times.filter(x => !quick.includes(x))];
-  const typeList = Object.keys(CATS).map(k => CATS[k].label), tagList = CSV_NOTE_TAGS.slice();
+  /* ================= 1. LISTS TAB ================= */
+  const times = [];
+  for (let h = 6; h <= 23; h++) for (const m of ['00', '30']) times.push(`${String(h).padStart(2, '0')}:${m}`);
+  const quick = CSV_TIME_TAGS.map(([, v]) => v);
+  const timeList = [...quick, ...times.filter(x => !quick.includes(x))];
+  const typeList = Object.keys(CATS).map(k => CATS[k].label);
+  const tagList = CSV_NOTE_TAGS.slice();
   const places = [...new Set((sample ? [] : tr.spots).map(s => s.name).filter(Boolean))];
   const dayNums = Array.from({ length: Math.min(90, Math.max(days.length + 7, 14)) }, (_, i) => i + 1);
   const dates = days.map(d => d.date);
-  const colLists = [['Type', typeList, 22], ['Time', timeList, 10], ['Tags', tagList, 16], ['Saved places', places, 32], ['Day', dayNums, 8], ['Trip dates', dates, 14]];
-  xlsxHeadRow(ls, 1, colLists.map(c => c[0])); ls.columns = colLists.map(c => ({ width: c[2] }));
+
+  const colLists = [
+    ['Categories', typeList, 22, false],
+    ['Saved places', places, 30, false],
+    ['Tags', tagList, 18, false],
+    ['Time', timeList, 10, true],
+    ['Day', dayNums, 8, true],
+    ['Trip dates', dates, 14, true]
+  ];
+  xlsxTitleBar(ls, 3, 'Reference Lists (Dropdown Options)', 'Edit these to update Input dropdowns');
+  ls.getCell('A2').value = 'Add or rename items below to customize the dropdowns on the Input tab. Technical lists (Time, Day, Dates) are hidden to keep this clean.';
+  ls.getCell('A2').font = xlFont({ size: 9, color: { argb: XL.mute } });
+  xlsxHeadRow(ls, 3, colLists.map(c => c[0]), 1, () => XL.green);
+  ls.columns = colLists.map(c => ({ width: c[2], hidden: c[3] }));
   colLists.forEach(([name, vals], ci) => vals.forEach((v, i) => {
-    const cell = ls.getCell(i + 2, ci + 1);
-    if (name === 'Trip dates') { cell.value = xlsxDate(v); cell.numFmt = 'yyyy-mm-dd'; } else { cell.value = v; if (name !== 'Day') cell.numFmt = '@'; }
-    cell.font = xlFont(); cell.border = xlBorder();
+    const cell = ls.getCell(i + 4, ci + 1);
+    if (name === 'Trip dates') { cell.value = xlsxDate(v); cell.numFmt = 'yyyy-mm-dd'; }
+    else { cell.value = v; if (name !== 'Day') cell.numFmt = '@'; }
+    cell.font = xlFont();
+    cell.border = xlBorder();
   }));
-  const listRef = (ci, len) => `Lists!$${String.fromCharCode(65 + ci)}$2:$${String.fromCharCode(65 + ci)}$${1 + Math.max(1, len)}`;
+  const listRef = (ci, len) => `Lists!$${String.fromCharCode(65 + ci)}$4:$${String.fromCharCode(65 + ci)}$${3 + Math.max(1, len)}`;
 
-  /* ----- Itinerary ----- */
-  it.columns = XLSX_COLS.map(c => ({ width: XLSX_W[c] }));
-  const label = mode === 'export' ? `Exported from Trips · ${stamp}` : blank ? 'Blank template · fill in, then Import in Trips' : 'Sample · same layout as an export';
-  xlsxTitleBar(it, n, `${tr.name || 'Trip'} · Itinerary${sample ? ' (sample)' : ''}`, label);
-  it.getCell('A3').value = 'Itinerary'; it.getCell('A3').font = xlFont({ size: 14, bold: true });
-  it.getCell('A4').value = 'Fill the green columns: Day, Time, Type, Stop. Date fills itself. Dark columns are optional. Leave Type empty and it is guessed from the Stop. Day empty = same day as the row above.';
-  it.getCell('A4').font = xlFont({ color: { argb: XL.mute } });
-  xlsxHeadRow(it, XLSX_HEAD_ROW, XLSX_COLS, 1, l => XLSX_FILL.includes(l) ? XL.green : l === 'Date' ? XL.auto : XL.dark);
+  /* ================= 2. INPUT TAB ================= */
+  inp.columns = XLSX_COLS.map(c => ({ width: XLSX_W[c], hidden: !VISIBLE_INPUT_COLS.has(c) }));
+  xlsxTitleBar(inp, n, `${tr.name || 'Trip'} · Input${sample ? ' (sample)' : ''}`, label);
+  inp.getCell('A3').value = 'Itinerary Input (Minimal Mode)';
+  inp.getCell('A3').font = xlFont({ size: 14, bold: true });
+  inp.getCell('A4').value = 'Just fill the green columns: Day & Stop. Time, Location, and Notes are optional. Date, Type, and Google Maps links auto-fill in hidden columns.';
+  inp.getCell('A4').font = xlFont({ color: { argb: XL.mute } });
+  xlsxHeadRow(inp, XLSX_HEAD_ROW, XLSX_COLS, 1, l => REQUIRED_INPUT_COLS.has(l) ? XL.green : l === 'Date' ? XL.auto : XL.dark);
 
-  const total = recs.length + (blank || sample ? XLSX_SPARE : 5), last = XLSX_HEAD_ROW + total;
+  const total = recs.length + (blank || sample ? XLSX_SPARE : 5);
+  const last = XLSX_HEAD_ROW + total;
   let bandDay = 0;
   for (let r = XLSX_HEAD_ROW + 1; r <= last; r++) {
     const rec = recs[r - XLSX_HEAD_ROW - 1];
     if (rec && rec.day) bandDay = rec.day;
     const band = bandDay % 2 === 0 && bandDay > 0;
     for (let c = 1; c <= n; c++) {
-      const cell = it.getCell(r, c); cell.font = xlFont(); cell.border = xlBorder(); if (band) cell.fill = xlFill(XL.band);
-      cell.alignment = { vertical: 'top', wrapText: [col('Stop'), col('Location'), col('Notes')].includes(c), horizontal: c === 1 ? 'center' : 'left' };
+      const cell = inp.getCell(r, c);
+      cell.font = xlFont();
+      cell.border = xlBorder();
+      if (band) cell.fill = xlFill(XL.band);
+      cell.alignment = {
+        vertical: 'top',
+        wrapText: [col('Stop'), col('Location'), col('Notes')].includes(c),
+        horizontal: c === 1 ? 'center' : 'left'
+      };
     }
-    it.getCell(r, 1).numFmt = '0'; it.getCell(r, col('Time')).numFmt = 'hh:mm'; it.getCell(r, col('Date')).numFmt = 'ddd, mmm d';
-    const formula = consecutive ? `IF($A${r}="","",'Trip Info'!$B$6+$A${r}-1)` : `IF($A${r}="","",IFERROR(INDEX(${listRef(5, dates.length)},$A${r}),""))`;
-    it.getCell(r, col('Date')).value = { formula, result: rec && rec.day ? serialOf(rec) : '' };
+    inp.getCell(r, 1).numFmt = '0';
+    inp.getCell(r, col('Time')).numFmt = 'hh:mm';
+    inp.getCell(r, col('Date')).numFmt = 'ddd, mmm d';
+    const formula = consecutive
+      ? `IF($A${r}="","",Overview!$B$6+$A${r}-1)`
+      : `IF($A${r}="","",IFERROR(INDEX(${listRef(5, dates.length)},$A${r}),""))`;
+    inp.getCell(r, col('Date')).value = { formula, result: rec && rec.day ? serialOf(rec) : '' };
     if (!rec) continue;
-    if (rec.day) it.getCell(r, 1).value = rec.day;
-    if (rec.blank || rec.empty && !rec.title) { if (rec.dayTitle) it.getCell(r, col('Day title')).value = rec.dayTitle; if (rec.area) it.getCell(r, col('Area')).value = rec.area; if (rec.blank) continue; }
-    const t = xlsxTime(rec.time); if (rec.time) it.getCell(r, col('Time')).value = t == null ? rec.time : t;
-    if (rec.cat) it.getCell(r, col('Type')).value = CATS[rec.cat].label;
-    if (rec.title) it.getCell(r, col('Stop')).value = rec.title;
-    if (rec.place) it.getCell(r, col('Location')).value = rec.place;
-    const c = rec.coords;
-    if (rec.place && (rec.gUrl || c)) { const g = rec.gUrl || `https://www.google.com/maps/search/?api=1&query=${c.lat},${c.lon}`; const cell = it.getCell(r, col('Location link')); cell.value = { text: 'Open in Google Maps', hyperlink: g }; cell.font = xlFont({ color: { argb: XL.link }, underline: true }); }
-    if (c) { const cell = it.getCell(r, col('Coordinates')); cell.value = { text: `${c.lat.toFixed(5)}, ${c.lon.toFixed(5)}`, hyperlink: xlsxOsmUrl(c) }; cell.font = xlFont({ color: { argb: XL.link }, underline: true }); }
+    if (rec.day) inp.getCell(r, 1).value = rec.day;
+    if (rec.blank || (rec.empty && !rec.title)) {
+      if (rec.dayTitle) inp.getCell(r, col('Day title')).value = rec.dayTitle;
+      if (rec.area) inp.getCell(r, col('Area')).value = rec.area;
+      if (rec.blank) continue;
+    }
+    const tm = xlsxTime(rec.time);
+    if (rec.time) inp.getCell(r, col('Time')).value = tm == null ? rec.time : tm;
+    if (rec.cat) inp.getCell(r, col('Type')).value = CATS[rec.cat].label;
+    if (rec.title) inp.getCell(r, col('Stop')).value = rec.title;
+    if (rec.place) inp.getCell(r, col('Location')).value = rec.place;
+    const coords = rec.coords;
+    if (rec.place && (rec.gUrl || coords)) {
+      const g = rec.gUrl || `https://www.google.com/maps/search/?api=1&query=${coords.lat},${coords.lon}`;
+      const cell = inp.getCell(r, col('Location link'));
+      cell.value = { text: 'Open in Google Maps', hyperlink: g };
+      cell.font = xlFont({ color: { argb: XL.link }, underline: true });
+    }
+    if (coords) {
+      const cell = inp.getCell(r, col('Coordinates'));
+      cell.value = { text: `${coords.lat.toFixed(5)}, ${coords.lon.toFixed(5)}`, hyperlink: xlsxOsmUrl(coords) };
+      cell.font = xlFont({ color: { argb: XL.link }, underline: true });
+    }
     const sp = rec.tags ? { tags: rec.tags, note: rec.note } : xlsxSplitTags(rec.note);
-    if (sp.note) it.getCell(r, col('Notes')).value = sp.note;
-    sp.tags.forEach((tg, i) => { it.getCell(r, col(XLSX_TAG_COLS[i])).value = tg; });
-    if (rec.dayTitle) it.getCell(r, col('Day title')).value = rec.dayTitle;
-    if (rec.area) it.getCell(r, col('Area')).value = rec.area;
-    if (rec.hours) it.getCell(r, col('Hours')).value = rec.hours;
-    if (rec.link) it.getCell(r, col('Website')).value = rec.link;
+    if (sp.note) inp.getCell(r, col('Notes')).value = sp.note;
+    sp.tags.forEach((tg, i) => { inp.getCell(r, col(XLSX_TAG_COLS[i])).value = tg; });
+    if (rec.dayTitle) inp.getCell(r, col('Day title')).value = rec.dayTitle;
+    if (rec.area) inp.getCell(r, col('Area')).value = rec.area;
+    if (rec.hours) inp.getCell(r, col('Hours')).value = rec.hours;
+    if (rec.link) inp.getCell(r, col('Website')).value = rec.link;
   }
-  const rng = name => `${String.fromCharCode(64 + col(name))}${XLSX_HEAD_ROW + 1}:${String.fromCharCode(64 + col(name))}${last}`;
-  const pick = (name, ci, len, prompt, strict = false) => it.dataValidations.add(rng(name), { type: 'list', allowBlank: true, formulae: [listRef(ci, len)], showErrorMessage: false, showInputMessage: true, promptTitle: name, prompt });
-  pick('Day', 4, dayNums.length, 'Day number (1 = first day). Leave empty for the same day as the row above. Any number up to 90 works.');
-  pick('Time', 1, timeList.length, 'Pick a time or type your own: 9:00, 9am, Late lunch.');
-  pick('Type', 0, typeList.length, 'Pick a type, or leave empty: it is guessed from the Stop name when you import.');
-  if (places.length) pick('Location', 3, places.length, 'Pick a saved place, or type a new name.');
-  XLSX_TAG_COLS.forEach(tc => pick(tc, 2, tagList.length, 'Pick a tag (or type your own). It is added to the stop\'s note as [Tag].'));
-  it.autoFilter = { from: { row: XLSX_HEAD_ROW, column: 1 }, to: { row: last, column: n } };
 
-  /* ----- Trip Info ----- */
-  ti.columns = [16, 20, 18, 24].map(width => ({ width }));
-  xlsxTitleBar(ti, 4, `${tr.name || 'Trip'} · Itinerary${sample ? ' (sample)' : ''}`, label.replace(/ · fill in.*$/, ''));
-  ti.getCell('A3').value = 'Trip details'; ti.getCell('A3').font = xlFont({ size: 14, bold: true });
-  ti.getCell('A4').value = 'The start date drives every Date on the Itinerary sheet.'; ti.getCell('A4').font = xlFont({ color: { argb: XL.mute } });
-  const endIso = sample ? addDays(start, 2) : end, span = xlsxSerial(endIso) - xlsxSerial(start);
+  const rng = name => `${String.fromCharCode(64 + col(name))}${XLSX_HEAD_ROW + 1}:${String.fromCharCode(64 + col(name))}${last}`;
+  const pick = (name, ci, len, prompt) => inp.dataValidations.add(rng(name), {
+    type: 'list', allowBlank: true, formulae: [listRef(ci, len)],
+    showErrorMessage: false, showInputMessage: true, promptTitle: name, prompt
+  });
+  pick('Day', 4, dayNums.length, 'Day number (1 = first day). Leave blank to stay on the same day as the row above.');
+  pick('Time', 3, timeList.length, 'Pick a time or type your own (e.g. 09:00, 2:30pm, Late lunch).');
+  pick('Type', 0, typeList.length, 'Optional — leave empty and Trips will auto-guess from the Stop name.');
+  if (places.length) pick('Location', 1, places.length, 'Pick a saved place or type a new name.');
+  XLSX_TAG_COLS.forEach(tc => pick(tc, 2, tagList.length, 'Optional tag.'));
+  inp.autoFilter = { from: { row: XLSX_HEAD_ROW, column: 1 }, to: { row: last, column: n } };
+
+  /* ================= 3. OVERVIEW TAB ================= */
+  ov.columns = [{ width: 18 }, { width: 24 }, { width: 4 }, { width: 16 }, { width: 52 }];
+  xlsxTitleBar(ov, 5, `${tr.name || 'Trip'} · Overview & Tutorial`, label.replace(/ · fill.*$/, ''));
+  ov.getCell('A3').value = 'Trip Summary';
+  ov.getCell('A3').font = xlFont({ size: 13, bold: true });
+  ov.getCell('D3').value = 'How to Edit This Workbook (4 Easy Steps)';
+  ov.getCell('D3').font = xlFont({ size: 13, bold: true });
+
+  const endIso = sample ? addDays(start, 2) : end;
+  const span = xlsxSerial(endIso) - xlsxSerial(start);
   const info = [
-    ['Destination', tr.name || '', null], ['Start date', xlsxDate(start), 'yyyy-mm-dd'], ['End date', xlsxDate(endIso), 'yyyy-mm-dd'],
-    ['Nights', { formula: 'B7-B6', result: span }, '0'], ['Days', { formula: 'B7-B6+1', result: span + 1 }, '0'], ['Travelers', Math.max(1, (tr.members || []).length), '0']
+    ['Destination', tr.name || '', null],
+    ['Start date', xlsxDate(start), 'yyyy-mm-dd'],
+    ['End date', { formula: `IF(MAX(Input!A6:A${last})>0,B6+MAX(Input!A6:A${last})-1,B6)`, result: xlsxDate(endIso) }, 'yyyy-mm-dd'],
+    ['Nights', { formula: 'B7-B6', result: span }, '0'],
+    ['Days', { formula: 'B7-B6+1', result: span + 1 }, '0'],
+    ['Travelers', Math.max(1, (tr.members || []).length), '0'],
+    ['Total stops', { formula: `COUNTA(Input!E6:E${last})`, result: recs.filter(r => r && r.title).length }, '0']
   ];
   info.forEach(([lab, value, fmt], i) => {
-    const r = 5 + i, a = ti.getCell(r, 1), b = ti.getCell(r, 2);
-    a.value = lab; a.font = xlFont({ bold: true }); b.value = value; b.font = xlFont({ bold: true }); b.border = xlBorder();
-    b.alignment = { horizontal: 'left' }; if (fmt) b.numFmt = fmt;
+    const r = 5 + i, a = ov.getCell(r, 1), b = ov.getCell(r, 2);
+    a.value = lab; a.font = xlFont({ bold: true });
+    b.value = value; b.font = xlFont({ bold: true });
+    b.border = xlBorder(); b.alignment = { horizontal: 'left' };
+    if (fmt) b.numFmt = fmt;
+    if (i >= 2) b.fill = xlFill(XL.band);
   });
-  ti.getCell('A12').value = 'Confirmations'; ti.getCell('A12').font = xlFont({ size: 11, bold: true });
-  xlsxHeadRow(ti, 13, ['Item', 'Provider', 'Confirmation #', 'Notes'], 1, () => XL.dark);
-  for (let i = 0; i < 4; i++) for (let c = 1; c <= 4; c++) { const cell = ti.getCell(14 + i, c); cell.font = xlFont(); cell.border = xlBorder(); if (i % 2) cell.fill = xlFill(XL.band); }
-  ti.getCell('A19').value = 'Add rows for trains, cars or tickets — anything with a confirmation code. (Not imported.)'; ti.getCell('A19').font = xlFont({ color: { argb: XL.mute } });
 
-  /* ----- How to fill ----- */
-  help.columns = [18, 58, 36].map(width => ({ width }));
-  xlsxTitleBar(help, 3, 'How to fill the Itinerary sheet', 'Trips');
-  help.getCell('A3').value = 'Works the same in Excel, Numbers and Google Sheets. This sheet is not imported.'; help.getCell('A3').font = xlFont({ color: { argb: XL.mute } });
-  xlsxHeadRow(help, 5, ['Column', 'What to put', 'Example'], 1, () => XL.green);
-  const doc = [
-    ['Day', 'Day number, 1 = first day. Pick it from the dropdown. Leave it empty to stay on the same day as the row above. A number beyond the trip adds new days.', '1'],
-    ['Date', 'Fills itself from Day and the start date on Trip Info. Nothing to type. (A typed YYYY-MM-DD also works and wins over Day.)', 'Tue, Dec 22'],
-    ['Time', 'Pick from the dropdown (Morning 09:00, Lunch 12:00, Afternoon 15:00, Dinner 18:30, Evening 20:00 come first) or type your own. 9:00, 9am, 9:30pm all work, and so does text like Late lunch.', '09:00'],
-    ['Type', 'Pick from the dropdown (see the Types table below). Empty is fine: it is guessed from the Stop name, and the preview shows what was chosen before anything is saved.', 'Train'],
-    ['Stop', 'What you do: the stop\'s name. Falls back to Location when empty.', 'Narita Express to Tokyo'],
-    ['Location', 'Where: pick a saved place or type a new name. It becomes a pin on the map (an existing place with the same name is reused).', 'Tokyo Station'],
-    ['Location link', 'Optional Google Maps link. A long link also gives the pin; a short maps.app.goo.gl link is stored but cannot give coordinates.', 'https://www.google.com/maps/…'],
-    ['Coordinates', 'Optional pin for a new Location as "lat, lon". Paste what Google Maps shows when you right-click a spot.', '35.6812, 139.7671'],
-    ['Notes', 'Free text.', 'Reserved seat, about 55 min'],
-    ['Tag 1, 2, 3', 'Up to three predefined tags per stop, each from its own dropdown. On import they are added to the note as [Tag]; a tag you type yourself works too.', 'Book ahead'],
-    ['Day title, Area', 'Optional, on the first row of a day. Used only when the day has none yet.', 'Arrival day / Narita → Asakusa'],
-    ['Hours, Website', 'Optional opening hours, and a link starting with http(s). Used only when the place has none yet.', '11:00-20:30']
+  const steps = [
+    ['Step 1', 'Open the green Input tab at the bottom. Only 5 simple columns are shown.'],
+    ['Step 2', 'Fill in Day and Stop (green headers). Leave Day blank to stay on the same day as the row above.'],
+    ['Step 3', 'Time, Location, and Notes are optional. Date, Category/Type, and Map links auto-fill on import.'],
+    ['Step 4', 'Save as .xlsx (Google Sheets: File → Download → .xlsx), then tap Days → Import in Trips.']
   ];
-  const row = (r, vals, i) => vals.forEach((v, c) => { const cell = help.getCell(r, c + 1); cell.value = v; cell.font = xlFont({ bold: c === 0 }); cell.border = xlBorder(); cell.alignment = { vertical: 'top', wrapText: true }; if (i % 2) cell.fill = xlFill(XL.band); });
-  doc.forEach((v, i) => row(6 + i, v, i));
-  const tRow = 7 + doc.length;
-  help.getCell(tRow, 1).value = 'Types'; help.getCell(tRow, 1).font = xlFont({ size: 11, bold: true });
-  xlsxHeadRow(help, tRow + 1, ['Type', 'Use it for', 'Example stop'], 1, () => XL.green);
-  const eg = { flight: 'Land at Narita (flight JL740)', train: 'Narita Express to Tokyo', transfer: 'Metro to Shibuya', base: 'Hotel check-in', food: 'Ramen lunch', sights: 'Senso-ji Temple walk', activity: 'teamLab Planets',
-    shopping: 'Souvenir shopping', fashion: 'Fashion browsing', pokemon: 'Card shop stop', slowpoke: 'Stamp rally stop', free: 'Free time at the hotel', other: 'Return pocket Wi-Fi' };
-  Object.keys(CATS).forEach((k, i) => row(tRow + 2 + i, [CATS[k].label, CATS[k].hint, eg[k] || ''], i));
-  const sRow = tRow + 3 + Object.keys(CATS).length;
-  help.getCell(sRow, 1).value = 'Steps'; help.getCell(sRow, 1).font = xlFont({ size: 11, bold: true });
-  ['Fill in the Itinerary sheet (keep the header row as it is).',
-    'Excel / Numbers: save as .xlsx.   Google Sheets: File → Download → Microsoft Excel (.xlsx).',
-    'In Trips: Days → Import → Choose file, and pick the .xlsx. You see a preview before anything is saved.',
-    'Google Sheets users: to start, open sheets.google.com → File → Import → Upload this file → Replace spreadsheet. Dropdowns and colours come with it.'
-  ].forEach((x, i) => { const cell = help.getCell(sRow + 1 + i, 1); cell.value = `${i + 1}. ${x}`; cell.font = xlFont(); });
+  steps.forEach(([num, desc], i) => {
+    const r = 5 + i, d = ov.getCell(r, 4), e = ov.getCell(r, 5);
+    d.value = num; d.font = xlFont({ bold: true, color: { argb: 'FFFFFFFF' } }); d.fill = xlFill(XL.green); d.alignment = { horizontal: 'center', vertical: 'middle' }; d.border = xlBorder();
+    e.value = desc; e.font = xlFont(); e.alignment = { wrapText: true, vertical: 'middle' }; e.border = xlBorder();
+    if (i % 2) e.fill = xlFill(XL.band);
+    ov.getRow(r).height = 28;
+  });
+
+  ov.getCell('D10').value = 'Input Column Cheat Sheet';
+  ov.getCell('D10').font = xlFont({ size: 11, bold: true });
+  xlsxHeadRow(ov, 11, ['Column', 'What to enter (everything else is auto-filled)'], 4, () => XL.dark);
+  const cheat = [
+    ['Day (required)', 'Day number (1, 2, 3…). Leave blank to continue the same day.'],
+    ['Stop (required)', 'Activity or place name (e.g. "Senso-ji Temple", "Ramen lunch").'],
+    ['Time (optional)', 'Pick from dropdown or type 09:00, 2:30pm, or "Evening".'],
+    ['Location (optional)', 'Map pin name. Pick from Saved places or type a new spot.'],
+    ['Notes (optional)', 'Booking refs, tips, or reminders.'],
+    ['Hidden columns', 'Date, Type, Map link, Coordinates, Tags & Hours are hidden to keep Input clean. Unhide anytime if needed.']
+  ];
+  cheat.forEach(([cName, cDesc], i) => {
+    const r = 12 + i, d = ov.getCell(r, 4), e = ov.getCell(r, 5);
+    d.value = cName; d.font = xlFont({ bold: true }); d.border = xlBorder(); d.alignment = { vertical: 'top' };
+    e.value = cDesc; e.font = xlFont(); e.border = xlBorder(); e.alignment = { wrapText: true, vertical: 'top' };
+    if (i % 2) { d.fill = xlFill(XL.band); e.fill = xlFill(XL.band); }
+  });
+
   return wb;
 }
 
@@ -204,7 +275,7 @@ function xlsxCellText(v, kind) {
   if (Object.prototype.toString.call(v) === '[object Date]') { const p = n => String(n).padStart(2, '0'); return kind === 'Time' ? `${p(v.getUTCHours())}:${p(v.getUTCMinutes())}` : `${v.getUTCFullYear()}-${p(v.getUTCMonth() + 1)}-${p(v.getUTCDate())}`; }
   if (typeof v === 'number') {
     if (kind === 'Time' && v >= 0 && v < 1) { const m = Math.round(v * 1440); return `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; }
-    if (kind === 'Date' && v > 20000) return xlsxCellText(new Date(Math.round((v - 25569) * 864e5)), 'Date');   // Excel serial date
+    if (kind === 'Date' && v > 20000) return xlsxCellText(new Date(Math.round((v - 25569) * 864e5)), 'Date');
     return String(v);
   }
   if (typeof v === 'object') {
@@ -216,23 +287,30 @@ function xlsxCellText(v, kind) {
   }
   return String(v).trim();
 }
-/* .xlsx -> a grid of header labels + rows, which csvImportRows() normalises (csvNormalize), so csvPreview / csvApply work unchanged.
-   Finds the header row (the file has a title bar above it) and reads this app's Export Excel, the template and the sample alike,
-   including the first Excel export layout. A "Location link" cell gives its hyperlink address, not the words "Open in Google Maps". */
+/* .xlsx -> a grid of header labels + rows (prefers Input sheet, backward-compatible with older Itinerary sheets). */
 async function xlsxReadGrid(ExcelJS, buf) {
-  const wb = new ExcelJS.Workbook(); await wb.xlsx.load(buf);
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buf);
   let pick = null;
-  for (const ws of [...wb.worksheets].sort((a, b) => (b.name === 'Itinerary') - (a.name === 'Itinerary'))) {
+  const priority = ws => ws.name === 'Input' ? 2 : ws.name === 'Itinerary' ? 1 : 0;
+  for (const ws of [...wb.worksheets].sort((a, b) => priority(b) - priority(a))) {
     for (let r = 1; r <= Math.min(15, ws.rowCount) && !pick; r++) {
-      const heads = []; ws.getRow(r).eachCell({ includeEmpty: false }, (c, ci) => { const h = csvHeadOf(xlsxCellText(c.value)); if (h) heads[ci] = xlsxCellText(c.value).trim(); });
+      const heads = [];
+      ws.getRow(r).eachCell({ includeEmpty: false }, (c, ci) => {
+        const h = csvHeadOf(xlsxCellText(c.value));
+        if (h) heads[ci] = xlsxCellText(c.value).trim();
+      });
       if (heads.filter(Boolean).length >= 3) pick = { ws, r, heads };
     }
     if (pick) break;
   }
   if (!pick) throw Error('Header row not recognised. Use the template columns.');
-  const { ws, r: hr, heads } = pick, cols = heads.map((h, ci) => h ? ci : 0).filter(Boolean), grid = [cols.map(ci => heads[ci])];
+  const { ws, r: hr, heads } = pick;
+  const cols = heads.map((h, ci) => h ? ci : 0).filter(Boolean);
+  const grid = [cols.map(ci => heads[ci])];
   for (let r = hr + 1; r <= ws.rowCount; r++) {
-    const row = ws.getRow(r), vals = cols.map(ci => {
+    const row = ws.getRow(r);
+    const vals = cols.map(ci => {
       const h = csvHeadOf(heads[ci]), v = row.getCell(ci).value;
       if (h === 'Gmaps' && v && typeof v === 'object' && v.hyperlink) return String(v.hyperlink);
       return xlsxCellText(v, h === 'Time' ? 'Time' : h === 'Date' ? 'Date' : '').trim();
@@ -244,7 +322,7 @@ async function xlsxReadGrid(ExcelJS, buf) {
 }
 
 /* ---------- UI ---------- */
-// ExcelJS is ~0.9 MB, so it loads on the first export and is kept in the offline cache (sw.js).
+// ExcelJS is ~0.9 MB, so it loads on the first export and stays cached for offline use.
 // Tries the copy shipped with the app first, then two CDNs (a host that skipped the vendor/ folder, a stale cache or a
 // blocked file no longer breaks the export). Each try checks that ExcelJS really arrived.
 const XLSX_SOURCES = [XLSX_LIB, 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js'];
@@ -353,7 +431,7 @@ function expXlsxSampleRecords(tr) {
     { date: d1, item: 'Aquarium tickets', category: 'Attractions', amount: 5400, whoPaid: m2, split: 'Equal', currency: 'JPY', rate: 0.052, details: '' },
     { date: d1, item: 'Kobe beef lunch', category: 'Food', amount: 18000, whoPaid: m1, split: 'Percent', currency: 'JPY', rate: 0.052, details: `${m1}: 60%, ${m2}: 40%` },
     { date: d1, item: 'Shinkansen & metro', category: 'Transport', amount: 6400, whoPaid: m2, split: 'Shares', currency: 'JPY', rate: 0.052, details: `${m1}: 1, ${m2}: 1` },
-    { date: d2, item: 'Pokémon cards & snacks', category: 'Shopping', amount: 450, whoPaid: m1, split: 'Exact', currency: cur, rate: 1, details: `${m1}: 300, ${m2}: 150` },
+    { date: d2, item: 'Souvenirs & snacks', category: 'Shopping', amount: 450, whoPaid: m1, split: 'Exact', currency: cur, rate: 1, details: `${m1}: 300, ${m2}: 150` },
     { date: d2, item: 'Pocket Wi-Fi / eSIM', category: 'Other', amount: 120, whoPaid: m2, split: 'Equal', currency: cur, rate: 1, details: `${m1}, ${m2}` }
   ];
 }

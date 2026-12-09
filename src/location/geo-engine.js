@@ -155,6 +155,16 @@ export function computeAnchorContext(tr, dayId) {
   };
 }
 
+function isZhLang(lang) {
+  if (lang === 'zh') return true;
+  if (lang === 'en') return false;
+  try {
+    return document.documentElement?.lang?.startsWith('zh') || localStorage.getItem('trip-lang') === 'zh';
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Ranks candidate places using live GPS + active day's previous stop + day/trip centroid + fuzzy query match.
  * Attaches { score (0..100), confidence ('high'|'medium'|'low'), distanceFromUserKm, distanceFromPrevKm, distanceKm, reason }.
@@ -166,9 +176,11 @@ export function rankCandidates(candidates, context = {}) {
     prevStop = null,
     dayCentroid = null,
     tripCentroid = null,
-    preferredCat = ''
+    preferredCat = '',
+    lang
   } = context;
 
+  const zh = isZhLang(lang);
   const hasUser = Boolean(userPos && isValidCoord(userPos.lat, userPos.lon));
   const hasPrev = Boolean(prevStop && isValidCoord(prevStop.lat, prevStop.lon));
   const anchor = dayCentroid || tripCentroid || prevStop || userPos || null;
@@ -202,15 +214,15 @@ export function rankCandidates(candidates, context = {}) {
 
       const reasons = [];
       if (Number.isFinite(distUser) && distUser <= 25) {
-        reasons.push(`${formatDistance(distUser)} from you`);
+        reasons.push(zh ? `距離你 ${formatDistance(distUser)}` : `${formatDistance(distUser)} from you`);
       }
       if (Number.isFinite(distPrev) && distPrev <= 30) {
-        const prevLabel = prevStop?.name ? prevStop.name.slice(0, 22) : 'previous stop';
-        reasons.push(`${formatDistance(distPrev)} from ${prevLabel}`);
+        const prevLabel = prevStop?.name ? prevStop.name.slice(0, 22) : (zh ? '上一站' : 'previous stop');
+        reasons.push(zh ? `距 ${prevLabel} ${formatDistance(distPrev)}` : `${formatDistance(distPrev)} from ${prevLabel}`);
       } else if (Number.isFinite(distAnchor) && distAnchor <= 50 && !reasons.length) {
-        reasons.push(`${formatDistance(distAnchor)} from day route`);
+        reasons.push(zh ? `距路線 ${formatDistance(distAnchor)}` : `${formatDistance(distAnchor)} from day route`);
       }
-      if (textScore >= 0.9 && query.trim()) reasons.push('Exact name match');
+      if (textScore >= 0.9 && query.trim()) reasons.push(zh ? '完全相符' : 'Exact name match');
 
       const distanceKm = Number.isFinite(distUser)
         ? distUser
@@ -229,7 +241,7 @@ export function rankCandidates(candidates, context = {}) {
         distanceFromUserKm: Number.isFinite(distUser) ? distUser : null,
         distanceFromPrevKm: Number.isFinite(distPrev) ? distPrev : null,
         distanceKm,
-        reason: reasons.slice(0, 2).join(' · ') || (c.city || 'Map result')
+        reason: reasons.slice(0, 2).join(' · ') || (c.city || (zh ? '地圖搜尋結果' : 'Map result'))
       };
     })
     .sort((a, b) => b.score - a.score || (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
@@ -264,9 +276,173 @@ function normalizePhotonFeatures(data) {
   });
 }
 
+const CAT_KEYWORDS = {
+  any: 'restaurant cafe shop',
+  food: 'restaurant cafe',
+  sights: 'museum temple park attraction',
+  shopping: 'shopping mall store',
+  pharmacy: 'pharmacy drugstore',
+  hobby: 'vintage thrift bookstore hobby'
+};
+
+const DIRECT_OVERPASS_SELECTORS = {
+  any: ['[amenity~"^(restaurant|cafe|fast_food)$"]', '[shop~"^(clothes|second_hand|variety_store|chemist|books|hobby)$"]'],
+  food: ['[amenity~"^(restaurant|cafe|fast_food)$"]'],
+  sights: ['[tourism~"^(attraction|museum|viewpoint)$"]', '[historic~"^(castle|shrine|temple)$"]'],
+  shopping: ['[shop~"^(mall|department_store|variety_store|clothes|gift)$"]'],
+  pharmacy: ['[amenity="pharmacy"]', '[shop="chemist"]'],
+  hobby: ['[shop~"^(second_hand|trading_cards|games|toys|hobby|books|music)$"]']
+};
+
+function normalizeOverpassClient(data, limit = 18) {
+  const seen = new Set();
+  const out = [];
+  for (const e of data?.elements || []) {
+    const g = e?.tags || {};
+    const lat = Number(e.lat ?? e.center?.lat);
+    const lon = Number(e.lon ?? e.center?.lon);
+    const name = String(g['name:en'] || g.name || g['name:ja'] || g['name:zh'] || '').trim();
+    if (!name || !isValidCoord(lat, lon)) continue;
+    const key = `${normText(name)}@${lat.toFixed(3)},${lon.toFixed(3)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      name,
+      jp: String(g['name:ja'] || g.name || '').trim(),
+      city: String(g['addr:city'] || g['addr:suburb'] || g['addr:quarter'] || '').trim(),
+      address: [g['addr:street'], g['addr:housenumber'], g['addr:suburb'], g['addr:city']].filter(Boolean).join(', '),
+      hours: String(g.opening_hours || ''),
+      lat,
+      lon,
+      source: 'OpenStreetMap'
+    });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
 /**
- * GPS + context-aware place search. Prefers Cloudflare Edge /api/geo/search,
- * falls back cleanly to Photon and Nominatim when worker URL isn't configured.
+ * Parses Google Maps, Apple Maps, and raw "lat, lon" coordinates offline.
+ */
+export function extractCoordsFromMapUrl(rawInput) {
+  const raw = String(rawInput || '').trim();
+  const out = { url: raw, lat: NaN, lon: NaN, name: '', address: '', provider: 'unknown', isShort: false };
+  if (!raw) return out;
+
+  const rawCoords = raw.match(/^\s*(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})\s*$/);
+  if (rawCoords) {
+    const lat = Number(rawCoords[1]);
+    const lon = Number(rawCoords[2]);
+    if (isValidCoord(lat, lon)) {
+      out.lat = Number(lat.toFixed(6));
+      out.lon = Number(lon.toFixed(6));
+      out.provider = 'coords';
+      return out;
+    }
+  }
+
+  let u = null;
+  try { u = new URL(raw); } catch {}
+  const host = u ? u.hostname.toLowerCase() : '';
+  if (host === 'maps.apple.com') out.provider = 'apple';
+  else if (host.includes('google') || host === 'goo.gl' || host === 'g.co' || host === 'maps.app.goo.gl') out.provider = 'google';
+
+  const llParam = u ? (u.searchParams.get('ll') || u.searchParams.get('sll') || '') : '';
+  const m = raw.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/)
+    || raw.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/)
+    || llParam.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/)
+    || raw.match(/[?&](?:q|query|ll|destination|center)=(-?\d+(?:\.\d+)?)(?:,|%2C)\s*(-?\d+(?:\.\d+)?)/i);
+
+  if (m) {
+    const lat = Number(m[1]);
+    const lon = Number(m[2]);
+    if (isValidCoord(lat, lon)) {
+      out.lat = Number(lat.toFixed(6));
+      out.lon = Number(lon.toFixed(6));
+    }
+  }
+
+  const p = raw.match(/\/place\/([^/@?]+)/);
+  if (p) {
+    try { out.name = decodeURIComponent(p[1].replace(/\+/g, ' ')).trim(); } catch {}
+  }
+  if (!out.name && u) {
+    const q = u.searchParams.get('q') || u.searchParams.get('name') || u.searchParams.get('query') || '';
+    if (q && !/^\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*$/.test(q)) {
+      out.name = q.trim().slice(0, 120);
+    }
+  }
+  if (u) {
+    const addr = u.searchParams.get('address') || '';
+    if (addr) out.address = addr.trim().slice(0, 200);
+  }
+  out.isShort = !isValidCoord(out.lat, out.lon)
+    && /(?:maps\.app\.goo\.gl|goo\.gl\/maps|g\.co\/(?:kgs|maps)|xhslink\.com)/i.test(raw);
+  return out;
+}
+
+/**
+ * Resolves Google/Apple Maps share links & mobile short links into coordinates + place metadata.
+ * Tier 1: offline URL parse -> Tier 2: native iOS TripShareIntake -> Tier 3: Cloudflare Edge /api/geo/resolve-link.
+ */
+export async function resolveMapLink(rawUrl, opts = {}) {
+  const parsed = extractCoordsFromMapUrl(rawUrl);
+  if (isValidCoord(parsed.lat, parsed.lon)) {
+    return { ok: true, ...parsed, finalUrl: parsed.url, via: 'offline' };
+  }
+  if (!/^https?:\/\//i.test(parsed.url)) {
+    return { ok: false, ...parsed, via: 'invalid' };
+  }
+
+  // Native iOS ShareExtensionPlugin can follow short links without CORS limits
+  if (typeof window !== 'undefined' && window.__tpShareIntake?.resolveShortUrl) {
+    try {
+      const nativeRes = await window.__tpShareIntake.resolveShortUrl(parsed.url);
+      if (nativeRes?.finalUrl) {
+        const after = extractCoordsFromMapUrl(nativeRes.finalUrl);
+        return {
+          ok: isValidCoord(after.lat, after.lon) || Boolean(after.name),
+          ...after,
+          name: after.name || parsed.name,
+          address: after.address || parsed.address,
+          finalUrl: nativeRes.finalUrl,
+          via: 'ios-native'
+        };
+      }
+    } catch {}
+  }
+
+  const workerBase = getWorkerBaseUrl();
+  if (workerBase) {
+    try {
+      const qs = new URLSearchParams({ url: parsed.url });
+      const res = await fetch(`${workerBase}/api/geo/resolve-link?${qs.toString()}`, { signal: opts.signal });
+      if (res.ok) {
+        const j = await res.json();
+        return {
+          ok: isValidCoord(j.lat, j.lon) || Boolean(j.name),
+          url: parsed.url,
+          finalUrl: j.finalUrl || parsed.url,
+          lat: Number.isFinite(Number(j.lat)) ? Number(j.lat) : NaN,
+          lon: Number.isFinite(Number(j.lon)) ? Number(j.lon) : NaN,
+          name: j.name || parsed.name || '',
+          address: j.address || parsed.address || '',
+          provider: j.provider || parsed.provider,
+          isShort: parsed.isShort,
+          via: 'worker'
+        };
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err;
+    }
+  }
+
+  return { ok: false, ...parsed, via: 'unavailable' };
+}
+
+/**
+ * GPS + context-aware place search. Prefers native iOS MapKit ($0) -> Cloudflare Edge /api/geo/search,
+ * falling back cleanly to Photon and Nominatim.
  */
 export async function searchPlaces(query, context = {}) {
   const q = String(query || '').trim().slice(0, 120);
@@ -280,8 +456,19 @@ export async function searchPlaces(query, context = {}) {
   const bias = userPos || prevStop || dayCentroid || tripCentroid || null;
 
   let raw = [];
+  if (typeof window !== 'undefined' && window.__tpMapKitSearch?.isAvailable?.()) {
+    try {
+      raw = await window.__tpMapKitSearch.searchPlaces({
+        query: q,
+        lat: bias?.lat,
+        lon: bias?.lon,
+        limit
+      });
+    } catch {}
+  }
+
   const workerBase = getWorkerBaseUrl();
-  if (workerBase) {
+  if (!raw.length && workerBase) {
     try {
       const qs = new URLSearchParams({ q, limit: String(Math.min(20, Math.max(1, limit))) });
       if (lang === 'zh' || lang === 'ja' || lang === 'en') qs.set('lang', lang);
@@ -334,11 +521,27 @@ export async function searchPlaces(query, context = {}) {
     }
   }
 
-  return rankCandidates(raw, { query: q, userPos, prevStop, dayCentroid, tripCentroid });
+  return rankCandidates(raw, { query: q, userPos, prevStop, dayCentroid, tripCentroid, lang });
+}
+
+async function queryDirectOverpass(lat, lon, radiusM, category, limit, signal) {
+  const selectors = DIRECT_OVERPASS_SELECTORS[category] || DIRECT_OVERPASS_SELECTORS.any;
+  const ql = `[out:json][timeout:8];(${selectors.map((s) => `nwr${s}(around:${radiusM},${lat.toFixed(4)},${lon.toFixed(4)});`).join('')});out center ${Math.min(48, limit * 2)};`;
+  const timeoutSig = AbortSignal?.timeout ? AbortSignal.timeout(9500) : null;
+  const combined = signal && timeoutSig && AbortSignal.any ? AbortSignal.any([signal, timeoutSig]) : (signal || timeoutSig);
+  const res = await fetch('https://overpass-api.de/api/interpreter', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ data: ql }),
+    signal: combined || undefined
+  });
+  if (!res.ok) return [];
+  return normalizeOverpassClient(await res.json(), limit);
 }
 
 /**
- * Edge-cached nearby POI search (/api/geo/nearby), rounding coords to 3 decimals for privacy & cache hits.
+ * Nearby POI search:
+ * 1) Native iOS MapKit ($0) -> 2) Cloudflare Edge (/api/geo/nearby) -> 3) Parallel Photon + compact Overpass fallback.
  */
 export async function findNearby(lat, lon, opts = {}) {
   if (!isValidCoord(lat, lon)) return [];
@@ -348,7 +551,8 @@ export async function findNearby(lat, lon, opts = {}) {
     limit = 20,
     signal,
     trip: tr,
-    dayId
+    dayId,
+    lang
   } = opts;
   const rLat = roundCoord(lat, 3);
   const rLon = roundCoord(lon, 3);
@@ -356,7 +560,20 @@ export async function findNearby(lat, lon, opts = {}) {
   const workerBase = getWorkerBaseUrl();
   let rows = [];
 
-  if (workerBase) {
+  if (typeof window !== 'undefined' && window.__tpMapKitSearch?.isAvailable?.()) {
+    try {
+      rows = await window.__tpMapKitSearch.findNearby({
+        lat,
+        lon,
+        radiusM: clampedR,
+        category,
+        query: opts.query || '',
+        limit
+      });
+    } catch {}
+  }
+
+  if (!rows.length && workerBase) {
     try {
       const qs = new URLSearchParams({
         lat: String(rLat),
@@ -375,12 +592,31 @@ export async function findNearby(lat, lon, opts = {}) {
     }
   }
 
+  if (!rows.length) {
+    const kw = CAT_KEYWORDS[category] || CAT_KEYWORDS.any;
+    const photonQs = new URLSearchParams({ q: kw, lat: String(rLat), lon: String(rLon), limit: '15' });
+    const [photonRows, overpassRows] = await Promise.all([
+      fetch(`https://photon.komoot.io/api?${photonQs.toString()}`, { signal })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => (j ? normalizePhotonFeatures(j).filter((p) => haversineKm({ lat, lon }, p) <= 6) : []))
+        .catch((err) => { if (err?.name === 'AbortError') throw err; return []; }),
+      queryDirectOverpass(rLat, rLon, clampedR, category, limit, signal)
+        .catch((err) => { if (err?.name === 'AbortError') throw err; return []; })
+    ]);
+    rows = [...overpassRows, ...photonRows];
+    if (!rows.length && clampedR < 2200) {
+      rows = await queryDirectOverpass(rLat, rLon, 2500, category, limit, signal)
+        .catch((err) => { if (err?.name === 'AbortError') throw err; return []; });
+    }
+  }
+
   const anchorCtx = tr ? computeAnchorContext(tr, dayId) : {};
   return rankCandidates(rows, {
     userPos: opts.userPos || getLastUserLocation() || { lat, lon },
     prevStop: opts.prevStop || anchorCtx.prevStop,
     dayCentroid: opts.dayCentroid || anchorCtx.dayCentroid,
-    tripCentroid: opts.tripCentroid || anchorCtx.tripCentroid
+    tripCentroid: opts.tripCentroid || anchorCtx.tripCentroid,
+    lang
   });
 }
 
@@ -541,7 +777,7 @@ export function openPinConfirmHarness(candidate, opts = {}) {
           state.lon = Number(ll.lng.toFixed(6));
           state.confidence = 'high';
           state.score = 99;
-          badge.textContent = 'Pinned manually · 99%';
+          badge.textContent = isZh ? '手動標記 · 99%' : 'Pinned manually · 99%';
           badge.style.cssText = 'font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:#dcfce7;color:#166534;';
           updateCoordPill();
         });
@@ -561,6 +797,8 @@ if (typeof window !== 'undefined') {
     openPinConfirmHarness,
     requestUserLocation,
     getLastUserLocation,
+    extractCoordsFromMapUrl,
+    resolveMapLink,
     haversineKm,
     formatDistance,
     roundCoord

@@ -37,6 +37,9 @@ jobs:
           swiftc -parse ios-native/TripCompanionPlugins/VisionOCRPlugin.swift
           swiftc -parse ios-native/TripCompanionPlugins/TripLiveActivityPlugin.swift
           swiftc -parse ios-native/TripCompanionPlugins/StoreKitPlugin.swift
+          swiftc -parse ios-native/TripCompanionPlugins/MapKitSearchPlugin.swift
+          swiftc -parse ios-native/TripCompanionPlugins/ShareExtensionPlugin.swift
+          swiftc -parse ios-native/ShareExtension/ShareViewController.swift
           plutil -lint ios-native/TripCompanionPlugins/PrivacyInfo.xcprivacy
 
       - name: Scaffold & sync Capacitor iOS project (unsigned CI verification)
