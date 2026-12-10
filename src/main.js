@@ -59,10 +59,9 @@ if (typeof window !== 'undefined') {
 // Modern ES-module Expense & Receipt Cognition bridge
 import './expense/expense-bridge.js';
 
-// iPhone 15+ Dynamic Island Live Pill, Unified One-Handed Gestures, Trip Pro Paywall & Private Vault UI
+// iPhone 15+ Dynamic Island Live Pill, Unified One-Handed Gestures & Private Vault UI
 import './ui/dynamic-island-pill.js';
 import './ui/one-handed-gestures.js';
-import './ui/pro-paywall.js';
 import './vault/vault-ui.js';
 
 // Purge legacy pre-Workbox app caches (trips-v*) and unvalidated v1 tile/CDN caches on boot

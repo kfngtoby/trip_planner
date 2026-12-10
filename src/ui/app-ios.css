@@ -1212,6 +1212,15 @@ main.home {
   overflow-y: auto;
 }
 
+.spot-card.gl-sheet-card {
+  position: relative;
+  z-index: 2;
+  width: auto;
+  margin-inline: var(--gutter);
+  padding: 12px 14px;
+  box-shadow: var(--shadow-card);
+}
+
 .spot-x {
   position: absolute;
   top: 4px;
@@ -3758,7 +3767,18 @@ dialog.tp-vault-dialog {
   box-shadow: 0 12px 30px rgba(10, 122, 92, 0.22);
   animation: tp-splash-pulse 1.8s ease-in-out infinite;
 }
-.launch-icon { display: block; width: 100%; height: 100%; object-fit: cover; }
+.launch-icon-wrap.is-slowpoke {
+  width: 132px;
+  height: 66px;
+  padding: 10px 12px;
+  border-radius: 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.launch-icon { display: block; width: 100%; height: 100%; object-fit: contain; }
 .launch-card strong { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; color: var(--ink); }
 .launch-sub { font-size: var(--t-sm); color: var(--muted); }
 .launch-track { width: 140px; height: 6px; border-radius: var(--r-pill); background: var(--line); overflow: hidden; }

@@ -26,22 +26,22 @@ const OVERPASS_ENDPOINTS = [
   'https://overpass.kumi.systems/api/interpreter'
 ];
 const ARCGIS_CATEGORY_MAP = Object.freeze({
-  any: 'Food,Shops and Service,Arts and Entertainment',
-  food: 'Food',
-  ramen: 'Japanese Food,Food',
-  sushi: 'Japanese Food,Food',
-  dessert: 'Coffee Shop,Bakery,Ice Cream Shop',
-  udon: 'Japanese Food,Food',
-  yakiniku: 'Steakhouse,Japanese Food,Food',
-  clothes: 'Clothing Store,Department Store,Shopping Center',
-  thrift: 'Clothing Store,Shops and Service',
-  tcg: 'Toy Store,Bookstore,Shops and Service',
-  budget: 'Department Store,Convenience Store,Shopping Center',
-  beauty: 'Pharmacy,Department Store,Shops and Service',
-  pharmacy: 'Pharmacy,Convenience Store',
-  arcade: 'Amusement Park,Arts and Entertainment',
-  hobby: 'Bookstore,Toy Store,Shops and Service',
-  sights: 'Arts and Entertainment,Landmarks and Outdoors,Museum,Park'
+  any: 'Food,Shopping Center,Department Store,Clothing Store,Cosmetics Store,Bookstore,Hobby Shop,Toy Store,Museum,Tourist Attraction,Historic Site,Park',
+  food: 'Restaurant,Japanese Food,Chinese Food,Asian Food,Cafe,Coffee Shop,Bakery,Noodle House,Sushi Restaurant,BBQ,Fast Food,Dessert',
+  ramen: 'Japanese Food,Noodle House,Restaurant',
+  sushi: 'Sushi Restaurant,Japanese Food,Restaurant',
+  dessert: 'Coffee Shop,Bakery,Ice Cream Shop,Pastry Shop',
+  udon: 'Japanese Food,Noodle House,Restaurant',
+  yakiniku: 'Steak House,Japanese Food,BBQ',
+  clothes: 'Clothing Store,Department Store,Shopping Center,Shoe Store',
+  thrift: 'Clothing Store,Antique Shop,Department Store',
+  tcg: 'Toy Store,Bookstore,Hobby Shop,Department Store',
+  budget: 'Department Store,Discount Store,Convenience Store,Supermarket',
+  beauty: 'Cosmetics Store,Pharmacy,Department Store',
+  pharmacy: 'Pharmacy,Cosmetics Store,Convenience Store,Supermarket',
+  arcade: 'Amusement Park,Tourist Attraction,Shopping Center',
+  hobby: 'Bookstore,Hobby Shop,Toy Store,Clothing Store,Department Store,Shopping Center',
+  sights: 'Tourist Attraction,Historic Site,Museum,Park,Zoo,Aquarium,Monument,Landmark,Theater'
 });
 
 // Explicit allowlisted category -> Overpass tag selectors (zero Overpass QL injection)
@@ -337,7 +337,10 @@ function normalizePhotonEdge(json) {
   });
 }
 
-function normalizeArcgisEdge(json, limit = 10) {
+const WORKER_IRRELEVANT_TYPE_RE = /^(?:bank|atm|credit union|financial|insurance|real estate|attorney|lawyer|legal|accountant|tax|consulting|business|office|government|embassy|police|fire station|courthouse|prison|hospital|medical|clinic|dentist|doctor|veterinary|gas station|petrol|fuel|auto |car |tire|parking|car wash|repair|laundry|dry clean|storage|moving|utility|telecom|construction|contractor|factory|warehouse|funeral|cemetery|school|university|college|kindergarten|hotel|motel|hostel|inn|lodging|resort)/i;
+const WORKER_IRRELEVANT_NAME_RE = /(?:銀行|櫃員機|\batm\b|\bhsbc\b|hang\s*seng|恆生銀行|恒生銀行|中國銀行|東亞銀行|渣打銀行|citibank|\bdbs\b|\bocbc\b|パチンコ|スロット|マルハン|賽馬會|jockey\s*club|\bbetting\b|\bcasino\b|保險|insurance|地產|real\s*estate|診所|牙醫|醫務所|醫院|clinic|dental|停車場|car\s*park|parking|加油站|油站|洗衣店|funeral|殯儀)/i;
+
+function normalizeArcgisEdge(json, limit = 10, filterIrrelevant = false) {
   const rows = [];
   const seen = new Set();
   for (const c of (json?.candidates || [])) {
@@ -349,6 +352,8 @@ function normalizeArcgisEdge(json, limit = 10) {
     const a = c?.attributes || {};
     const name = String(a.PlaceName || c.address || '').trim().slice(0, 140);
     if (!name) continue;
+    const rawType = String(a.Type || '').trim();
+    if (filterIrrelevant && (WORKER_IRRELEVANT_TYPE_RE.test(rawType) || WORKER_IRRELEVANT_NAME_RE.test(name))) continue;
     const key = `${name.toLowerCase()}@${lat.toFixed(4)},${lon.toFixed(4)}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -360,7 +365,8 @@ function normalizeArcgisEdge(json, limit = 10) {
       name,
       city,
       address: addr || city,
-      label: [a.Type || '', addr || city].filter(Boolean).join(' · ').slice(0, 220),
+      rawType,
+      label: [rawType, addr || city].filter(Boolean).join(' · ').slice(0, 220),
       lat: Math.round(lat * 1e6) / 1e6,
       lon: Math.round(lon * 1e6) / 1e6,
       link,
@@ -726,7 +732,7 @@ async function handleGeoNearby(request, env, origin, allowedList, ipHash) {
     });
     if (arcRes.ok) {
       const arcJson = await arcRes.json();
-      results = normalizeArcgisEdge(arcJson, limit);
+      results = normalizeArcgisEdge(arcJson, limit, true);
     }
   } catch {}
 

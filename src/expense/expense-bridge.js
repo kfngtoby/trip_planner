@@ -328,8 +328,8 @@ async function handlePdfReceipt(file, setStatus) {
   const pro = isPro();
   const left = Math.max(0, q.dayLimit - q.dayUsed);
   setStatus(pro
-    ? (zh ? '已附加 PDF · AI 辨識中（Pro）…' : 'PDF attached · Edge AI scanning (Pro)…')
-    : (zh ? `已附加 PDF · 辨識中（今日餘 ${left} 次免費 AI 掃描）…` : `PDF attached · Scanning (${left} free AI scans left today)…`));
+    ? (zh ? '已附加 PDF · 正在智能辨識…' : 'PDF attached · Scanning receipt…')
+    : (zh ? `已附加 PDF · 辨識中（今日餘 ${left} 次掃描）…` : `PDF attached · Scanning (${left} scans left today)…`));
   emitScanProgress('scanning', zh ? '正在掃描收據…' : 'Scanning receipt…');
   const res = await scanReceiptWithEdge(fullBlob, VISION_WORKER_URL);
   if (res.ok && res.receipt) {
@@ -339,7 +339,6 @@ async function handlePdfReceipt(file, setStatus) {
     emitScanProgress('done', `✓ ${res.receipt.currency} ${res.receipt.amount}`, 'success');
     return true;
   }
-  if (res.limitReached) openPaywall('edge_ai_scan');
   setStatus(zh ? `已本機儲存 PDF · ${res.error || '請手動輸入金額。'}` : `PDF attached locally · ${res.error || 'Enter amount manually.'}`);
   emitScanProgress('error', zh ? '收據已儲存於本機' : 'Receipt saved locally', 'warn');
   return true;
@@ -419,8 +418,8 @@ function attachEdgeScanInterceptor() {
       const pro = isPro();
       const left = Math.max(0, q.dayLimit - q.dayUsed);
       setStatus(pro
-        ? (zh ? '已本機保存 · AI 掃描中（Pro）…' : 'Attached locally · Edge AI scanning (Pro)…')
-        : (zh ? `已本機保存 · 辨識中（今日餘 ${left} 次免費 AI 掃描）…` : `Attached locally · Identifying (${left} free AI scans left today)…`));
+        ? (zh ? '已本機保存 · 正在智能掃描…' : 'Attached locally · Scanning receipt…')
+        : (zh ? `已本機保存 · 辨識中（今日餘 ${left} 次掃描）…` : `Attached locally · Identifying (${left} scans left today)…`));
       emitScanProgress('scanning', zh ? 'AI 讀取收據中…' : 'Edge AI reading receipt…');
       const res = await scanReceiptWithEdge(fullBlob, VISION_WORKER_URL);
 
@@ -430,14 +429,13 @@ function attachEdgeScanInterceptor() {
         const qAfter = getQuotaStatus();
         setStatus(pro
           ? (zh
-            ? `✓ 已掃描 ${res.receipt.currency} ${res.receipt.amount}${res.receipt.merchant ? ` · ${res.receipt.merchant}` : ''}（Pro）`
-            : `✓ Scanned ${res.receipt.currency} ${res.receipt.amount}${res.receipt.merchant ? ` · ${res.receipt.merchant}` : ''} (Pro)`)
+            ? `✓ 已掃描 ${res.receipt.currency} ${res.receipt.amount}${res.receipt.merchant ? ` · ${res.receipt.merchant}` : ''}`
+            : `✓ Scanned ${res.receipt.currency} ${res.receipt.amount}${res.receipt.merchant ? ` · ${res.receipt.merchant}` : ''}`)
           : (zh
             ? `✓ 已掃描 ${res.receipt.currency} ${res.receipt.amount}${res.receipt.merchant ? ` · ${res.receipt.merchant}` : ''}（今日 ${qAfter.dayUsed}/${qAfter.dayLimit}）`
             : `✓ Scanned ${res.receipt.currency} ${res.receipt.amount}${res.receipt.merchant ? ` · ${res.receipt.merchant}` : ''} (${qAfter.dayUsed}/${qAfter.dayLimit} today)`));
         emitScanProgress('done', `✓ ${res.receipt.currency} ${res.receipt.amount}`, 'success');
       } else if (!fallbackToLegacyOcr()) {
-        if (res.limitReached) openPaywall('edge_ai_scan');
         setStatus(zh ? `收據已儲存於本機 · ${res.error || '請手動輸入金額。'}` : `Receipt attached locally · ${res.error || 'Enter amount manually.'}`);
         emitScanProgress('error', zh ? '已儲存於本機' : 'Saved locally', 'warn');
       }

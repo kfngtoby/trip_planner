@@ -156,7 +156,10 @@ async function runUnitTests() {
   assert.equal(ent.FEATURES.group_sync.proOnly, true);
   assert.equal(ent.canUseFeature('local_trips').allowed, true);
   assert.equal(ent.canUseFeature('group_sync').allowed, false);
-  console.log('PASS: entitlements.js (pricing + free/pro feature gates)');
+  const unpaidRes = await ent.purchasePro('annual');
+  assert.equal(unpaidRes.ok, false);
+  assert.equal(ent.isPro(), false);
+  console.log('PASS: entitlements.js (pricing, gates & zero unpaid Pro bypass)');
 
   // 2d. worker/src/index.js
   const workerMod = await import(path.join(ROOT, 'worker/src/index.js'));
@@ -377,18 +380,17 @@ function runDistIntegrity() {
   assert.ok(sw.includes('tiles-gl-v2'), 'Workbox SW must use validated tiles-gl-v2 cache');
   assert.ok(sw.includes('tiles-style-v2'), 'Workbox SW must use StaleWhileRevalidate tiles-style-v2 cache');
   assert.ok(sw.includes('statuses:[200]') || sw.includes('statuses: [200]'), 'Workbox SW must restrict tile/CDN caching to HTTP 200');
-  assert.equal(fs.existsSync(path.join(ROOT, 'dist/slowpoke.png')), false, 'dist/slowpoke.png must be removed');
-  assert.ok(!html.includes('slowpoke.png') && !html.includes('slowpoke.js'), 'dist/index.html must not reference slowpoke');
-  assert.ok(!sw.includes('slowpoke.png') && !sw.includes('slowpoke.js'), 'dist/sw.js must not precache slowpoke');
+  const assetFiles = fs.existsSync(distAssetsDir) ? fs.readdirSync(distAssetsDir) : [];
+  assert.ok(assetFiles.some((f) => /^slowpoke-.*\.png$/.test(f)), 'Slowpoke splash icon asset must be bundled in dist/assets/');
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'dist/manifest.webmanifest'), 'utf8'));
   assert.equal(manifest.share_target?.params?.url, 'url', 'manifest.webmanifest must configure share_target');
-  const jsFiles = fs.existsSync(distAssetsDir) ? fs.readdirSync(distAssetsDir).filter((f) => f.endsWith('.js')) : [];
+  const jsFiles = assetFiles.filter((f) => f.endsWith('.js'));
   assert.ok(jsFiles.length >= 4, `Expected >= 4 split JS chunks in dist/assets, found ${jsFiles.length}`);
   const entryJs = jsFiles.find((f) => f.startsWith('index-') && f.endsWith('.js'));
   assert.ok(entryJs, 'Main index-*.js chunk must exist in dist/assets');
   const entryBytes = fs.statSync(path.join(distAssetsDir, entryJs)).size;
   assert.ok(entryBytes < 450 * 1024, `Main JS chunk ${entryJs} must be < 450 KB, got ${(entryBytes / 1024).toFixed(2)} KB`);
-  console.log(`PASS: Dist assets (${refs.length}), strict MapLibre/Firebase CSP, unhashed manifest + share_target, Dark Mode CSS (!important=${importantCount}), ${jsFiles.length} JS chunks (entry ${(entryBytes / 1024).toFixed(1)} KB), zero slowpoke.`);
+  console.log(`PASS: Dist assets (${refs.length}), strict MapLibre/Firebase CSP, unhashed manifest + share_target, Dark Mode CSS (!important=${importantCount}), ${jsFiles.length} JS chunks (entry ${(entryBytes / 1024).toFixed(1)} KB), slowpoke splash bundled.`);
 }
 
 /* ==========================================================================
@@ -463,14 +465,15 @@ async function runNodePlaywrightE2E(baseUrl, chromePath) {
       const img = document.querySelector('#app-launch-splash img.launch-icon');
       const r = img ? img.getBoundingClientRect() : null;
       return {
-        slowpokeCount: document.querySelectorAll('#slowpoke, [src*="slowpoke"]').length,
-        hasLaunchImg: Boolean(img),
-        ratio: r && r.height > 0 ? r.width / r.height : 1
+        hasSlowpokeSplash: Boolean(img && String(img.src || '').includes('slowpoke')),
+        ratio: r && r.height > 0 ? r.width / r.height : 0,
+        paywallUiCount: document.querySelectorAll('#tp-home-pro-row, #tp-pro-paywall').length
       };
     });
-    assert.equal(splashInfo.slowpokeCount, 0, 'No #slowpoke or slowpoke img may exist in DOM');
-    assert.ok(!splashInfo.hasLaunchImg || Math.abs(splashInfo.ratio - 1) < 0.08, `Splash icon must be ~1:1 square, got ${splashInfo.ratio}`);
+    assert.ok(!splashInfo.hasSlowpokeSplash || Math.abs(splashInfo.ratio - (216 / 86)) < 0.25, `Slowpoke splash icon must keep natural ~2.51 ratio, got ${splashInfo.ratio}`);
+    assert.equal(splashInfo.paywallUiCount, 0, 'Paying UI / Pro upgrade row must not be rendered');
     await page.waitForSelector('.trip-row', { timeout: 8000 });
+    assert.equal(await page.locator('#tp-home-pro-row, #tp-pro-paywall').count(), 0, 'Paying UI must stay hidden on Home');
 
     const mig = await page.evaluate(() => {
       const raw = localStorage.getItem('trip-companion-v3') || '';
@@ -848,14 +851,13 @@ with sync_playwright() as p:
       const img = document.querySelector('#app-launch-splash img.launch-icon');
       const r = img ? img.getBoundingClientRect() : null;
       return {
-        slowpokeCount: document.querySelectorAll('#slowpoke, [src*="slowpoke"]').length,
-        hasLaunchImg: !!img,
-        ratio: r && r.height > 0 ? r.width / r.height : 1
+        hasSlowpokeSplash: !!(img && String(img.src || '').includes('slowpoke')),
+        ratio: r && r.height > 0 ? r.width / r.height : 0
       };
     }""")
-    assert splash_info["slowpokeCount"] == 0, f"Unexpected slowpoke element in DOM: {splash_info}"
-    assert (not splash_info["hasLaunchImg"]) or abs(splash_info["ratio"] - 1) < 0.08, f"Splash icon must be ~1:1 square, got {splash_info}"
+    assert (not splash_info["hasSlowpokeSplash"]) or abs(splash_info["ratio"] - (216 / 86)) < 0.25, f"Slowpoke splash ratio compressed: {splash_info}"
     page.wait_for_selector(".trip-row", timeout=8000)
+    assert page.locator("#tp-home-pro-row, #tp-pro-paywall").count() == 0, "Paying UI / Pro upgrade row must not appear on Home"
 
     mig = page.evaluate("""() => {
       const raw = localStorage.getItem('trip-companion-v3') || '';
@@ -976,11 +978,19 @@ with sync_playwright() as p:
     card_vis = page.evaluate("""() => {
       const c = document.getElementById('spot-card');
       const r = c ? c.getBoundingClientRect() : null;
+      const mapEl = document.getElementById('map');
+      const mr = mapEl ? mapEl.getBoundingClientRect() : null;
       const note = c?.querySelector('.spot-note');
       const noteDisp = note ? getComputedStyle(note).display : 'none';
-      return { top: r ? Math.round(r.top) : -999, bottom: r ? Math.round(r.bottom) : -999, noteVisible: !note || noteDisp !== 'none' };
+      return {
+        top: r ? Math.round(r.top) : -999,
+        bottom: r ? Math.round(r.bottom) : -999,
+        mapBottom: mr ? Math.round(mr.bottom) : 999,
+        noteVisible: !note || noteDisp !== 'none'
+      };
     }""")
     assert card_vis["bottom"] > 80 and card_vis["top"] < 844 and card_vis["noteVisible"], f"Spot card offscreen or note hidden: {card_vis}"
+    assert card_vis["top"] >= card_vis["mapBottom"] - 2, f"Spot card must not cover #map canvas: {card_vis}"
 
     page.locator('#week-bar [data-pos="1"]').click()
     time.sleep(0.35)

@@ -1,7 +1,7 @@
-/* Crisp royalty-free Launch Splash with real OpenFreeMap vector tile & style preloading
+/* Launch Splash with Slowpoke loading icon & OpenFreeMap vector tile/style preloading
    into tiles-style-v2 + tiles-gl-v2 (matches prefers-color-scheme: dark and EN/中文). */
 
-import appIconUrl from './assets/app-icon.webp';
+import slowpokeUrl from './assets/slowpoke.png';
 
 function isZhLocale() {
   try {
@@ -189,13 +189,13 @@ export function initLaunchSplash() {
   card.className = 'launch-card';
 
   const iconWrap = document.createElement('div');
-  iconWrap.className = 'launch-icon-wrap';
+  iconWrap.className = 'launch-icon-wrap is-slowpoke';
   const img = document.createElement('img');
   img.className = 'launch-icon';
-  img.src = appIconUrl;
-  img.alt = '';
-  img.width = 76;
-  img.height = 76;
+  img.src = slowpokeUrl;
+  img.alt = 'Slowpoke';
+  img.width = 108;
+  img.height = 43;
   iconWrap.appendChild(img);
 
   const title = document.createElement('strong');

@@ -705,7 +705,7 @@ function glShowSpotCard(id) {
     const i = tr.days.findIndex(d => d.id === did);
     return i < 0 ? '' : `<span class="tag" style="--c:${dayColor(tr, did)}">${zh ? `第 ${i + 1} 天` : `Day ${i + 1}`}</span>`;
   }).join('');
-  card.className = 'spot-card gl-dock-card';
+  card.className = 'spot-card gl-sheet-card';
   card.style.transform = '';
   card.innerHTML = `
     <button type="button" class="spot-x" aria-label="${t('Close place')}">✕</button>
@@ -819,10 +819,10 @@ window.renderMapTab = function() {
       </div>
       <div id="route-panel" class="route-panel" hidden></div>
       <p id="map-status" class="map-status" role="status">${t('Map tiles loading…')}</p>
-      <div id="spot-card" class="spot-card gl-dock-card" role="dialog" aria-label="${t('Place description')}" hidden></div>
     </div>
     <div class="overview-sheet">
       <span class="overview-grab" aria-hidden="true"></span>
+      <div id="spot-card" class="spot-card gl-sheet-card" role="region" aria-label="${t('Place description')}" hidden></div>
       <div class="week-bar" id="week-bar" role="group" aria-label="${t('Filter by day')}"></div>
       <div class="cat-toggle" id="cat-legend" role="group" aria-label="${t('Categories')}"></div>
       <label class="search"><span class="sr-only">${t('Search')}</span><input id="place-search" type="search" placeholder="${t('Search')}" value="${esc(placeQuery)}" aria-label="${t('Search spots')}"></label>

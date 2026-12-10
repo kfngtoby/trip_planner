@@ -152,6 +152,10 @@ export function getEntitlement() {
   if (!saved || typeof saved !== 'object' || saved.tier !== 'pro') {
     return defaultFreeEntitlement();
   }
+  if (saved.source !== 'storekit' && saved.source !== 'verified') {
+    storageWrite(null);
+    return defaultFreeEntitlement();
+  }
   const exp = Number(saved.expiresAt);
   if (Number.isFinite(exp) && exp > 0 && Date.now() > exp) {
     storageWrite(null);
@@ -159,12 +163,12 @@ export function getEntitlement() {
   }
   return {
     tier: 'pro',
-    source: saved.source || 'demo',
+    source: saved.source,
     plan: saved.plan === 'monthly' ? 'monthly' : saved.plan === 'tripPass' ? 'tripPass' : 'annual',
     trial: Boolean(saved.trial),
-    demoMode: saved.source === 'demo',
+    demoMode: false,
     expiresAt: Number.isFinite(exp) ? exp : null,
-    token: saved.source === 'storekit' || saved.source === 'verified' ? String(saved.token || '') : ''
+    token: String(saved.token || '')
   };
 }
 
@@ -202,7 +206,7 @@ export function canUseFeature(feat) {
       remainingToday: q.remainingToday,
       remainingMonth: q.remainingMonth,
       proRequired: !q.allowed,
-      reason: q.allowed ? '' : `Free limit reached (${q.dayLimit}/day, ${q.monthLimit}/month). Upgrade to Pro for unlimited Edge AI scans.`
+      reason: q.allowed ? '' : `Daily scan limit reached (${q.dayLimit}/day, ${q.monthLimit}/month).`
     };
   }
   const meta = FEATURES[key];
@@ -210,36 +214,18 @@ export function canUseFeature(feat) {
     return {
       allowed: pro,
       proRequired: true,
-      reason: pro ? '' : `${meta.title} is included in Trip Companion Pro.`
+      reason: pro ? '' : `${meta.title} is currently unavailable.`
     };
   }
   return { allowed: true, proRequired: false };
 }
 
-/**
- * Enables or disables local Investor Demo Pro mode.
- * Accepts boolean (false = deactivate, true = activate annual) OR plan ('monthly'|'annual').
- * Demo Pro unlocks client UX previews cleanly and is tagged demoMode:true (never spoofs server JWTs).
- */
 function normalizePlan(plan) {
   return plan === 'monthly' ? 'monthly' : plan === 'tripPass' ? 'tripPass' : 'annual';
 }
 
-export function activateDemoPro(planOrBool = 'annual') {
-  if (planOrBool === false) return deactivateDemoPro();
-  const plan = normalizePlan(planOrBool);
-  const next = {
-    tier: 'pro',
-    source: 'demo',
-    plan,
-    trial: true,
-    demoMode: true,
-    expiresAt: Date.now() + DEMO_TRIAL_MS,
-    token: ''
-  };
-  storageWrite(next);
-  emitEntitlementChange(next);
-  return next;
+export function activateDemoPro() {
+  return deactivateDemoPro();
 }
 
 export function deactivateDemoPro() {
@@ -266,24 +252,8 @@ export function applyVerifiedProToken({ token, plan = 'annual', expiresAt, sourc
   return next;
 }
 
-export async function purchasePro(plan = 'annual') {
-  const chosen = PRICING[normalizePlan(plan)];
-  if (isStoreKitAvailable()) {
-    const res = await purchaseStoreKitProduct(chosen.id);
-    if (res.ok && res.entitlementToken) {
-      const ent = applyVerifiedProToken({
-        token: res.entitlementToken,
-        plan: chosen.plan,
-        expiresAt: res.expiresAt,
-        source: 'storekit'
-      });
-      return { ok: true, native: true, entitlement: ent };
-    }
-    return { ok: false, native: true, cancelled: Boolean(res.cancelled), error: res.error || 'Purchase did not complete.' };
-  }
-  // Web / PWA Showcase Demo Mode
-  const ent = activateDemoPro(chosen.plan);
-  return { ok: true, demo: true, entitlement: ent };
+export async function purchasePro() {
+  return { ok: false, unavailable: true, entitlement: getEntitlement(), message: 'Paid plans are not enabled yet.' };
 }
 
 export async function restorePurchases() {
@@ -296,32 +266,20 @@ export async function restorePurchases() {
         expiresAt: res.expiresAt,
         source: 'storekit'
       });
-      return { ok: true, restored: true, entitlement: ent, message: 'Pro subscription restored.' };
+      return { ok: true, restored: true, entitlement: ent, message: 'Purchases restored.' };
     }
-    return { ok: Boolean(res.ok), restored: false, entitlement: getEntitlement(), message: res.error || 'No active App Store subscription found.' };
+    return { ok: Boolean(res.ok), restored: false, entitlement: getEntitlement(), message: res.error || 'No prior purchases found.' };
   }
-  const cur = getEntitlement();
   return {
     ok: true,
-    restored: cur.tier === 'pro',
-    entitlement: cur,
-    message: cur.tier === 'pro' ? 'Pro demo access is active on this device.' : 'No prior purchases found on this browser.'
+    restored: false,
+    entitlement: getEntitlement(),
+    message: 'No prior purchases found.'
   };
 }
 
-export function openPaywall(feature = '') {
-  if (typeof window === 'undefined') return;
-  if (typeof window.__tpOpenPaywall === 'function') {
-    window.__tpOpenPaywall(feature);
-    return;
-  }
-  if (typeof window.__tpPaywall?.open === 'function') {
-    window.__tpPaywall.open(feature);
-    return;
-  }
-  if (typeof CustomEvent === 'function') {
-    window.dispatchEvent(new CustomEvent('tp:open-paywall', { detail: { feature } }));
-  }
+export function openPaywall() {
+  // Billing & Pro paywall UI are intentionally disabled until subscriptions launch.
 }
 
 export function onEntitlementChange(cb) {

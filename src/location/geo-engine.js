@@ -242,7 +242,7 @@ export function rankCandidates(candidates, context = {}) {
         distanceFromUserKm: Number.isFinite(distUser) ? distUser : null,
         distanceFromPrevKm: Number.isFinite(distPrev) ? distPrev : null,
         distanceKm,
-        reason: reasons.slice(0, 2).join(' · ') || (c.city || (zh ? '地圖搜尋結果' : 'Map result'))
+        reason: reasons.slice(0, 2).join(' · ') || c.categoryLabel || c.city || (zh ? '地圖搜尋結果' : 'Map result')
       };
     })
     .sort((a, b) => b.score - a.score || (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
@@ -302,23 +302,23 @@ const OVERPASS_CLIENT_ENDPOINTS = [
 ];
 
 const ARCGIS_CATEGORY_MAP = {
-  any: 'Food,Shops and Service,Arts and Entertainment,Landmarks and Outdoors',
-  food: 'Food',
-  ramen: 'Japanese Food,Noodle House,Food',
-  sushi: 'Sushi Restaurant,Japanese Food,Food',
+  any: 'Food,Shopping Center,Department Store,Clothing Store,Cosmetics Store,Bookstore,Hobby Shop,Toy Store,Museum,Tourist Attraction,Historic Site,Park',
+  food: 'Restaurant,Japanese Food,Chinese Food,Asian Food,Cafe,Coffee Shop,Bakery,Noodle House,Sushi Restaurant,BBQ,Fast Food,Dessert',
+  ramen: 'Japanese Food,Noodle House,Restaurant',
+  sushi: 'Sushi Restaurant,Japanese Food,Restaurant',
   dessert: 'Coffee Shop,Bakery,Ice Cream Shop,Pastry Shop',
-  udon: 'Japanese Food,Noodle House,Food',
+  udon: 'Japanese Food,Noodle House,Restaurant',
   yakiniku: 'Steak House,Japanese Food,BBQ',
-  sights: 'Arts and Entertainment,Landmarks and Outdoors,Museum,Historic Site,Park',
-  shopping: 'Shops and Service,Shopping Center,Department Store,Clothing Store',
-  clothes: 'Clothing Store,Department Store,Shopping Center',
+  sights: 'Tourist Attraction,Historic Site,Museum,Park,Zoo,Aquarium,Monument,Landmark,Theater',
+  shopping: 'Shopping Center,Department Store,Clothing Store,Cosmetics Store,Gift Shop,Bookstore,Hobby Shop,Toy Store,Shoe Store',
+  clothes: 'Clothing Store,Department Store,Shopping Center,Shoe Store',
   thrift: 'Clothing Store,Antique Shop,Department Store',
   tcg: 'Toy Store,Bookstore,Hobby Shop,Department Store',
-  budget: 'Department Store,Discount Store,Convenience Store',
+  budget: 'Department Store,Discount Store,Convenience Store,Supermarket',
   beauty: 'Cosmetics Store,Pharmacy,Department Store',
-  pharmacy: 'Pharmacy,Convenience Store',
-  arcade: 'Amusement Park,Arts and Entertainment,Shopping Center',
-  hobby: 'Clothing Store,Bookstore,Hobby Shop,Toy Store,Shopping Center'
+  pharmacy: 'Pharmacy,Cosmetics Store,Convenience Store,Supermarket',
+  arcade: 'Amusement Park,Tourist Attraction,Shopping Center',
+  hobby: 'Bookstore,Hobby Shop,Toy Store,Clothing Store,Department Store,Shopping Center'
 };
 
 const HK_TO_JP_KANJI = {
@@ -328,6 +328,180 @@ const HK_TO_JP_KANJI = {
   '條': '条', '區': '区', '鐵': '鉄', '驛': '駅', '點': '点', '臺': '台', '雙': '双',
   '實': '実', '舊': '旧', '當': '当', '會': '会', '畫': '画'
 };
+
+const SIMP_TO_TRAD_HK = {
+  '浅': '淺', '渋': '澀', '広': '廣', '関': '關', '斎': '齋', '沢': '澤', '浜': '濱',
+  '桜': '櫻', '学': '學', '国': '國', '湾': '灣', '庁': '廳', '辺': '邊', '万': '萬',
+  '円': '圓', '絵': '繪', '宝': '寶', '竜': '龍', '豊': '豐', '楽': '樂', '条': '條',
+  '区': '區', '鉄': '鐵', '駅': '站', '点': '點', '双': '雙', '実': '實', '旧': '舊',
+  '当': '當', '会': '會', '画': '畫', '场': '場', '馆': '館', '餐': '餐', '厅': '廳',
+  '店': '店', '书': '書', '百': '百', '货': '貨', '药': '藥', '妆': '妝', '环': '環',
+  '门': '門', '桥': '橋', '楼': '樓', '东': '東', '车': '車', '园': '園', '号': '號',
+  '麺': '麵', '面': '麵', '饭': '飯', '鸡': '雞', '猪': '豬', '寿': '壽', '龟': '龜',
+  '银': '銀', '铜': '銅', '锣': '鑼', '庙': '廟', '兰': '蘭', '华': '華', '记': '記'
+};
+
+const HK_CHAIN_RULES = [
+  [/^(?:mcdonald'?s|マクドナルド|麦当劳)/i, '麥當勞'],
+  [/^(?:starbucks|スターバックス|星巴克)/i, '星巴克 Starbucks'],
+  [/^(?:kfc|kentucky fried chicken|ケンタッキー|肯德基)/i, '肯德基 KFC'],
+  [/^(?:7-eleven|7-11|seven[- ]?eleven|セブン[-−・]?イレブン)/i, '7-Eleven 便利店'],
+  [/^(?:circle\s*k|ok便利店)/i, 'OK 便利店'],
+  [/^(?:family\s*mart|ファミリーマート|全家)/i, 'FamilyMart 全家便利店'],
+  [/^(?:lawson|ローソン)/i, 'Lawson 羅森便利店'],
+  [/^(?:(?:mega\s*)?(?:don\s*quijote|don\s*don\s*donki)|(?:MEGA\s*)?ドン[・･]?キホーテ)/i, 'DON DON DONKI (唐吉訶德)'],
+  [/^(?:uniqlo|ユニクロ|优衣库)/i, 'UNIQLO 優衣庫'],
+  [/^(?:gu\b|ジーユー)/i, 'GU'],
+  [/^(?:muji\b|無印良品|无印良品)/i, '無印良品 MUJI'],
+  [/^(?:daiso|ダイソー|大创)/i, 'DAISO 大創'],
+  [/^(?:matsumoto\s*kiyoshi|マツモトキヨシ)/i, '松本清藥妝'],
+  [/^(?:sundrug|サンドラッグ)/i, 'Sundrug 藥妝'],
+  [/^(?:welcia|ウエルシア)/i, 'Welcia 藥妝'],
+  [/^(?:cocokara\s*fine|ココカラファイン)/i, 'Cocokara Fine 藥妝'],
+  [/^(?:tsuruha|ツルハドラッグ)/i, 'Tsuruha 鶴羽藥妝'],
+  [/^(?:watsons|屈臣氏)/i, '屈臣氏 Watsons'],
+  [/^(?:mannings|万宁|萬寧)/i, '萬寧 Mannings'],
+  [/^(?:sa\s*sa|sasa|莎莎)/i, '莎莎 Sa Sa'],
+  [/^(?:fortress|丰泽|豐澤)/i, '豐澤 Fortress'],
+  [/^(?:broadway|百老汇|百老匯)/i, '百老匯電器'],
+  [/^(?:bic\s*camera|ビックカメラ)/i, 'BicCamera 電器'],
+  [/^(?:yodobashi\s*(?:camera|akiba)?|ヨドバシ(?:カメラ|Akiba)?)/i, 'Yodobashi Camera (友都八喜)'],
+  [/^(?:pok[eé]mon\s*center|ポケモンセンター)/i, 'Pokémon Center 寶可夢中心'],
+  [/^(?:animate|アニメイト)/i, 'Animate 安利美特'],
+  [/^(?:book\s*off|ブックオフ)/i, 'BOOKOFF 二手書店'],
+  [/^(?:2nd\s*street|セカンドストリート)/i, '2nd STREET 二手選物'],
+  [/^(?:mandarake|まんだらけ)/i, 'まんだらけ Mandarake'],
+  [/^(?:ichiran|一蘭|一兰)/i, '一蘭拉麵'],
+  [/^(?:sushiro|スシロー|寿司郎|壽司郎)/i, '壽司郎 Sushiro'],
+  [/^(?:kura\s*sushi|くら寿司|蔵寿司|藏壽司)/i, '藏壽司 Kura Sushi'],
+  [/^(?:genki\s*sushi|元氣壽司|元气寿司)/i, '元氣壽司'],
+  [/^(?:yoshinoya|吉野家)/i, '吉野家'],
+  [/^(?:sukiya|すき家)/i, 'すき家 (Sukiya)'],
+  [/^(?:matsuya|松屋)/i, '松屋'],
+  [/^(?:saizeriya|サイゼリヤ|萨莉亚)/i, '薩莉亞 Saizeriya'],
+  [/^(?:torikizoku|鳥貴族)/i, '鳥貴族'],
+  [/^(?:ootoya|大戸屋|大戶屋)/i, '大戶屋'],
+  [/^(?:komeda(?:'s)?\s*coffee|コメダ珈琲)/i, '客美多咖啡 Komeda'],
+  [/^(?:blue\s*bottle|ブルーボトルコーヒー)/i, 'Blue Bottle Coffee 藍瓶咖啡'],
+  [/^(?:tully'?s\s*coffee|タリーズコーヒー)/i, "Tully's Coffee"],
+  [/^(?:doutor|ドトール)/i, 'Doutor 咖啡'],
+  [/^(?:baskin[- ]?robbins|サーティワン)/i, 'Baskin-Robbins 31雪糕'],
+  [/^(?:subway|サブウェイ)/i, 'Subway 賽百味'],
+  [/^(?:caf[eé]\s*de\s*coral|大家樂|大家乐)/i, '大家樂 Café de Coral'],
+  [/^(?:fairwood|大快活)/i, '大快活 Fairwood'],
+  [/^(?:maxim'?s\s*mx|美心mx)/i, '美心 MX'],
+  [/^(?:tam\s*jai\s*sam\s*gor|sam\s*gor|譚仔三哥|谭仔三哥)/i, '譚仔三哥米線'],
+  [/^(?:tam\s*jai|譚仔|谭仔)/i, '譚仔雲南米線'],
+  [/^(?:tsui\s*wah|翠華|翠华)/i, '翠華餐廳'],
+  [/^(?:pacific\s*coffee|太平洋咖啡)/i, 'Pacific Coffee 太平洋咖啡'],
+  [/^(?:pret\s*a\s*manger)/i, 'Pret A Manger'],
+  [/^(?:din\s*tai\s*fung|鼎泰豐|鼎泰丰)/i, '鼎泰豐'],
+  [/^(?:tim\s*ho\s*wan|添好運|添好运)/i, '添好運點心專門店'],
+  [/^(?:australia\s*dairy|澳洲牛奶公司)/i, '澳洲牛奶公司'],
+  [/^(?:lan\s*fong\s*yuen|蘭芳園|兰芳园)/i, '蘭芳園'],
+  [/^(?:kam'?s\s*roast\s*goose|甘牌燒鵝|甘牌烧鹅)/i, '甘牌燒鵝'],
+  [/^(?:yat\s*lok|一樂燒鵝|一乐烧鹅)/i, '一樂燒鵝'],
+  [/^(?:heytea|喜茶)/i, '喜茶 HEYTEA'],
+  [/^(?:chagee|霸王茶姬)/i, '霸王茶姬'],
+  [/^(?:ikea|宜家)/i, '宜家家居 IKEA'],
+  [/^(?:wellcome|惠康)/i, '惠康超級市場'],
+  [/^(?:parknshop|百佳)/i, '百佳超級市場'],
+  [/^(?:marks\s*&\s*spencer|馬莎|马莎)/i, '馬莎 Marks & Spencer'],
+  [/^(?:aeon|イオン|永旺)/i, 'AEON 永旺百貨'],
+  [/^(?:sogo|そごう|崇光)/i, '崇光百貨 SOGO'],
+  [/^(?:lumine|ルミネ)/i, 'LUMINE 百貨'],
+  [/^(?:loft|ロフト)/i, 'LOFT 生活雜貨'],
+  [/^(?:tokyu\s*hands|東急ハンズ|ハンズ)/i, 'HANDS 生活百貨'],
+  [/^(?:parco|パルコ)/i, 'PARCO 百貨'],
+  [/^(?:isetan|伊勢丹)/i, '伊勢丹百貨'],
+  [/^(?:takashimaya|高島屋|髙島屋)/i, '高島屋百貨'],
+  [/^(?:daimaru|大丸)/i, '大丸百貨'],
+  [/^(?:keio\s*department|京王百貨|^京王$)/i, '京王百貨'],
+  [/^(?:zara|ＺＡＲＡ)/i, 'ZARA'],
+  [/^(?:adidas|アディダス)/i, 'Adidas'],
+  [/^(?:nike|ナイキ)/i, 'Nike'],
+  [/^(?:times\s*square|時代廣場|时代广场)/i, '時代廣場 Times Square'],
+  [/^(?:hysan\s*place|希慎廣場|希慎广场)/i, '希慎廣場 Hysan Place'],
+  [/^(?:harbour\s*city|海港城)/i, '海港城 Harbour City'],
+  [/^(?:langham\s*place|朗豪坊)/i, '朗豪坊 Langham Place'],
+  [/^(?:pacific\s*place|太古廣場|太古广场)/i, '太古廣場 Pacific Place'],
+  [/^(?:ifc\s*mall|國際金融中心商場|国际金融中心商场)/i, '國際金融中心商場 (ifc mall)'],
+  [/^(?:the\s*landmark|置地廣[塲場]|置地广[场塲])/i, '置地廣塲 Landmark'],
+  [/^(?:elements|圓方|圆方)/i, '圓方 ELEMENTS'],
+  [/^(?:new\s*town\s*plaza|新城市廣場|新城市广场)/i, '新城市廣場'],
+  [/^(?:mandarin\s*oriental\s*hotel|香港文華東方酒店)/i, '香港文華東方酒店'],
+  [/^(?:wendy'?s(?:\s*first\s*kitchen)?|ウェンディーズ(?:・ファーストキッチン)?)/i, "Wendy's 漢堡"],
+  [/^(?:shinjuku\s*mylord|新宿ミロード)/i, '新宿 MYLORD'],
+  [/^(?:shibuya\s*109|109\s*shibuya|渋谷109)/i, 'SHIBUYA 109'],
+  [/^(?:apple\s*(?:store|marunouchi|shibuya|shinjuku|ginza|causeway|ifc)?|アップルストア)/i, 'Apple Store'],
+  [/^(?:h&m|エイチアンドエム)/i, 'H&M'],
+  [/^(?:shake\s*shack|シェイクシャック)/i, 'Shake Shack']
+];
+
+const IRRELEVANT_TYPE_RE = /^(?:bank|atm|credit union|financial|insurance|real estate|attorney|lawyer|legal|accountant|tax|consulting|business|office|government|embassy|police|fire station|courthouse|prison|hospital|medical|clinic|dentist|doctor|veterinary|gas station|petrol|fuel|auto |car |tire|parking|car wash|repair|laundry|dry clean|storage|moving|utility|telecom|construction|contractor|factory|warehouse|funeral|cemetery|school|university|college|kindergarten|hotel|motel|hostel|inn|lodging|resort)/i;
+const IRRELEVANT_NAME_RE = /(?:銀行|銀行|銀行|櫃員機|\batm\b|\bhsbc\b|hang\s*seng|恆生銀行|恒生銀行|中國銀行|東亞銀行|渣打銀行|citibank|\bdbs\b|\bocbc\b|mufg|mizuho|smbc|三井住友銀行|みずほ銀行|三菱ufj銀行|ゆうちょ|パチンコ|スロット|マルハン|賽馬會|jockey\s*club|\bbetting\b|\bcasino\b|保險|insurance|地產|real\s*estate|realty|物業|律師樓|會計師|診所|牙醫|牙科|醫務所|醫院|clinic|dental|停車場|car\s*park|parking|加油站|油站|洗衣店|funeral|殯儀)/i;
+
+function isIrrelevantTravelPoi(rawType = '', name = '') {
+  const rt = String(rawType || '').trim();
+  const nm = String(name || '').trim();
+  if (rt && IRRELEVANT_TYPE_RE.test(rt)) return true;
+  if (nm && IRRELEVANT_NAME_RE.test(nm)) return true;
+  if (/other arts and entertainment/i.test(rt) && /パチンコ|スロット|マルハン|麻雀|mahjong/i.test(nm)) return true;
+  return false;
+}
+
+function normalizeWidthAndZh(raw, convertZh = false) {
+  let s = String(raw || '').trim();
+  if (!s) return '';
+  // Convert full-width ASCII letters/numbers/punctuation cleanly (e.g. ＦＬＡＧＳ -> FLAGS)
+  s = s.replace(/[\uFF01-\uFF5E]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)).replace(/\u3000/g, ' ');
+  if (!convertZh) return s.replace(/\s+/g, ' ').trim();
+  let out = '';
+  for (const ch of s) out += SIMP_TO_TRAD_HK[ch] || ch;
+  return out.replace(/\s+/g, ' ').trim();
+}
+
+function localizePoiName(rawName, lang = 'en') {
+  const cleaned = normalizeWidthAndZh(rawName, false);
+  if (!isZhLang(lang)) return cleaned;
+  for (const [rx, hkName] of HK_CHAIN_RULES) {
+    if (cleaned === hkName || cleaned.startsWith(hkName + ' ')) return normalizeWidthAndZh(cleaned, true);
+    if (rx.test(cleaned)) {
+      const rest = cleaned.replace(rx, '').replace(/^[\s·・\-–—()（）]+/, '').trim();
+      const restZh = rest ? normalizeWidthAndZh(rest, true) : '';
+      if (!restZh || hkName.toLowerCase().includes(restZh.toLowerCase())) return hkName;
+      return restZh.length <= 24 ? `${hkName} ${restZh}` : hkName;
+    }
+  }
+  return normalizeWidthAndZh(cleaned, true);
+}
+
+function localizePoiType(rawType = '', cat = 'sights', lang = 'en') {
+  const zh = isZhLang(lang);
+  const t = String(rawType || '').toLowerCase();
+  if (!zh) {
+    return rawType || (cat === 'food' ? 'Dining' : cat === 'fashion' ? 'Fashion & Hobby' : cat === 'shopping' ? 'Shopping' : 'Highlight');
+  }
+  if (/coffee|cafe|tea|bakery|ice cream|pastry|dessert/.test(t)) return '咖啡甜品';
+  if (/ramen|noodle/.test(t)) return '拉麵粉麵';
+  if (/sushi/.test(t)) return '壽司刺身';
+  if (/japanese food/.test(t)) return '日本料理';
+  if (/chinese food|dim sum/.test(t)) return '中菜美食';
+  if (/food|restaurant|fast food|steak|bbq|bistro|izakaya/.test(t)) return '美食餐廳';
+  if (/pharmacy|cosmetics|beauty/.test(t)) return '藥妝護理';
+  if (/convenience/.test(t)) return '便利店';
+  if (/department store|shopping center|mall/.test(t)) return '商場百貨';
+  if (/clothing|fashion|shoe|jewelry|specialty store/.test(t)) return '潮流服飾';
+  if (/book|hobby|toy|antique/.test(t)) return '選物嗜好';
+  if (/museum|gallery/.test(t)) return '博物館・展覽';
+  if (/park|garden|zoo|aquarium/.test(t)) return '公園庭園';
+  if (/temple|shrine|historic|monument/.test(t)) return '文化古蹟';
+  if (/tourist|attraction|landmark|amusement|theater|performing/.test(t)) return '必去景點';
+  if (cat === 'food') return '美食餐廳';
+  if (cat === 'fashion') return '潮物選物';
+  if (cat === 'shopping') return '購物好去處';
+  return '精選地點';
+}
 
 function toJpKanjiQuery(q) {
   let out = String(q || '');
@@ -378,7 +552,8 @@ function mapArcgisTypeToCat(typeStr = '', fallbackCat = 'sights') {
   return fallbackCat;
 }
 
-function normalizeArcgisCandidates(data, fallbackCat = 'sights') {
+function normalizeArcgisCandidates(data, fallbackCat = 'sights', lang = 'en', filterIrrelevant = false) {
+  const zh = isZhLang(lang);
   const seen = new Set();
   const out = [];
   for (const c of data?.candidates || []) {
@@ -386,23 +561,31 @@ function normalizeArcgisCandidates(data, fallbackCat = 'sights') {
     const lat = Number(c?.location?.y);
     const lon = Number(c?.location?.x);
     if (!isValidCoord(lat, lon)) continue;
-    const placeName = String(attr.PlaceName || '').trim();
+    const rawPlaceName = String(attr.PlaceName || '').trim();
     const rawAddr = String(attr.Place_addr || c.address || '').trim();
-    const name = placeName || rawAddr.split(',')[0].trim();
-    if (!name) continue;
-    const city = String(attr.City || attr.Subregion || attr.Region || '').trim();
+    const rawName = rawPlaceName || rawAddr.split(',')[0].trim();
+    if (!rawName) continue;
+    const rawType = String(attr.Type || '').trim();
+    if (filterIrrelevant && isIrrelevantTravelPoi(rawType, rawName)) continue;
+
+    const name = localizePoiName(rawName, lang);
+    const addr = normalizeWidthAndZh(rawAddr, zh);
+    const city = normalizeWidthAndZh(attr.City || attr.Subregion || attr.Region || '', zh);
+    const cat = mapArcgisTypeToCat(rawType, fallbackCat);
+    const categoryLabel = localizePoiType(rawType, cat, lang);
     const key = `${normText(name)}@${lat.toFixed(3)},${lon.toFixed(3)}`;
     if (seen.has(key)) continue;
     seen.add(key);
     out.push({
       name,
-      jp: '',
+      jp: /[\u3040-\u30ff]/.test(rawPlaceName) ? rawPlaceName : '',
       city,
-      address: rawAddr || city,
-      label: rawAddr && rawAddr !== name ? `${name} · ${rawAddr}` : (city ? `${name}, ${city}` : name),
+      address: addr || city,
+      label: addr && addr !== name ? `${name} · ${addr}` : (city ? `${name}, ${city}` : name),
+      categoryLabel,
       lat: Number(lat.toFixed(6)),
       lon: Number(lon.toFixed(6)),
-      cat: mapArcgisTypeToCat(attr.Type, fallbackCat),
+      cat,
       link: safeHttpUrl(attr.URL || ''),
       source: 'ArcGIS'
     });
@@ -426,7 +609,7 @@ async function queryArcgisSearch(q, { bias = null, lang = 'en', limit = 8, signa
     try {
       const res = await fetch(`${ARCGIS_GEOCODE_URL}?${qs.toString()}`, { signal: bSig });
       if (!res.ok) return [];
-      return normalizeArcgisCandidates(await res.json());
+      return normalizeArcgisCandidates(await res.json(), 'sights', lang, false);
     } catch (err) {
       if (signal?.aborted) throw err;
       return [];
@@ -457,7 +640,7 @@ async function queryArcgisNearby(lat, lon, { radiusM = 2000, category = 'any', l
     location: `${roundCoord(lon, 4)},${roundCoord(lat, 4)}`,
     searchExtent: extent,
     f: 'pjson',
-    maxLocations: String(Math.max(1, Math.min(25, limit))),
+    maxLocations: String(Math.max(10, Math.min(35, limit + 10))),
     langCode: isZhLang(lang) ? 'zh-HK' : 'en',
     outFields: 'PlaceName,Place_addr,Type,City,Subregion,URL'
   });
@@ -466,8 +649,9 @@ async function queryArcgisNearby(lat, lon, { radiusM = 2000, category = 'any', l
     const res = await fetch(`${ARCGIS_GEOCODE_URL}?${qs.toString()}`, { signal: bSig });
     if (!res.ok) return [];
     const fallbackCat = category === 'food' ? 'food' : category === 'shopping' || category === 'pharmacy' ? 'shopping' : category === 'hobby' ? 'fashion' : 'sights';
-    return normalizeArcgisCandidates(await res.json(), fallbackCat)
-      .filter((p) => haversineKm({ lat, lon }, p) <= Math.max(3, (radiusM / 1000) * 1.8));
+    return normalizeArcgisCandidates(await res.json(), fallbackCat, lang, true)
+      .filter((p) => haversineKm({ lat, lon }, p) <= Math.max(3, (radiusM / 1000) * 1.8))
+      .slice(0, limit);
   } catch (err) {
     if (signal?.aborted) throw err;
     return [];
@@ -521,18 +705,24 @@ function normalizeOverpassClient(data, limit = 18, lang) {
     const g = e?.tags || {};
     const lat = Number(e.lat ?? e.center?.lat);
     const lon = Number(e.lon ?? e.center?.lon);
-    const name = zh
+    const rawName = zh
       ? String(g['name:zh-HK'] || g['name:zh-Hant'] || g['name:zh'] || g.name || g['name:ja'] || g['name:en'] || '').trim()
       : String(g['name:en'] || g.name || g['name:ja'] || g['name:zh-HK'] || g['name:zh'] || '').trim();
-    if (!name || !isValidCoord(lat, lon)) continue;
+    if (!rawName || !isValidCoord(lat, lon)) continue;
+    const rawType = String(g.amenity || g.shop || g.tourism || g.historic || '').trim();
+    if (isIrrelevantTravelPoi(rawType, rawName)) continue;
+    const name = g['name:zh-HK'] && zh ? normalizeWidthAndZh(g['name:zh-HK'], true) : localizePoiName(rawName, lang);
     const key = `${normText(name)}@${lat.toFixed(3)},${lon.toFixed(3)}`;
     if (seen.has(key)) continue;
     seen.add(key);
+    const cat = mapArcgisTypeToCat(rawType, g.amenity === 'restaurant' || g.amenity === 'cafe' ? 'food' : g.shop ? 'shopping' : 'sights');
     out.push({
       name,
       jp: String(g['name:ja'] || g.name || '').trim(),
-      city: String(g['addr:city'] || g['addr:suburb'] || g['addr:quarter'] || '').trim(),
-      address: [g['addr:street'], g['addr:housenumber'], g['addr:suburb'], g['addr:city']].filter(Boolean).join(', '),
+      city: normalizeWidthAndZh(g['addr:city'] || g['addr:suburb'] || g['addr:quarter'] || '', zh),
+      address: normalizeWidthAndZh([g['addr:street'], g['addr:housenumber'], g['addr:suburb'], g['addr:city']].filter(Boolean).join(', '), zh),
+      categoryLabel: localizePoiType(rawType, cat, lang),
+      cat,
       hours: String(g.opening_hours || ''),
       lat,
       lon,
@@ -859,6 +1049,16 @@ export async function findNearby(lat, lon, opts = {}) {
     rows = await queryDirectOverpass(rLat, rLon, clampedR, category, limit, signal, lang)
       .catch((err) => { if (signal?.aborted) throw err; return []; });
   }
+
+  rows = (rows || [])
+    .filter((r) => r && r.name && !isIrrelevantTravelPoi(r.rawType || r.type || '', r.name))
+    .map((r) => ({
+      ...r,
+      name: localizePoiName(r.name, lang),
+      city: normalizeWidthAndZh(r.city || '', isZhLang(lang)),
+      address: normalizeWidthAndZh(r.address || '', isZhLang(lang)),
+      categoryLabel: r.categoryLabel || localizePoiType(r.rawType || r.type || '', r.cat || (category === 'food' ? 'food' : category === 'shopping' || category === 'pharmacy' ? 'shopping' : 'sights'), lang)
+    }));
 
   const anchorCtx = tr ? computeAnchorContext(tr, dayId) : {};
   return rankCandidates(rows, {

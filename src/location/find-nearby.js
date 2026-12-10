@@ -474,7 +474,7 @@ export function openFindNearby(tr, dayId, initialMode = 'shop') {
               <span class="fn-num">${idx + 1}</span>
               <div class="fn-card-title">
                 <strong class="user-text">${escHtml(it.name)}</strong>
-                <small>${[distStr, it.reason && !it.reason.includes(distStr) ? it.reason : '', it.hours ? `${trHelper('Hours')}: ${it.hours}` : ''].filter(Boolean).map(escHtml).join(' · ')}</small>
+                <small>${[it.categoryLabel, distStr, it.reason && !it.reason.includes(distStr) && it.reason !== it.categoryLabel ? it.reason : '', it.hours ? `${trHelper('Hours')}: ${it.hours}` : ''].filter(Boolean).map(escHtml).join(' · ')}</small>
               </div>
               <button type="button" class="fn-dismiss" data-fn-dismiss="${escHtml(it.id)}" aria-label="${escHtml(z('Dismiss', '略過'))}">✕</button>
             </div>
