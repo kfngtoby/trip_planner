@@ -1,5 +1,5 @@
 // Map UX v2: Context-preserving 2-stage pin camera, card-aware padding,
-// glove-friendly hit-target, one-handed spot-card swipe, and dynamic trip-city jump chips.
+// one-handed spot-card swipe, and dynamic trip-city jump chips.
 
 const STYLE_ID = 'tp-map-ux-v2-css';
 const BAR_ID = 'tp-city-jump-bar';
@@ -7,6 +7,8 @@ const CARD_PAD = { top: 52, right: 32, bottom: 168, left: 32 };
 
 let lastTappedSpotId = null;
 let activeCityKey = 'ALL';
+let lastCitySignature = '';
+let rafPending = false;
 
 function injectStyles() {
   if (document.getElementById(STYLE_ID)) return;
@@ -95,9 +97,16 @@ function renderCityJumpBar() {
   const cities = deriveCities(spots);
   let bar = document.getElementById(BAR_ID);
   if (cities.length < 2) {
+    lastCitySignature = '';
     if (bar) bar.remove();
     return;
   }
+  const items = [{ key: 'ALL', label: `All (${spots.length})`, spots }]
+    .concat(cities.map((c) => ({ key: c.city, label: `${c.city} (${c.spots.length})`, spots: c.spots })));
+  const sig = `${activeCityKey}::${items.map((i) => i.label).join('|')}`;
+  if (bar && bar.parentElement === shell && sig === lastCitySignature) return;
+  lastCitySignature = sig;
+
   if (!bar) {
     bar = document.createElement('div');
     bar.id = BAR_ID;
@@ -105,9 +114,6 @@ function renderCityJumpBar() {
     bar.setAttribute('aria-label', 'Jump to city');
     shell.appendChild(bar);
   }
-  const items = [{ key: 'ALL', label: `All (${spots.length})`, spots }]
-    .concat(cities.map((c) => ({ key: c.city, label: `${c.city} (${c.spots.length})`, spots: c.spots })));
-
   bar.innerHTML = '';
   items.forEach((item) => {
     const btn = document.createElement('button');
@@ -117,12 +123,23 @@ function renderCityJumpBar() {
     btn.addEventListener('click', (ev) => {
       ev.stopPropagation();
       activeCityKey = item.key;
+      lastCitySignature = '';
       bar.querySelectorAll('.tp-city-chip').forEach((el) => el.classList.remove('is-active'));
       btn.classList.add('is-active');
       const map = getMapInstance();
       if (map) fitSpotGroup(map, item.spots);
     });
     bar.appendChild(btn);
+  });
+}
+
+function scheduleSync() {
+  if (rafPending) return;
+  rafPending = true;
+  requestAnimationFrame(() => {
+    rafPending = false;
+    installContextPreservingFocus();
+    renderCityJumpBar();
   });
 }
 
@@ -153,7 +170,6 @@ function installContextPreservingFocus() {
           duration: 260
         });
       } else {
-        // 1st tap: preserve current zoom level; gently pan only so pin sits cleanly above the bottom card
         map.easeTo({
           center: [Number(s.lon), Number(s.lat)],
           zoom: z,
@@ -188,7 +204,7 @@ function installSpotCardSwipe() {
     const curIdx = spots.findIndex((s) => s.id === lastTappedSpotId);
     if (curIdx < 0) return;
     const nextIdx = (curIdx + (dx < 0 ? 1 : -1) + spots.length) % spots.length;
-    lastTappedSpotId = null; // Treat swipe as 1st tap (pan-only, no zoom jump)
+    lastTappedSpotId = null;
     if (typeof window.focusSpot === 'function') window.focusSpot(spots[nextIdx].id, true);
   }, { passive: true });
 }
@@ -198,11 +214,15 @@ function bootMapUxV2() {
   installSpotCardSwipe();
   renderCityJumpBar();
 
-  const mo = new MutationObserver(() => {
-    installContextPreservingFocus();
-    renderCityJumpBar();
+  const root = document.getElementById('app') || document.body;
+  const mo = new MutationObserver((mutations) => {
+    for (const m of mutations) {
+      if (m.target && (m.target.id === BAR_ID || m.target.closest?.(`#${BAR_ID}`))) continue;
+      scheduleSync();
+      return;
+    }
   });
-  mo.observe(document.body, { childList: true, subtree: true });
+  mo.observe(root, { childList: true, subtree: true });
 }
 
 if (typeof window !== 'undefined') {
