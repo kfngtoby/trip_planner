@@ -5,6 +5,7 @@ import './ui/launch-splash.js';
 // Core location consistency, GPS geo-engine, native iOS bridges, vault & monetization (loaded before legacy DOMContentLoaded boot)
 import './location/pin-sync.js';
 import './location/geo-engine.js';
+import './location/map-ux-v2.js';
 import './ios/capacitor-bridge.js';
 import './ios/apple-vision-ocr.js';
 import './ios/storekit-bridge.js';
@@ -17,7 +18,6 @@ import './vault/trip-vault.js';
 // Core + consolidated patches bundled in deterministic dependency order
 import '@legacy-app';
 import './location/winter-shops-patch.js';
-import './location/map-ux-v2.js';
 
 // Lazy-loaded Find Nearby + Excel/CSV IO + Receipt/Photo OCR + Fashion Guide chunks
 let _ioPromise;

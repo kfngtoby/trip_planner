@@ -1,9 +1,8 @@
-// Map UX v2: Context-preserving 2-stage pin camera, card-aware padding,
+// Map UX v2: Context-preserving 2-stage pin camera, responsive card-aware padding,
 // one-handed spot-card swipe, and dynamic trip-city jump chips.
 
 const STYLE_ID = 'tp-map-ux-v2-css';
 const BAR_ID = 'tp-city-jump-bar';
-const CARD_PAD = { top: 52, right: 32, bottom: 168, left: 32 };
 
 let capturedOverviewMap = null;
 let lastTappedSpotId = null;
@@ -25,17 +24,26 @@ function maybeCaptureOverviewMap(instance) {
 function installMapCapture() {
   const ml = window.maplibregl;
   if (!ml || !ml.Map || ml.Map.prototype.__tpOverviewCapture) return;
-  const origOn = ml.Map.prototype.on;
-  const origResize = ml.Map.prototype.resize;
-  ml.Map.prototype.on = function capturedOn(...args) {
-    maybeCaptureOverviewMap(this);
-    return origOn.apply(this, args);
-  };
-  ml.Map.prototype.resize = function capturedResize(...args) {
-    maybeCaptureOverviewMap(this);
-    return origResize.apply(this, args);
-  };
+  ['on', 'resize', 'fitBounds', 'easeTo', 'jumpTo'].forEach((method) => {
+    const orig = ml.Map.prototype[method];
+    if (typeof orig !== 'function') return;
+    ml.Map.prototype[method] = function capturedMethod(...args) {
+      maybeCaptureOverviewMap(this);
+      return orig.apply(this, args);
+    };
+  });
   ml.Map.prototype.__tpOverviewCapture = true;
+}
+
+function getSafePadding(map) {
+  const h = map?.getCanvas?.()?.clientHeight || 360;
+  const w = map?.getCanvas?.()?.clientWidth || 360;
+  const card = document.getElementById('spot-card');
+  const cardOpen = Boolean(card && !card.hidden);
+  const top = Math.min(48, Math.floor(h * 0.14));
+  const bottom = cardOpen ? Math.min(130, Math.floor(h * 0.28)) : Math.min(32, Math.floor(h * 0.1));
+  const side = Math.min(28, Math.floor(w * 0.08));
+  return { top, right: side, bottom, left: side };
 }
 
 function injectStyles() {
@@ -113,18 +121,19 @@ function deriveCities(spots) {
 
 function fitSpotGroup(map, spots) {
   if (!map || !spots.length) return;
+  const padding = getSafePadding(map);
   if (spots.length === 1) {
     map.easeTo({
       center: [Number(spots[0].lon), Number(spots[0].lat)],
       zoom: 13.2,
-      padding: CARD_PAD,
+      padding,
       duration: 240
     });
     return;
   }
   const b = new window.maplibregl.LngLatBounds();
   spots.forEach((s) => b.extend([Number(s.lon), Number(s.lat)]));
-  map.fitBounds(b, { padding: CARD_PAD, maxZoom: 13.5, duration: 260 });
+  map.fitBounds(b, { padding, maxZoom: 13.5, duration: 260 });
 }
 
 function renderCityJumpBar() {
@@ -215,18 +224,19 @@ function installContextPreservingFocus() {
 
     if (move) {
       const z = map.getZoom();
+      const padding = getSafePadding(map);
       if (isSecondTap) {
         map.easeTo({
           center: [Number(s.lon), Number(s.lat)],
           zoom: Math.max(z, 15.5),
-          padding: CARD_PAD,
+          padding,
           duration: 260
         });
       } else {
         map.easeTo({
           center: [Number(s.lon), Number(s.lat)],
           zoom: z,
-          padding: CARD_PAD,
+          padding,
           duration: 200
         });
       }
