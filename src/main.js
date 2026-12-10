@@ -16,6 +16,8 @@ import './vault/trip-vault.js';
 
 // Core + consolidated patches bundled in deterministic dependency order
 import '@legacy-app';
+import './location/winter-shops-patch.js';
+import './location/map-ux-v2.js';
 
 // Lazy-loaded Find Nearby + Excel/CSV IO + Receipt/Photo OCR + Fashion Guide chunks
 let _ioPromise;
