@@ -1,5 +1,5 @@
-// Map UX v2: Context-preserving 2-stage pin camera, responsive card-aware padding,
-// one-handed spot-card swipe, and dynamic trip-city jump chips.
+// Map UX v2: Context-preserving 2-stage pin camera, native iOS 18 Overview Sheet
+// city jump chips, and one-handed spot-card swipe.
 
 const STYLE_ID = 'tp-map-ux-v2-css';
 const BAR_ID = 'tp-city-jump-bar';
@@ -36,12 +36,11 @@ function installMapCapture() {
 }
 
 function getSafePadding(map) {
-  const h = map?.getCanvas?.()?.clientHeight || 360;
+  const h = map?.getCanvas?.()?.clientHeight || 320;
   const w = map?.getCanvas?.()?.clientWidth || 360;
-  const card = document.getElementById('spot-card');
-  const cardOpen = Boolean(card && !card.hidden);
-  const top = Math.min(48, Math.floor(h * 0.14));
-  const bottom = cardOpen ? Math.min(130, Math.floor(h * 0.28)) : Math.min(32, Math.floor(h * 0.1));
+  // Reserve space for .map-ctrls at top (56px) and .overview-sheet -16px overlap at bottom
+  const top = Math.min(64, Math.floor(h * 0.2));
+  const bottom = Math.min(34, Math.floor(h * 0.12));
   const side = Math.min(28, Math.floor(w * 0.08));
   return { top, right: side, bottom, left: side };
 }
@@ -52,30 +51,26 @@ function injectStyles() {
   st.id = STYLE_ID;
   st.textContent = `
     #${BAR_ID} {
-      position: absolute; top: 10px; left: 10px; right: 56px; z-index: 6;
-      display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 4px;
-      scrollbar-width: none; -webkit-overflow-scrolling: touch; pointer-events: auto;
+      display: flex; align-items: center; gap: 6px;
+      margin-inline: var(--gutter, 16px);
+      overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
     }
     #${BAR_ID}::-webkit-scrollbar { display: none; }
     #${BAR_ID} .tp-city-chip {
-      flex: 0 0 auto; border: 1px solid rgba(15,23,42,.12);
-      background: rgba(255,255,255,.92); color: #0f172a;
-      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-      border-radius: 999px; padding: 5px 11px; font-size: 12px; font-weight: 600;
-      line-height: 1.2; box-shadow: 0 2px 8px rgba(15,23,42,.1); cursor: pointer;
-      transition: background .15s ease, color .15s ease, transform .12s ease;
+      flex: 0 0 auto; min-height: 36px; padding: 0 13px;
+      border: 1px solid var(--line, rgba(17,24,39,.09));
+      border-radius: var(--r-pill, 999px);
+      background: var(--surface, #fff); color: var(--ink, #111827);
+      font-size: var(--t-sm, 13px); font-weight: 600; line-height: 1;
+      box-shadow: var(--shadow-card, 0 1px 2px rgba(17,24,39,.05));
+      cursor: pointer; white-space: nowrap;
+      transition: background-color 150ms var(--ease, ease), color 150ms var(--ease, ease), transform 150ms var(--ease, ease);
     }
-    #${BAR_ID} .tp-city-chip:active { transform: scale(.96); }
+    #${BAR_ID} .tp-city-chip:active { transform: scale(.97); }
     #${BAR_ID} .tp-city-chip.is-active {
-      background: #0a7a5c; color: #fff; border-color: #0a7a5c;
-    }
-    @media (prefers-color-scheme: dark) {
-      #${BAR_ID} .tp-city-chip {
-        background: rgba(15,23,42,.88); color: #f8fafc; border-color: rgba(255,255,255,.16);
-      }
-      #${BAR_ID} .tp-city-chip.is-active {
-        background: #10b981; color: #042f2e; border-color: #10b981;
-      }
+      background: var(--accent, #183a63);
+      border-color: var(--accent, #183a63);
+      color: var(--accent-ink, #fff);
     }
   `;
   document.head.appendChild(st);
@@ -137,8 +132,8 @@ function fitSpotGroup(map, spots) {
 }
 
 function renderCityJumpBar() {
-  const shell = document.querySelector('.map-shell');
-  if (!shell) return;
+  const sheet = document.querySelector('.overview-sheet');
+  if (!sheet) return;
   injectStyles();
 
   const tr = typeof window.trip === 'function' ? window.trip() : null;
@@ -165,7 +160,7 @@ function renderCityJumpBar() {
     .concat(cities.map((c) => ({ key: c.key, label: `${c.label} (${c.spots.length})`, spots: c.spots })));
 
   const sig = `${tid}::${activeCityKey}::${items.map((i) => i.label).join('|')}`;
-  if (bar && bar.parentElement === shell && sig === lastCitySignature) return;
+  if (bar && bar.parentElement === sheet && sig === lastCitySignature) return;
   lastCitySignature = sig;
 
   if (!bar) {
@@ -173,8 +168,16 @@ function renderCityJumpBar() {
     bar.id = BAR_ID;
     bar.setAttribute('role', 'toolbar');
     bar.setAttribute('aria-label', 'Jump to city');
-    shell.appendChild(bar);
   }
+
+  // Place cleanly inside .overview-sheet right below .overview-grab, matching the 16px gutter rail
+  const grab = sheet.querySelector('.overview-grab');
+  if (grab && grab.nextElementSibling !== bar) {
+    grab.insertAdjacentElement('afterend', bar);
+  } else if (!grab && sheet.firstElementChild !== bar) {
+    sheet.prepend(bar);
+  }
+
   bar.innerHTML = '';
   items.forEach((item) => {
     const btn = document.createElement('button');
