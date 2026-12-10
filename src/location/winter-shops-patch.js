@@ -1,5 +1,7 @@
-// Curated winter-trip shop & food additions (idempotent by spot id):
-// Makeup/Lingerie/Adult, Arcade/Gashapon/Ichiban Kuji, and Ramen Hyakumeiten / Dessert.
+// Curated winter-trip shop & food additions (strictly gated to winter-trip day IDs;
+// never modifies trip-tokyo-kyoto-demo or unrelated trips).
+
+const WINTER_DAY_IDS = new Set(['d23', 'd25', 'd28', 'd29', 'd30', 'd31']);
 
 const WINTER_SHOP_SPOTS = [
   {
@@ -124,9 +126,14 @@ const WINTER_SHOP_SPOTS = [
   }
 ];
 
+function isWinterTrip(tr) {
+  if (!tr || !Array.isArray(tr.days)) return false;
+  return tr.days.some((d) => WINTER_DAY_IDS.has(d.id));
+}
+
 function applyWinterShopsPatch() {
   const tr = typeof window.trip === 'function' ? window.trip() : null;
-  if (!tr || !Array.isArray(tr.spots)) return;
+  if (!tr || !Array.isArray(tr.spots) || !isWinterTrip(tr)) return;
   const existing = new Set(tr.spots.map((s) => s.id));
   let added = 0;
   WINTER_SHOP_SPOTS.forEach((spot) => {

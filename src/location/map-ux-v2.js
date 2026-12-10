@@ -5,10 +5,38 @@ const STYLE_ID = 'tp-map-ux-v2-css';
 const BAR_ID = 'tp-city-jump-bar';
 const CARD_PAD = { top: 52, right: 32, bottom: 168, left: 32 };
 
+let capturedOverviewMap = null;
 let lastTappedSpotId = null;
+let activeTripId = '';
 let activeCityKey = 'ALL';
 let lastCitySignature = '';
 let rafPending = false;
+
+function maybeCaptureOverviewMap(instance) {
+  if (!instance || typeof instance.fitBounds !== 'function') return;
+  try {
+    const container = typeof instance.getContainer === 'function' ? instance.getContainer() : null;
+    if (container && container.closest?.('.map-shell')) {
+      capturedOverviewMap = instance;
+    }
+  } catch {}
+}
+
+function installMapCapture() {
+  const ml = window.maplibregl;
+  if (!ml || !ml.Map || ml.Map.prototype.__tpOverviewCapture) return;
+  const origOn = ml.Map.prototype.on;
+  const origResize = ml.Map.prototype.resize;
+  ml.Map.prototype.on = function capturedOn(...args) {
+    maybeCaptureOverviewMap(this);
+    return origOn.apply(this, args);
+  };
+  ml.Map.prototype.resize = function capturedResize(...args) {
+    maybeCaptureOverviewMap(this);
+    return origResize.apply(this, args);
+  };
+  ml.Map.prototype.__tpOverviewCapture = true;
+}
 
 function injectStyles() {
   if (document.getElementById(STYLE_ID)) return;
@@ -53,24 +81,34 @@ function getVisibleSpots() {
 }
 
 function getMapInstance() {
-  if (typeof window.glMap !== 'undefined' && window.glMap) return window.glMap;
-  const el = document.querySelector('.maplibregl-map');
-  return el && el._map ? el._map : null;
+  if (capturedOverviewMap && typeof capturedOverviewMap.fitBounds === 'function') {
+    return capturedOverviewMap;
+  }
+  return null;
+}
+
+function localizedCityLabel(spot) {
+  if (typeof window.L === 'function') {
+    const v = window.L(spot, 'city');
+    if (v) return String(v).trim();
+  }
+  return String(spot.city || '').trim();
 }
 
 function deriveCities(spots) {
   const order = [];
   const map = new Map();
   spots.forEach((s) => {
-    const city = String(s.city || '').trim();
-    if (!city) return;
-    if (!map.has(city)) {
-      map.set(city, []);
-      order.push(city);
+    const raw = String(s.city || '').trim();
+    if (!raw) return;
+    const key = raw.toLowerCase();
+    if (!map.has(key)) {
+      map.set(key, { key, label: localizedCityLabel(s) || raw, spots: [] });
+      order.push(key);
     }
-    map.get(city).push(s);
+    map.get(key).spots.push(s);
   });
-  return order.map((city) => ({ city, spots: map.get(city) }));
+  return order.map((key) => map.get(key));
 }
 
 function fitSpotGroup(map, spots) {
@@ -93,6 +131,15 @@ function renderCityJumpBar() {
   const shell = document.querySelector('.map-shell');
   if (!shell) return;
   injectStyles();
+
+  const tr = typeof window.trip === 'function' ? window.trip() : null;
+  const tid = tr?.id || '';
+  if (tid !== activeTripId) {
+    activeTripId = tid;
+    activeCityKey = 'ALL';
+    lastCitySignature = '';
+  }
+
   const spots = getVisibleSpots();
   const cities = deriveCities(spots);
   let bar = document.getElementById(BAR_ID);
@@ -101,9 +148,14 @@ function renderCityJumpBar() {
     if (bar) bar.remove();
     return;
   }
-  const items = [{ key: 'ALL', label: `All (${spots.length})`, spots }]
-    .concat(cities.map((c) => ({ key: c.city, label: `${c.city} (${c.spots.length})`, spots: c.spots })));
-  const sig = `${activeCityKey}::${items.map((i) => i.label).join('|')}`;
+
+  const allLabel = typeof window.language !== 'undefined' && window.language === 'zh'
+    ? `全部 (${spots.length})`
+    : `All (${spots.length})`;
+  const items = [{ key: 'ALL', label: allLabel, spots }]
+    .concat(cities.map((c) => ({ key: c.key, label: `${c.label} (${c.spots.length})`, spots: c.spots })));
+
+  const sig = `${tid}::${activeCityKey}::${items.map((i) => i.label).join('|')}`;
   if (bar && bar.parentElement === shell && sig === lastCitySignature) return;
   lastCitySignature = sig;
 
@@ -138,6 +190,7 @@ function scheduleSync() {
   rafPending = true;
   requestAnimationFrame(() => {
     rafPending = false;
+    installMapCapture();
     installContextPreservingFocus();
     renderCityJumpBar();
   });
@@ -210,6 +263,7 @@ function installSpotCardSwipe() {
 }
 
 function bootMapUxV2() {
+  installMapCapture();
   installContextPreservingFocus();
   installSpotCardSwipe();
   renderCityJumpBar();
@@ -226,6 +280,7 @@ function bootMapUxV2() {
 }
 
 if (typeof window !== 'undefined') {
+  installMapCapture();
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => setTimeout(bootMapUxV2, 120), { once: true });
   } else {
