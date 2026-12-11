@@ -1,5 +1,6 @@
-// iOS 18 Native On-Device Translation Bridge + Client-Side PII Scrubber
-// + Automatic hook into locale.js `langchange` event (EN / 中 toggle).
+// Safari Web PWA Translation Helper + Client-Side PII Scrubber
+// Hooks into locale.js `langchange` (EN / 中 toggle), translates missing itinerary
+// items once with PII scrubbed, caches in item.zh, and persists to encrypted vault.
 
 const PII_PATTERNS = [
   /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, // Emails
@@ -7,6 +8,8 @@ const PII_PATTERNS = [
   /\+?\d[\d\s\-()]{7,}\d/g,                       // Phone numbers
   /\b(?:PNR|REF|CONF|BOOKING)[\s:#-]*[A-Z0-9]{5,10}\b/gi // Booking / PNR codes
 ];
+
+let translating = false;
 
 export function scrubPii(text) {
   let clean = String(text || '');
@@ -27,10 +30,6 @@ export function restorePii(text, tokens) {
     out = out.split(key).join(value);
   });
   return out;
-}
-
-function getNativePlugin() {
-  return window.Capacitor?.Plugins?.AppleTranslation || null;
 }
 
 function getActiveTrip() {
@@ -64,104 +63,73 @@ function notifyUser(msg) {
   if (el) {
     el.textContent = msg;
     el.hidden = false;
-    setTimeout(() => { el.hidden = true; }, 4200);
+    setTimeout(() => { el.hidden = true; }, 4000);
   }
 }
 
-export async function isOnDeviceTranslationAvailable() {
-  const plugin = getNativePlugin();
-  if (!plugin || typeof plugin.isAvailable !== 'function') {
-    return { available: false, onDevice: false };
+async function translateTextWeb(text, from = 'en', to = 'zh-TW') {
+  const { clean, tokens } = scrubPii(text);
+  if (!clean.trim()) return text;
+  const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean)}&langpair=${encodeURIComponent(from)}|${encodeURIComponent(to)}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = await res.json();
+  const translated = data?.responseData?.translatedText;
+  if (!translated || /MYMEMORY WARNING/i.test(translated)) {
+    throw new Error('Translation quota or service error');
   }
-  try {
-    return await plugin.isAvailable();
-  } catch {
-    return { available: false, onDevice: false };
-  }
+  return restorePii(translated, tokens);
 }
 
-export async function translateTextsOnDevice(texts, { source = 'en', target = 'zh-Hant' } = {}) {
-  const plugin = getNativePlugin();
-  if (!plugin || typeof plugin.translateBatch !== 'function') {
-    throw new Error('On-device translation is only available in the iOS 18+ native app.');
-  }
-  const scrubbed = texts.map((t) => scrubPii(t));
-  const res = await plugin.translateBatch({
-    texts: scrubbed.map((s) => s.clean),
-    source,
-    target
-  });
-  const translated = Array.isArray(res?.translations) ? res.translations : [];
-  return translated.map((t, i) => restorePii(t, scrubbed[i]?.tokens));
-}
-
-export async function translateDayItinerary(dayId, { source = 'en', target = 'zh-Hant' } = {}) {
-  const tr = getActiveTrip();
-  const day = tr?.days?.find((d) => d.id === dayId);
-  if (!day || !Array.isArray(day.items) || !day.items.length) return { count: 0 };
-
-  const isZh = target.toLowerCase().startsWith('zh');
-  const fields = [];
-  day.items.forEach((it) => {
-    if (it.title && (!isZh || !it.zh?.title)) fields.push({ obj: it, key: 'title', text: it.title });
-    if (it.note && (!isZh || !it.zh?.note)) fields.push({ obj: it, key: 'note', text: it.note });
-  });
-  if (!fields.length) return { count: 0 };
-
-  const outputs = await translateTextsOnDevice(fields.map((f) => f.text), { source, target });
-  fields.forEach((f, idx) => {
-    const out = outputs[idx];
-    if (!out) return;
-    if (isZh) {
-      f.obj.zh = f.obj.zh || {};
-      f.obj.zh[f.key] = out;
-      f.obj.zh[`_${f.key}`] = f.text;
-    } else {
-      f.obj[f.key] = out;
-    }
-  });
-
-  persistTrip(tr);
-  if (typeof window.renderDaysTab === 'function') window.renderDaysTab();
-  return { count: fields.length, onDevice: true };
-}
-
-export async function translateActiveTripMissing(targetLang = 'zh') {
+export async function translateActiveTripMissing() {
+  if (translating) return { count: 0 };
   const tr = getActiveTrip();
   if (!tr || !Array.isArray(tr.days)) return { count: 0 };
 
-  const isZh = targetLang === 'zh';
-  const missingDays = tr.days.filter((d) => (d.items || []).some((it) =>
-    isZh ? ((it.title && !it.zh?.title) || (it.note && !it.zh?.note)) : false
-  ));
-  if (!missingDays.length) return { count: 0 };
+  const fields = [];
+  tr.days.forEach((d) => {
+    (d.items || []).forEach((it) => {
+      if (it.title && !it.zh?.title) fields.push({ obj: it, key: 'title', text: it.title });
+      if (it.note && !it.zh?.note) fields.push({ obj: it, key: 'note', text: it.note });
+    });
+  });
+  if (!fields.length) return { count: 0 };
 
-  const status = await isOnDeviceTranslationAvailable();
-  if (!status?.available) {
-    notifyUser(isZh
-      ? '本機離線翻譯需使用 iOS 18+ 原生 App（可在「設定 → 翻譯 → 已下載語言」安裝語言包）。'
-      : 'Install the iOS 18+ app & offline language pack (Settings → Apps → Translate) for private on-device translation.');
-    return { count: 0, available: false };
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    notifyUser('目前為離線狀態，連線後再點按「中」即可自動翻譯未翻譯行程。');
+    return { count: 0, offline: true };
   }
 
-  let total = 0;
+  translating = true;
+  let translatedCount = 0;
+  notifyUser(`正在翻譯 ${fields.length} 項行程內容…`);
+
   try {
-    for (const d of missingDays) {
-      const r = await translateDayItinerary(d.id, {
-        source: isZh ? 'en' : 'zh-Hant',
-        target: isZh ? 'zh-Hant' : 'en'
-      });
-      total += r.count || 0;
+    for (const f of fields) {
+      try {
+        const out = await translateTextWeb(f.text, 'en', 'zh-TW');
+        if (out && out !== f.text) {
+          f.obj.zh = f.obj.zh || {};
+          f.obj.zh[f.key] = out;
+          f.obj.zh[`_${f.key}`] = f.text;
+          translatedCount += 1;
+        }
+      } catch {
+        break;
+      }
     }
-    if (total > 0) {
-      notifyUser(isZh ? `已於本機離線翻譯 ${total} 項行程內容` : `Translated ${total} itinerary fields on-device`);
+
+    if (translatedCount > 0) {
+      persistTrip(tr);
+      if (typeof window.renderDaysTab === 'function') window.renderDaysTab();
+      notifyUser(`已翻譯並儲存 ${translatedCount} 項行程內容`);
+    } else {
+      notifyUser('暫時未能連線至翻譯服務，請稍後再試。');
     }
-  } catch {
-    notifyUser(isZh
-      ? '請先到 iOS「設定 → App → 翻譯 → 已下載的語言」下載繁體中文語言包，即可完全離線翻譯。'
-      : 'Please download the offline language pack in iOS Settings → Apps → Translate → Downloaded Languages.');
+  } finally {
+    translating = false;
   }
-  return { count: total, onDevice: true };
+  return { count: translatedCount };
 }
 
 function wireLanguageToggleHook() {
@@ -169,7 +137,7 @@ function wireLanguageToggleHook() {
     const lang = window.language || (document.documentElement.lang?.startsWith('zh') ? 'zh' : 'en');
     if (lang === 'zh') {
       setTimeout(() => {
-        translateActiveTripMissing('zh').catch(() => {});
+        translateActiveTripMissing().catch(() => {});
       }, 120);
     }
   });
@@ -177,9 +145,6 @@ function wireLanguageToggleHook() {
 
 if (typeof window !== 'undefined') {
   window.__tpTranslation = {
-    isAvailable: isOnDeviceTranslationAvailable,
-    translateTexts: translateTextsOnDevice,
-    translateDay: translateDayItinerary,
     translateActiveTripMissing,
     scrubPii,
     restorePii
