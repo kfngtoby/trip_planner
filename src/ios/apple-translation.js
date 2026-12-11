@@ -1,5 +1,5 @@
 // iOS 18 Native On-Device Translation Bridge + Client-Side PII Scrubber
-// + Automatic hook into the existing EN / 中 language toggle.
+// + Automatic hook into locale.js `langchange` event (EN / 中 toggle).
 
 const PII_PATTERNS = [
   /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, // Emails
@@ -31,6 +31,28 @@ export function restorePii(text, tokens) {
 
 function getNativePlugin() {
   return window.Capacitor?.Plugins?.AppleTranslation || null;
+}
+
+function getActiveTrip() {
+  if (typeof window.trip === 'function') {
+    const tr = window.trip();
+    if (tr) return tr;
+  }
+  const trips = window.db?.trips;
+  if (!Array.isArray(trips) || !trips.length) return null;
+  const m = String(location.hash || '').match(/^#\/trip\/([^/?#]+)/);
+  if (m) {
+    const byHash = trips.find((t) => t && t.id === decodeURIComponent(m[1]));
+    if (byHash) return byHash;
+  }
+  return trips.find((t) => t && t._vaultId) || null;
+}
+
+function persistTrip(tr) {
+  if (tr?._vaultId && window.__tpVault?.persist) {
+    window.__tpVault.persist(tr);
+  }
+  if (typeof window.saveDb === 'function') window.saveDb();
 }
 
 function notifyUser(msg) {
@@ -74,7 +96,7 @@ export async function translateTextsOnDevice(texts, { source = 'en', target = 'z
 }
 
 export async function translateDayItinerary(dayId, { source = 'en', target = 'zh-Hant' } = {}) {
-  const tr = typeof window.trip === 'function' ? window.trip() : null;
+  const tr = getActiveTrip();
   const day = tr?.days?.find((d) => d.id === dayId);
   if (!day || !Array.isArray(day.items) || !day.items.length) return { count: 0 };
 
@@ -99,13 +121,13 @@ export async function translateDayItinerary(dayId, { source = 'en', target = 'zh
     }
   });
 
-  if (typeof window.saveDb === 'function') window.saveDb();
+  persistTrip(tr);
   if (typeof window.renderDaysTab === 'function') window.renderDaysTab();
   return { count: fields.length, onDevice: true };
 }
 
 export async function translateActiveTripMissing(targetLang = 'zh') {
-  const tr = typeof window.trip === 'function' ? window.trip() : null;
+  const tr = getActiveTrip();
   if (!tr || !Array.isArray(tr.days)) return { count: 0 };
 
   const isZh = targetLang === 'zh';
@@ -143,17 +165,14 @@ export async function translateActiveTripMissing(targetLang = 'zh') {
 }
 
 function wireLanguageToggleHook() {
-  document.addEventListener('click', (ev) => {
-    const btn = ev.target?.closest?.('.language button');
-    if (!btn) return;
-    const isZhBtn = btn.dataset?.lang === 'zh'
-      || /中/.test(btn.textContent || '')
-      || (document.documentElement.lang || '').toLowerCase().startsWith('zh');
-    if (!isZhBtn) return;
-    setTimeout(() => {
-      translateActiveTripMissing('zh').catch(() => {});
-    }, 180);
-  }, true);
+  window.addEventListener('langchange', () => {
+    const lang = window.language || (document.documentElement.lang?.startsWith('zh') ? 'zh' : 'en');
+    if (lang === 'zh') {
+      setTimeout(() => {
+        translateActiveTripMissing('zh').catch(() => {});
+      }, 120);
+    }
+  });
 }
 
 if (typeof window !== 'undefined') {
@@ -165,9 +184,5 @@ if (typeof window !== 'undefined') {
     scrubPii,
     restorePii
   };
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', wireLanguageToggleHook, { once: true });
-  } else {
-    wireLanguageToggleHook();
-  }
+  wireLanguageToggleHook();
 }
