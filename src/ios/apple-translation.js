@@ -146,11 +146,12 @@ function wireLanguageToggleHook() {
   document.addEventListener('click', (ev) => {
     const btn = ev.target?.closest?.('.language button');
     if (!btn) return;
+    const isZhBtn = btn.dataset?.lang === 'zh'
+      || /中/.test(btn.textContent || '')
+      || (document.documentElement.lang || '').toLowerCase().startsWith('zh');
+    if (!isZhBtn) return;
     setTimeout(() => {
-      const lang = typeof window.language !== 'undefined' ? window.language : 'en';
-      if (lang === 'zh') {
-        translateActiveTripMissing('zh').catch(() => {});
-      }
+      translateActiveTripMissing('zh').catch(() => {});
     }, 180);
   }, true);
 }
