@@ -8,6 +8,7 @@ import './location/geo-engine.js';
 import './location/map-ux-v2.js';
 import './ios/capacitor-bridge.js';
 import './ios/apple-vision-ocr.js';
+import './ios/apple-translation.js';
 import './ios/storekit-bridge.js';
 import './ios/dynamic-island.js';
 import './ios/mapkit-search.js';
