@@ -226,6 +226,13 @@ function installContextPreservingFocus() {
     if (typeof window.showSpotCard === 'function') window.showSpotCard(id);
 
     if (move) {
+      const shell = document.querySelector('.map-shell');
+      if (shell) {
+        const rect = shell.getBoundingClientRect();
+        if (rect.top < 0 || rect.bottom < 120) {
+          shell.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
       const z = map.getZoom();
       const padding = getSafePadding(map);
       if (isSecondTap) {
