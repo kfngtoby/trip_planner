@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 /**
- * Builds the 13-day Setouchi Christmas trip from docs/setouchi-christmas-trip-refined.md
+ * Builds the 13-day Setouchi Christmas trip from a local (uncommitted) Markdown itinerary
  * and encrypts it using PBKDF2-SHA256 (600,000 iterations) + AES-256-GCM
  * into src/vault/christmas-vault.json.
+ *
+ * Usage:
+ *   TRIP_VAULT_PASSCODE="..." node scripts/encrypt-vault.mjs /path/to/setouchi-christmas-trip-refined.md
  *
  * Passphrase MUST be provided via TRIP_VAULT_PASSCODE env var and is never stored or logged.
  */
@@ -21,7 +24,16 @@ if (passphrase.length < 6) {
   process.exit(1);
 }
 
-const mdPath = path.join(ROOT, 'docs/setouchi-christmas-trip-refined.md');
+const rawMdPath = process.argv[2] || process.env.TRIP_MD_PATH || '';
+if (!rawMdPath) {
+  console.error('ERROR: Provide the local Markdown file path as an argument or via TRIP_MD_PATH.');
+  process.exit(1);
+}
+const mdPath = path.resolve(process.cwd(), rawMdPath);
+if (!fs.existsSync(mdPath)) {
+  console.error(`ERROR: Markdown file not found: ${mdPath}`);
+  process.exit(1);
+}
 const md = fs.readFileSync(mdPath, 'utf8');
 
 const DAY_META = [
@@ -178,7 +190,7 @@ const SPOTS = [
     hours: '07:00–17:00 (Dec) · ¥500',
     link: '',
     gmaps: 'https://www.google.com/maps/search/?api=1&query=Ritsurin+Garden+Takamatsu',
-    note: 'Early morning garden walk before JAL JL484 (16:50–18:05) Takamatsu → Haneda T1.',
+    note: 'Early morning garden walk before evening flight Takamatsu → Haneda T1.',
     days: ['d6']
   },
   {
@@ -283,7 +295,7 @@ const SPOTS = [
 
 const days = parseDaysFromMarkdown(md);
 if (days.length !== 13) {
-  throw new Error(`Expected 13 days from docs/setouchi-christmas-trip-refined.md, got ${days.length}`);
+  throw new Error(`Expected 13 days from ${mdPath}, got ${days.length}`);
 }
 
 const trip = {
@@ -291,8 +303,8 @@ const trip = {
   name: 'Setouchi Christmas Trip (13 Days)',
   currency: 'JPY',
   members: [
-    { id: 'm-1', name: 'Toby' },
-    { id: 'm-2', name: 'Partner' }
+    { id: 'm-1', name: 'Traveler 1' },
+    { id: 'm-2', name: 'Traveler 2' }
   ],
   days,
   spots: SPOTS,
@@ -313,7 +325,7 @@ fs.writeFileSync(outPath, outJson, 'utf8');
 
 console.log(JSON.stringify({
   ok: true,
-  source: 'docs/setouchi-christmas-trip-refined.md',
+  source: mdPath,
   output: 'src/vault/christmas-vault.json',
   id: envelope.id,
   kdf: envelope.kdf,
