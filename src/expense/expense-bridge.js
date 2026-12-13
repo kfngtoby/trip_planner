@@ -32,6 +32,40 @@ const DENSE_KEY = 'tp_exp_dense_v1';
 let worker = null;
 let undoTimer = null;
 
+function ensureExpenseAlignmentStyles() {
+  if (document.getElementById('tp-exp-align-css')) return;
+  const style = document.createElement('style');
+  style.id = 'tp-exp-align-css';
+  style.textContent = `
+    .spend-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .bal-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .bal-list li b { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+    .bal-list li b.tp-heart-owe { color: #e11d48; }
+    .exp-row { display: flex; align-items: center; gap: 10px; text-align: left; }
+    .exp-row .exp-text { flex: 1 1 auto; min-width: 0; }
+    .exp-row > b { flex-shrink: 0; text-align: right; font-variant-numeric: tabular-nums; line-height: 1.25; }
+    .exp-row > b .orig { display: block; text-align: right; }
+    .bottom-action.above-tabs.tp-thumb-dock { display: flex; align-items: center; justify-content: center; gap: 8px; }
+    .bottom-action.above-tabs.tp-thumb-dock #add-expense { flex: 1 1 auto; text-align: center; }
+  `;
+  document.head.appendChild(style);
+}
+
+function applyYumeHeartBalances() {
+  document.querySelectorAll('.bal-list li').forEach((li) => {
+    const nameEl = li.querySelector('.user-text');
+    const amtEl = li.querySelector('b');
+    if (!nameEl || !amtEl) return;
+    if (nameEl.textContent.trim().toLowerCase() !== 'yume') return;
+    const raw = amtEl.textContent.trim();
+    if (amtEl.classList.contains('negative') || /^[−-]/.test(raw)) {
+      amtEl.textContent = `❤️ ${raw.replace(/^[−-]\s*/, '')}`;
+      amtEl.classList.remove('negative');
+      amtEl.classList.add('tp-heart-owe');
+    }
+  });
+}
+
 function emitScanProgress(status, label, tone = 'info') {
   if (typeof window === 'undefined' || typeof CustomEvent !== 'function') return;
   const detail = { status, label, tone };
@@ -188,6 +222,8 @@ function enhanceExpensesList() {
   const tr = window.trip();
   if (!tr) return;
 
+  ensureExpenseAlignmentStyles();
+  applyYumeHeartBalances();
   revokeReceiptScope('thumb:');
   const expById = new Map((tr.expenses || []).map((e) => [e.id, e]));
   const listEl = document.querySelector('.exp-list');
