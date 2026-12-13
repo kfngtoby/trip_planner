@@ -27,8 +27,8 @@ const MUTABLE_GLOBALS = new Set(['db', 'language', 'mapDay']);
 const LAZY_SPLIT_CHUNKS = {
   '@legacy-io': {
     files: ['csv.js', 'xlsx.js'],
-    imports: ['$', '$$', 'CATS', 'EXPENSE_CATS', 'addDays', 'catFromText', 'closeSheet', 'download', 'esc', 'expHeadOf', 'gmapsPlaceUrl', 'guardTripUnlocked', 'guessStopCat', 'hasCoords', 'memberName', 'openSet', 'openSheet', 'parseGmapsLink', 'renderDaysTab', 'saveDb', 'saveFile', 'slug', 'snapshot', 'stopCat', 't', 'toast', 'todayIso', 'trip', 'uid', 'undoToast'],
-    exports: ['CSV_TIME_TAGS', 'CSV_NOTE_TAGS', 'csvParse', 'csvPickFile', 'csvReadFile', 'csvImportRows', 'csvImportSheet', 'csvExport', 'csvRecords', 'csvSampleRecords', 'xlsxBuild', 'xlsxReadGrid', 'xlsxExport', 'xlsxTemplateDownload', 'xlsxReadFile', 'expXlsxExport', 'expXlsxTemplateDownload', 'expXlsxReadFile']
+    imports: ['$', '$$', 'CATS', 'EXPENSE_CATS', 'addDays', 'catFromText', 'closeSheet', 'download', 'esc', 'expHeadOf', 'gmapsPlaceUrl', 'guardTripUnlocked', 'guessStopCat', 'hasCoords', 'language', 'memberName', 'openSet', 'openSheet', 'parseGmapsLink', 'renderDaysTab', 'route', 'saveDb', 'saveFile', 'slug', 'snapshot', 'stopCat', 't', 'toast', 'todayIso', 'trip', 'uid', 'undoToast'],
+    exports: ['CSV_TIME_TAGS', 'CSV_NOTE_TAGS', 'csvParse', 'csvPickFile', 'csvReadFile', 'csvImportRows', 'csvImportSheet', 'csvExport', 'csvRecords', 'csvSampleRecords', 'xlsxBuild', 'xlsxReadGrid', 'xlsxExport', 'xlsxTemplateDownload', 'xlsxReadFile', 'expXlsxExport', 'expXlsxTemplateDownload', 'expXlsxReadFile', 'tripXlsxImportSheet']
   },
   '@legacy-ocr': {
     files: ['receipt.js', 'locate.js'],

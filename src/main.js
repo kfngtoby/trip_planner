@@ -50,6 +50,7 @@ if (typeof window !== 'undefined') {
   };
 
   window.csvImportSheet = lazyIo('csvImportSheet', true);
+  window.tripXlsxImportSheet = lazyIo('tripXlsxImportSheet', true);
   window.xlsxExport = lazyIo('xlsxExport', false);
   window.xlsxTemplateDownload = lazyIo('xlsxTemplateDownload', false);
   window.expXlsxExport = lazyIo('expXlsxExport', false);
