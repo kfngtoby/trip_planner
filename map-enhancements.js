@@ -896,7 +896,7 @@ window.renderMapTab = function() {
       window.__tpSetMapUserPos({ lat: pos.coords.latitude, lon: pos.coords.longitude });
     }, () => toast(t('Location permission denied')), { enableHighAccuracy: true, timeout: 10000 });
   };
-  $('#route-toggle').onclick = () => { routeMode = !routeMode; if (routeMode) glHideSpotCard(); updatePins(); renderRoutePanel(); };
+  $('#route-toggle').onclick = () => { routeMode = !routeMode; if (routeMode) glHideSpotCard(); else routeSeq = []; updatePins(); renderRoutePanel(); };
   $('#route-panel').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.hasAttribute('data-rp-clear')) routeSeq = [];

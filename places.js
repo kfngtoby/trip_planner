@@ -189,7 +189,7 @@ function renderMapTab() {
   };
   $('#fit-map').onclick = () => fitMap();
   $('#locate').onclick = locate;
-  $('#route-toggle').onclick = () => { routeMode = !routeMode; if (routeMode) hideSpotCard(); updatePins(); renderRoutePanel(); };
+  $('#route-toggle').onclick = () => { routeMode = !routeMode; if (routeMode) hideSpotCard(); else routeSeq = []; updatePins(); renderRoutePanel(); };
   $('#route-panel').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.hasAttribute('data-rp-clear')) routeSeq = [];
