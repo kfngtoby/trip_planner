@@ -97,21 +97,16 @@ function tripIoMenu(id) {
   openSheet({
     title: t('Import & Export'), submit: null,
     body: `<div class="menu">
-      <p class="menu-section-head">${t('Days')}</p>
-      <button type="button" data-act="csv-in">${t('Import')} (${t('Days')} CSV)</button>
-      <button type="button" data-act="xlsx-out" ${trip.days.length ? '' : 'disabled'}>${t('Export Excel')} (${t('Days')})</button>
-      <p class="menu-section-head">${t('Expenses')}</p>
-      <button type="button" data-act="exp-in">${t('Import / template')} (${t('Expenses')})</button>
-      <button type="button" data-act="exp-out" ${trip.expenses.length ? '' : 'disabled'}>${t('Export Excel')} (${t('Expenses')})</button>
+      <p class="menu-section-head">${t('Excel (Days + Expenses)')}</p>
+      <button type="button" data-act="trip-xlsx-in">${t('Import / template')} (Excel)</button>
+      <button type="button" data-act="trip-xlsx-out" ${trip.days.length || trip.expenses.length ? '' : 'disabled'}>${t('Export Excel')} (${t('Days')} + ${t('Expenses')})</button>
       <p class="menu-section-head">${t('Download backup')}</p>
       <button type="button" data-act="export">${t('Export trip backup (.json)')}</button>
       <button type="button" data-act="kml">${t('Export for Google My Maps (KML)')}</button></div>`,
     onOpen: root => root.onclick = e => {
       const act = e.target.closest('[data-act]')?.dataset.act; if (!act) return;
-      if (act === 'csv-in') { closeSheet(); window.csvImportSheet?.(trip); return; }
-      if (act === 'xlsx-out') { closeSheet(); window.xlsxExport?.(trip); return; }
-      if (act === 'exp-in') { closeSheet(); window.expImportSheet?.(trip); return; }
-      if (act === 'exp-out') { closeSheet(); window.expXlsxExport?.(trip); return; }
+      if (act === 'trip-xlsx-in') { closeSheet(); window.tripXlsxImportSheet?.(trip); return; }
+      if (act === 'trip-xlsx-out') { closeSheet(); window.xlsxExport?.(trip); return; }
       if (act === 'export') { download(`${slug(trip.name)}.json`, JSON.stringify({ version: 3, trip }, null, 2)); closeSheet(); return; }
       if (act === 'kml') { exportKml(trip); closeSheet(); return; }
     }
@@ -128,6 +123,7 @@ function tripMenu(id) {
       <button type="button" data-act="rename">${t('Rename trip')}</button>
       <button type="button" data-act="duplicate">${t('Duplicate trip')}</button>
       <button type="button" data-act="io" class="menu-sub-btn"><span>${t('Import & Export')}</span><span class="chev-r" aria-hidden="true">›</span></button>
+      <button type="button" data-act="clear-entries" class="danger">${t('Clear all entries')}</button>
       ${trip._vaultId ? '' : `<button type="button" data-act="delete" class="danger">${t('Delete trip')}</button>`}</div>`,
     onOpen: root => root.onclick = e => {
       const act = e.target.closest('[data-act]')?.dataset.act; if (!act) return;
@@ -144,6 +140,19 @@ function tripMenu(id) {
       }
       if (act === 'rename') { if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(trip)) return; tripForm(trip); return; }
       if (act === 'io') { tripIoMenu(id); return; }
+      if (act === 'clear-entries') {
+        if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(trip)) return;
+        if (!confirm(`${t('Clear all entries')}: “${L(trip, 'name')}”?\n${t('Keeps trip name, days/dates, currency and members; clears all stops, places and expenses.')}`)) return;
+        const snap = snapshot(trip);
+        trip.days.forEach(d => { d.title = ''; d.place = ''; d.items = []; delete d.zh; });
+        trip.spots = [];
+        trip.expenses = [];
+        trip.settlements = [];
+        if (trip._vaultId && window.__tpVault?.persist) window.__tpVault.persist(trip);
+        saveDb(); closeSheet(); route();
+        undoToast('Cleared all entries', snap);
+        return;
+      }
       if (act === 'duplicate') {
         const c = structuredClone(trip);
         c.id = uid('trip');

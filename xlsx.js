@@ -17,6 +17,29 @@ const XLSX_LIB = 'exceljs.min.js';
 const XL = { dark: 'FF06291B', green: 'FF099250', auto: 'FF5E9B7A', band: 'FFF5F8F4', line: 'FFDEE6E0', ink: 'FF06291B', mute: 'FF6B7A70', lime: 'FFD7F36B', link: 'FF1155CC' };
 const XLSX_TAG_COLS = ['Tag 1', 'Tag 2', 'Tag 3'];
 const XLSX_COLS = ['Day', 'Date', 'Time', 'Type', 'Stop', 'Location', 'Location link', 'Coordinates', 'Notes', ...XLSX_TAG_COLS, 'Day title', 'Area', 'Hours', 'Website'];
+const XLSX_COLS_ZH = ['日數', '日期', '時間', '類別', '行程', '地點', '地圖連結', '座標', '備註', '標籤 1', '標籤 2', '標籤 3', '當日標題', '地區', '營業時間', '網站'];
+const EXP_XLSX_COLS_ZH = ['日期', '項目', '類別', '金額', '付款人', '分攤方式', '換算金額', '幣別', '匯率', '分攤詳情'];
+const xlsxIsZh = () => typeof language !== 'undefined' && language === 'zh';
+const xlsxHeadLabels = (enCols, zhCols) => xlsxIsZh() ? zhCols : enCols;
+const XLSX_ZH_DAY_ALIASES = {
+  '日期': 'Date', '時間': 'Time', '时间': 'Time', '類別': 'Category', '类别': 'Category', '類型': 'Category', '类型': 'Category',
+  '日數': 'Day', '日数': 'Day', '天數': 'Day', '天数': 'Day', '第幾天': 'Day', '第几天': 'Day',
+  '行程': 'Title', '景點': 'Title', '景点': 'Title', '項目': 'Title', '项目': 'Title', '活動': 'Title', '活动': 'Title', '名稱': 'Title', '名称': 'Title',
+  '地點': 'Map place', '地点': 'Map place', '位置': 'Map place', '地圖地點': 'Map place', '地图地点': 'Map place',
+  '地圖連結': 'Gmaps', '地图链接': 'Gmaps', '地點連結': 'Gmaps', '坐标': 'Coords', '座標': 'Coords', '經緯度': 'Coords', '经纬度': 'Coords',
+  '備註': 'Notes', '备注': 'Notes', '筆記': 'Notes', '笔记': 'Notes', '緯度': 'Lat', '纬度': 'Lat', '經度': 'Lon', '经度': 'Lon',
+  '當日標題': 'Day title', '当日标题': 'Day title', '行程標題': 'Day title', '地區': 'Area', '地区': 'Area', '區域': 'Area', '区域': 'Area',
+  '營業時間': 'Hours', '营业时间': 'Hours', '網站': 'Link', '网站': 'Link', '網址': 'Link', '网址': 'Link', '連結': 'Link', '链接': 'Link',
+  '標籤1': 'Tag1', '標籤 1': 'Tag1', '标签1': 'Tag1', '標籤2': 'Tag2', '標籤 2': 'Tag2', '标签2': 'Tag2', '標籤3': 'Tag3', '標籤 3': 'Tag3', '标签3': 'Tag3'
+};
+const XLSX_ZH_EXP_ALIASES = {
+  '日期': 'Date', '項目': 'Item', '项目': 'Item', '名稱': 'Item', '名称': 'Item', '類別': 'Category', '类别': 'Category',
+  '金額': 'Amount', '金额': 'Amount', '付款人': 'Who paid', '分攤方式': 'How to split', '分摊方式': 'How to split',
+  '換算金額': 'Converted', '换算金额': 'Converted', '幣別': 'Currency', '币别': 'Currency', '貨幣': 'Currency', '货币': 'Currency',
+  '匯率': 'FX Rate', '汇率': 'FX Rate', '分攤詳情': 'Split details', '分摊详情': 'Split details'
+};
+const xlsxDayHeadOf = v => { const k = String(v ?? '').trim(); return XLSX_ZH_DAY_ALIASES[k] || (typeof csvHeadOf === 'function' ? csvHeadOf(k) : ''); };
+const xlsxExpHeadOf = v => { const k = String(v ?? '').trim(); return XLSX_ZH_EXP_ALIASES[k] || (typeof expHeadOf === 'function' ? expHeadOf(k) : ''); };
 const XLSX_FILL = ['Day', 'Time', 'Type', 'Stop'];                                   // green headers: the ones worth typing
 const XLSX_W = { Day: 6, Date: 13, Time: 9, Type: 20, Stop: 30, Location: 26, 'Location link': 20, Coordinates: 20, Notes: 38, 'Tag 1': 13, 'Tag 2': 13, 'Tag 3': 13, 'Day title': 20, Area: 16, Hours: 16, Website: 26 };
 const XLSX_HEAD_ROW = 5, XLSX_SPARE = 20;                                             // header on row 5; spare formatted rows to keep typing
@@ -49,7 +72,7 @@ function xlsxHeadRow(ws, row, labels, firstCol = 1, fillOf = () => XL.green) {
   labels.forEach((l, i) => {
     if (l == null) return;
     const c = ws.getCell(row, firstCol + i); c.value = l; c.font = xlFont({ bold: true, color: { argb: 'FFFFFFFF' } });
-    c.fill = xlFill(fillOf(l)); c.alignment = { horizontal: 'center', vertical: 'middle' }; c.border = xlBorder();
+    c.fill = xlFill(fillOf(l, i)); c.alignment = { horizontal: 'center', vertical: 'middle' }; c.border = xlBorder();
   });
 }
 
@@ -134,7 +157,8 @@ function xlsxBuild(ExcelJS, tr, now = new Date(), mode = 'export') {
   inp.getCell('A3').font = xlFont({ size: 14, bold: true });
   inp.getCell('A4').value = 'Just fill the green columns: Day & Stop. Time, Location, and Notes are optional. Date, Type, and Google Maps links auto-fill in hidden columns.';
   inp.getCell('A4').font = xlFont({ color: { argb: XL.mute } });
-  xlsxHeadRow(inp, XLSX_HEAD_ROW, XLSX_COLS, 1, l => REQUIRED_INPUT_COLS.has(l) ? XL.green : l === 'Date' ? XL.auto : XL.dark);
+  const inpHeaders = xlsxHeadLabels(XLSX_COLS, XLSX_COLS_ZH);
+  xlsxHeadRow(inp, XLSX_HEAD_ROW, inpHeaders, 1, (_, i) => { const k = XLSX_COLS[i]; return REQUIRED_INPUT_COLS.has(k) ? XL.green : k === 'Date' ? XL.auto : XL.dark; });
 
   const total = recs.length + (blank || sample ? XLSX_SPARE : 5);
   const last = XLSX_HEAD_ROW + total;
@@ -266,6 +290,45 @@ function xlsxBuild(ExcelJS, tr, now = new Date(), mode = 'export') {
     if (i % 2) { d.fill = xlFill(XL.band); e.fill = xlFill(XL.band); }
   });
 
+  /* ================= 4. EXPENSES TAB (COMBINED WORKBOOK) ================= */
+  const ex = wb.addWorksheet('Expenses', {
+    properties: { tabColor: { argb: XL.green } },
+    views: [{ state: 'frozen', ySplit: EXP_XLSX_HEAD_ROW }]
+  });
+  const exRecs = sample ? expXlsxSampleRecords(tr) : blank ? [] : expXlsxRecords(tr);
+  const exHeaders = xlsxHeadLabels(EXP_XLSX_COLS, EXP_XLSX_COLS_ZH);
+  const exCol = name => EXP_XLSX_COLS.indexOf(name) + 1;
+  const exCur = tr.currency || 'HKD';
+  ex.columns = EXP_XLSX_COLS.map(c => ({ width: EXP_XLSX_W[c] || 14 }));
+  xlsxTitleBar(ex, EXP_XLSX_COLS.length, `${tr.name || 'Trip'} · Expenses${sample ? ' (sample)' : ''}`, label);
+  ex.getCell('A3').value = xlsxIsZh() ? '開支紀錄' : 'Expenses';
+  ex.getCell('A3').font = xlFont({ size: 14, bold: true });
+  xlsxHeadRow(ex, EXP_XLSX_HEAD_ROW, exHeaders, 1, (_, i) => EXP_XLSX_FILL.includes(EXP_XLSX_COLS[i]) ? XL.green : EXP_XLSX_COLS[i] === 'Converted' ? XL.auto : XL.dark);
+  const exTotal = Math.max(exRecs.length + (blank || sample ? EXP_XLSX_SPARE : 10), EXP_XLSX_SPARE);
+  for (let r = EXP_XLSX_HEAD_ROW + 1; r <= EXP_XLSX_HEAD_ROW + exTotal; r++) {
+    const idx = r - EXP_XLSX_HEAD_ROW - 1, rec = exRecs[idx], band = idx % 2 === 1;
+    for (let c = 1; c <= EXP_XLSX_COLS.length; c++) {
+      const cell = ex.getCell(r, c); cell.font = xlFont(); cell.border = xlBorder();
+      if (band) cell.fill = xlFill(XL.band);
+    }
+    ex.getCell(r, exCol('Date')).numFmt = 'yyyy-mm-dd';
+    ex.getCell(r, exCol('Amount')).numFmt = '#,##0.00';
+    ex.getCell(r, exCol('Converted')).numFmt = '#,##0.00';
+    ex.getCell(r, exCol('FX Rate')).numFmt = '0.####';
+    const convRes = rec ? +(rec.converted != null ? rec.converted : +(rec.amount * (rec.rate || 1)).toFixed(2)) : '';
+    ex.getCell(r, exCol('Converted')).value = { formula: `IF(D${r}="","",ROUND(D${r}*IF(I${r}="",1,I${r}),2))`, result: convRes };
+    if (!rec) continue;
+    if (rec.date) ex.getCell(r, exCol('Date')).value = xlsxDate(rec.date);
+    if (rec.item) ex.getCell(r, exCol('Item')).value = rec.item;
+    if (rec.category) ex.getCell(r, exCol('Category')).value = rec.category;
+    if (rec.amount != null) ex.getCell(r, exCol('Amount')).value = Number(rec.amount);
+    if (rec.whoPaid) ex.getCell(r, exCol('Who paid')).value = rec.whoPaid;
+    ex.getCell(r, exCol('How to split')).value = rec.split || 'Equal';
+    ex.getCell(r, exCol('Currency')).value = rec.currency || exCur;
+    ex.getCell(r, exCol('FX Rate')).value = rec.rate || 1;
+    if (rec.details) ex.getCell(r, exCol('Split details')).value = rec.details;
+  }
+
   return wb;
 }
 
@@ -297,7 +360,7 @@ async function xlsxReadGrid(ExcelJS, buf) {
     for (let r = 1; r <= Math.min(15, ws.rowCount) && !pick; r++) {
       const heads = [];
       ws.getRow(r).eachCell({ includeEmpty: false }, (c, ci) => {
-        const h = csvHeadOf(xlsxCellText(c.value));
+        const h = xlsxDayHeadOf(xlsxCellText(c.value));
         if (h) heads[ci] = xlsxCellText(c.value).trim();
       });
       if (heads.filter(Boolean).length >= 3) pick = { ws, r, heads };
@@ -311,7 +374,7 @@ async function xlsxReadGrid(ExcelJS, buf) {
   for (let r = hr + 1; r <= ws.rowCount; r++) {
     const row = ws.getRow(r);
     const vals = cols.map(ci => {
-      const h = csvHeadOf(heads[ci]), v = row.getCell(ci).value;
+      const h = xlsxDayHeadOf(heads[ci]), v = row.getCell(ci).value;
       if (h === 'Gmaps' && v && typeof v === 'object' && v.hyperlink) return String(v.hyperlink);
       return xlsxCellText(v, h === 'Time' ? 'Time' : h === 'Date' ? 'Date' : '').trim();
     });
@@ -345,13 +408,13 @@ function xlsxLoad() {
   })();
 }
 async function xlsxExport(tr) {
-  if (!tr.days.length) return toast('Nothing to export yet.');
+  if (!tr.days.length && !(tr.expenses || []).length) return toast('Nothing to export yet.');
   toast('Building Excel…');
   try {
     await xlsxLoad();
     const wb = xlsxBuild(window.ExcelJS, tr), buf = await wb.xlsx.writeBuffer(), n = tr.days.reduce((a, d) => a + d.items.length, 0);
-    await saveFile(`${slug(tr.name)}-itinerary.xlsx`, new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-    toast(`${t('Exported')} ${n} ${t('stops')} · ${tr.days.length} ${t('days')}`);
+    await saveFile(`${slug(tr.name)}-trip.xlsx`, new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    toast(`${t('Exported')} ${n} ${t('stops')} · ${(tr.expenses || []).length} ${t('expenses')}`);
   } catch (e) { toast(e.message || 'Export failed.'); }
 }
 
@@ -591,7 +654,7 @@ async function expXlsxReadGrid(ExcelJS, buf) {
   for (const ws of [...wb.worksheets].sort((a, b) => (b.name === 'Expenses') - (a.name === 'Expenses'))) {
     for (let r = 1; r <= Math.min(15, ws.rowCount) && !pick; r++) {
       const heads = [];
-      ws.getRow(r).eachCell({ includeEmpty: false }, (c, ci) => { const h = expHeadOf(xlsxCellText(c.value)); if (h) heads[ci] = xlsxCellText(c.value).trim(); });
+      ws.getRow(r).eachCell({ includeEmpty: false }, (c, ci) => { const h = xlsxExpHeadOf(xlsxCellText(c.value)); if (h) heads[ci] = xlsxCellText(c.value).trim(); });
       if (heads.filter(Boolean).length >= 3) pick = { ws, r, heads };
     }
     if (pick) break;
@@ -600,7 +663,7 @@ async function expXlsxReadGrid(ExcelJS, buf) {
   const { ws, r: hr, heads } = pick, cols = heads.map((h, ci) => h ? ci : 0).filter(Boolean), grid = [cols.map(ci => heads[ci])];
   for (let r = hr + 1; r <= ws.rowCount; r++) {
     const row = ws.getRow(r), vals = cols.map(ci => {
-      const h = expHeadOf(heads[ci]);
+      const h = xlsxExpHeadOf(heads[ci]);
       return xlsxCellText(row.getCell(ci).value, h === 'Date' ? 'Date' : '').trim();
     });
     if (vals.some(x => x)) grid.push(vals);
@@ -634,3 +697,65 @@ async function expXlsxReadFile(f) {
   await xlsxLoad();
   return expXlsxReadGrid(window.ExcelJS, await f.arrayBuffer());
 }
+
+/* ---------- Combined Excel Import (Days + Expenses in one .xlsx) ---------- */
+function tripXlsxImportSheet(tr) {
+  if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
+  openSheet({
+    title: `${t('Import / template')} (Excel)`, submit: null,
+    body: `<div class="menu">
+      <button type="button" class="primary" data-tx="pick">${t('Choose Excel file (.xlsx)')}</button>
+      <button type="button" data-tx="blank">${t('Download blank template (.xlsx)')}</button>
+      <button type="button" data-tx="sample">${t('Download sample (.xlsx)')}</button>
+      <p class="field-hint">${t('Supports combined Days + Expenses workbooks as well as older Days-only or Expenses-only Excel files (English or Chinese headers).')}</p>
+      <p id="tx-msg" class="field-hint"></p></div>`,
+    onOpen: root => {
+      root.onclick = async e => {
+        const act = e.target.closest('[data-tx]')?.dataset.tx; if (!act) return;
+        const msg = s => { const el = root.querySelector('#tx-msg'); if (el) el.textContent = s; };
+        if (act === 'blank') { xlsxTemplateDownload(tr, false); return; }
+        if (act === 'sample') { xlsxTemplateDownload(tr, true); return; }
+        if (act === 'pick') {
+          const inp = document.createElement('input');
+          inp.type = 'file'; inp.accept = '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+          inp.onchange = async () => {
+            const f = inp.files?.[0]; if (!f) return;
+            msg(t('Reading Excel…'));
+            try {
+              if (f.size > 8e6) throw Error('File is too large.');
+              await xlsxLoad();
+              const buf = await f.arrayBuffer();
+              let daysGrid = null, expRes = null;
+              try { daysGrid = await xlsxReadGrid(window.ExcelJS, buf); } catch {}
+              try { expRes = await expXlsxReadGrid(window.ExcelJS, buf); } catch {}
+              if (!daysGrid && !expRes) throw Error('Header row not recognised. Use the template columns.');
+              const snap = snapshot(tr);
+              let addedStops = 0, addedExp = 0;
+              if (daysGrid && typeof csvImportRows === 'function') {
+                const normHead = daysGrid[0].map(h => xlsxDayHeadOf(h) || h);
+                const r = csvImportRows(tr, [normHead, ...daysGrid.slice(1)]);
+                addedStops = r.added || 0;
+              }
+              if (expRes && expRes.grid?.length > 1) {
+                const normExpHead = expRes.grid[0].map(h => xlsxExpHeadOf(h) || h);
+                if (typeof expImportRows === 'function') {
+                  const r = expImportRows(tr, [normExpHead, ...expRes.grid.slice(1)], expRes.members || []);
+                  addedExp = r?.added || 0;
+                }
+              }
+              if (!addedStops && !addedExp) {
+                Object.assign(tr, structuredClone(snap));
+                throw Error('Nothing new found in the file.');
+              }
+              if (tr._vaultId && window.__tpVault?.persist) window.__tpVault.persist(tr);
+              saveDb(); closeSheet(); route();
+              undoToast(`${t('Imported')} ${addedStops} ${t('stops')} · ${addedExp} ${t('expenses')}`, snap);
+            } catch (err) { msg(err.message || 'Import failed.'); }
+          };
+          inp.click();
+        }
+      };
+    }
+  });
+}
+window.tripXlsxImportSheet = tripXlsxImportSheet;
