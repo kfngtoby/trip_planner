@@ -12,7 +12,7 @@ const LEGACY_FILES = [
   ['fx.js', ['fxDecimals', 'fxLive', 'fxOptions']],
   ['ai.js', ['aiAvailable', 'aiExtractPlaces']],
   ['places.js', ['mapDay', 'activeSubs', 'cityOf', 'guessCat', 'parseXhs', 'weekDays', 'renderFashionGuide', 'renderMapTab', 'fitMap', 'showSpotCard', 'hideSpotCard', 'renderRoutePanel', 'destroyMap', 'placeForm', 'placeSheet', 'simpleAdd', 'overviewDay', 'refreshPlaces', 'updatePins', 'filteredSpots', 'renderLegend', 'focusSpot', 'openSpot']],
-  ['splitter.js', ['expHeadOf', 'expImportSheet', 'renderExpensesTab', 'expenseForm', 'balances', 'simplifyDebts']],
+  ['splitter.js', ['expHeadOf', 'expImportRows', 'expImportSheet', 'renderExpensesTab', 'expenseForm', 'balances', 'simplifyDebts']],
   ['sync.js', ['syncHook', 'syncDeleteTrip', 'shareTripSheet', 'renderAccount']],
   ['app.js', ['route', 'go', 'trip', 'kmBetween', 'openSet', 'snapshot', 'undoToast', 'renderHome', 'renderTrip', 'renderDaysTab', 'tripForm', 'tripMenu', 'importTrip', 'itemForm', 'removeItem', 'deleteDay', 'dayForm']],
   ['map-enhancements.js', ['tabDirty']],
@@ -27,7 +27,7 @@ const MUTABLE_GLOBALS = new Set(['db', 'language', 'mapDay']);
 const LAZY_SPLIT_CHUNKS = {
   '@legacy-io': {
     files: ['csv.js', 'xlsx.js'],
-    imports: ['$', '$$', 'CATS', 'EXPENSE_CATS', 'addDays', 'catFromText', 'closeSheet', 'download', 'esc', 'expHeadOf', 'gmapsPlaceUrl', 'guardTripUnlocked', 'guessStopCat', 'hasCoords', 'language', 'memberName', 'openSet', 'openSheet', 'parseGmapsLink', 'renderDaysTab', 'route', 'saveDb', 'saveFile', 'slug', 'snapshot', 'stopCat', 't', 'toast', 'todayIso', 'trip', 'uid', 'undoToast'],
+    imports: ['$', '$$', 'CATS', 'EXPENSE_CATS', 'addDays', 'catFromText', 'closeSheet', 'download', 'esc', 'expHeadOf', 'expImportRows', 'gmapsPlaceUrl', 'guardTripUnlocked', 'guessStopCat', 'hasCoords', 'language', 'memberName', 'openSet', 'openSheet', 'parseGmapsLink', 'renderDaysTab', 'route', 'saveDb', 'saveFile', 'slug', 'snapshot', 'stopCat', 't', 'toast', 'todayIso', 'trip', 'uid', 'undoToast'],
     exports: ['CSV_TIME_TAGS', 'CSV_NOTE_TAGS', 'csvParse', 'csvPickFile', 'csvReadFile', 'csvImportRows', 'csvImportSheet', 'csvExport', 'csvRecords', 'csvSampleRecords', 'xlsxBuild', 'xlsxReadGrid', 'xlsxExport', 'xlsxTemplateDownload', 'xlsxReadFile', 'expXlsxExport', 'expXlsxTemplateDownload', 'expXlsxReadFile', 'tripXlsxImportSheet']
   },
   '@legacy-ocr': {
