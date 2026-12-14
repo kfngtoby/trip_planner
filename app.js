@@ -201,28 +201,7 @@ function exportKml(trip) {
 /* ================= TRIP SHELL ================= */
 const trip = () => getTrip(current.tripId);
 
-function renderTrip() {
-  const tr = trip();
-  const canShare = typeof syncEnabled === 'function' && syncEnabled() && !tr._vaultId;
-  document.title = L(tr, 'name');
-  $('#app').innerHTML = `
-    <header class="bar trip-bar">
-      <a class="icon-btn back" href="#/" aria-label="${t('All trips')}">${ICO_BACK}</a>
-      <div class="title-wrap" id="title-wrap"><button class="bar-title trip-title user-text" id="trip-title" aria-label="${t('Rename trip')}">${esc(L(tr, 'name'))}</button></div>
-      ${canShare ? `<button class="icon-btn" id="trip-share-btn" data-trip-share="${esc(tr.id)}" aria-label="${t('Share trip')}">${ICO_SHARE}</button>` : ''}
-      <button class="icon-btn" data-trip-menu="${esc(tr.id)}" aria-label="${t('Trip options')}">${ICO_MORE}</button>
-    </header>
-    <main id="view" class="view view-${current.tab}"></main>
-    <nav class="tabbar" role="tablist" aria-label="${t('Trip views')}">
-      ${[['map', 'Overview', ICO_TAB_MAP], ['days', 'Days', ICO_TAB_DAYS], ['expenses', 'Expenses', ICO_TAB_EXP]].map(([k, label, ico]) =>
-        `<a role="tab" href="#/trip/${esc(tr.id)}/${k}" aria-selected="${current.tab === k}"><span aria-hidden="true" class="tab-ico">${ico}</span><span>${t(label)}</span></a>`).join('')}
-    </nav>`;
-  $('#trip-title').onclick = inlineRename;
-  $('#trip-share-btn')?.addEventListener('click', () => { if (typeof shareTripSheet === 'function') shareTripSheet(tr.id); });
-  if (current.tab === 'map') renderMapTab();
-  if (current.tab === 'days') renderDaysTab();
-  if (current.tab === 'expenses') renderExpensesTab();
-}
+function renderTrip() {}
 
 function inlineRename() {
   const tr = trip(), wrap = $('#title-wrap');
@@ -267,17 +246,12 @@ function undoToast(msg, snap) {
   b.textContent = t('Undo'); b.onclick = () => { Object.assign(tr, structuredClone(snap)); saveDb(); el.hidden = true; renderDaysTab(); };
   el.append(b); el.hidden = false; clearTimeout(toast.timer); toast.timer = setTimeout(() => el.hidden = true, 7000);
 }
-const dayCost = (tr, d) => tr.expenses.reduce((n, e) => e.dayId === d.id ? n + e.amount : n, 0);
+const dayCost = (tr, d) => tr.expenses.reduce((n, e) => (e.dayId === d.id && e.status !== 'pending' && e.status !== 'rejected') ? n + e.amount : n, 0);
 function dayStats(tr, d) {
   const pts = d.items.map(it => itemSpot(tr, it)).filter(Boolean), km = pathKm(pts), cost = dayCost(tr, d);
-  return (pts.length > 1 ? ` · ≈${fmtKm(km)}` : '') + (cost ? ` · ${esc(tr.currency)}\u00A0${money(cost)}` : '');
+  return (pts.length > 1 ? ` · ≈${fmtKm(km)}` : '') + (cost ? ` · ${typeof fmtMoney === 'function' ? fmtMoney(cost, tr.currency) : `${esc(tr.currency)}\u00A0${money(cost)}`}` : '');
 }
-function legHtml(tr, d, ix) {
-  const a = ix && itemSpot(tr, d.items[ix - 1]), b = itemSpot(tr, d.items[ix]);
-  const dist = a && b ? `≈${fmtKm(kmBetween(a, b))}` : '';
-  return dist ? `<li class="leg" aria-hidden="true">↓ ${dist}</li>` : '';
-}
-function dayAction(act, dayId, extra) {
+function dayAction(act, dayId) {
   const tr = trip(), d = tr.days.find(x => x.id === dayId); if (!d) return;
   if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
   const snap = snapshot(tr);
@@ -314,63 +288,7 @@ function openSet() {
   return openDays.get(tr.id);
 }
 
-function renderDaysTab() {
-  const tr = trip(), open = openSet(), allOpen = tr.days.length && tr.days.every(d => open.has(d.id));
-  $('#view').innerHTML = `
-    <div class="toolbar">
-      <span class="toolbar-group">
-        <button id="expand-all" class="text-btn" ${allOpen ? 'disabled' : ''}>${t('Expand all')}</button>
-        <button id="collapse-all" class="text-btn" ${open.size ? '' : 'disabled'}>${t('Collapse all')}</button>
-      </span>
-      <span class="toolbar-group">${todayDay(tr) ? `<button id="jump-today" class="text-btn">${t('Today')}</button>` : ''}<button id="csv-import" class="text-btn">${t('Import / template')}</button><button id="xlsx-export" class="text-btn" ${tr.days.length ? '' : 'disabled'}>${t('Export Excel')}</button></span>
-    </div>
-    ${tr.days.length ? tr.days.map((d, i) => dayCard(tr, d, i, open.has(d.id))).join('') : `<p class="empty">No stops yet</p>`}
-    <div class="add-day-row"><button id="add-day" class="text-btn">+ ${t('Add day')}</button></div>`;
-  $('#expand-all').onclick = () => { tr.days.forEach(d => open.add(d.id)); renderDaysTab(); };
-  $('#collapse-all').onclick = () => { open.clear(); renderDaysTab(); $('#view').scrollTo({ top: 0 }); };
-  $('#jump-today')?.addEventListener('click', () => { const td = todayDay(tr); open.add(td.id); renderDaysTab(); document.getElementById('day-' + td.id)?.scrollIntoView({ block: 'start' }); });
-  $('#csv-import').onclick = () => window.csvImportSheet?.(tr);
-  $('#xlsx-export').onclick = () => window.xlsxExport?.(tr);
-  $('#add-day').onclick = () => {
-    if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
-    const last = tr.days[tr.days.length - 1];
-    const d = { id: uid('d'), date: last ? addDays(last.date, 1) : todayIso(), title: '', place: '', items: [] };
-    tr.days.push(d); open.add(d.id); saveDb(); renderDaysTab();
-    document.getElementById('day-' + d.id)?.scrollIntoView({ block: 'center' });
-  };
-}
-
-function dayCard(tr, d, i, isOpen) {
-  const color = DAY_COLORS[i % DAY_COLORS.length], spots = daySpots(tr, d), route = gmapsRouteUrl(spots);
-  const isToday = d.date === todayIso();
-  return `<section class="day ${isOpen ? 'open' : ''}" id="day-${esc(d.id)}" style="--c:${color}">
-    <div class="day-bar"><button class="day-head" data-toggle-day="${esc(d.id)}" aria-expanded="${isOpen}" aria-controls="body-${esc(d.id)}">
-      <span class="day-num"><span>Day ${i + 1}</span><small>${esc(fmtDate(d.date))}</small></span>
-      <span class="day-sum"><strong class="user-text">${esc(L(d, 'title') || L(d, 'place') || '—')}</strong>
-        <small>${d.place && d.title ? `<span class="user-text">${esc(L(d, 'place'))}</span> · ` : ''}${d.items.length} <span>${t('stops')}</span>${dayStats(tr, d)}${isToday ? ' · <b class="today">●</b>' : ''}</small></span>
-      <span class="chev" aria-hidden="true"></span>
-    </button>
-    <span class="day-icons"><button type="button" class="icon-btn" data-edit-day="${esc(d.id)}" aria-label="${t('Edit day')}" title="${t('Edit day')}">${PEN}</button><button type="button" class="icon-btn danger" data-del-day="${esc(d.id)}" aria-label="${t('Delete day')}" title="${t('Delete day')}">${TRASH}</button></span></div>
-    <div class="day-body" id="body-${esc(d.id)}" ${isOpen ? '' : 'hidden'}>
-      ${d.items.length ? `<ol class="stops">${d.items.map((it, ix) => {
-        const s = it.spotId && tr.spots.find(x => x.id === it.spotId), k = stopCat(tr, it);
-        return `${legHtml(tr, d, ix)}<li class="stop">
-          <span class="stop-del" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>${t('Remove')}</span>
-          <div class="stop-in has-reorder" data-edit-item="${esc(d.id)}|${esc(it.id)}" data-stop="${esc(d.id)}|${esc(it.id)}">
-          <span class="stop-time user-text">${esc(it.time)}</span>
-          <div class="stop-main">
-            <button class="stop-title user-text" data-edit-item="${esc(d.id)}|${esc(it.id)}"><span class="cat-badge sm" style="--c:${CATS[k].color}" title="${esc(CATS[k].label)}">${catIcon(k, 12)}</span><span>${esc(L(it, 'title') || '—')}</span></button>
-            ${it.note ? `<p class="user-text">${esc(L(it, 'note')).replace(/\n/g, '<br>')}</p>` : ''}
-            ${s ? `<div class="chips-row"><a class="chip" href="#/trip/${esc(tr.id)}/map" data-focus-spot="${esc(s.id)}"><em class="cat-mini" style="--c:${CATS[s.cat]?.color || color}">${catIcon(s.cat, 15)}</em><span class="user-text">${esc(L(s, 'name'))}</span></a>
-              <a class="chip" target="_blank" rel="noopener" href="${esc(gmapsDirectionsUrl(s))}">${t('Directions')}</a></div>` : ''}
-          </div><span class="reorder"><span class="drag-handle" role="button" tabindex="0" data-drag="${esc(d.id)}|${esc(it.id)}" aria-label="${t('Drag to reorder')}" title="${t('Drag to reorder')}">⠿</span><button type="button" class="stop-del-btn" data-del-item="${esc(d.id)}|${esc(it.id)}" aria-label="${t('Remove')}" title="${t('Remove')}">${TRASH}</button></span></div></li>`; }).join('')}</ol>` : `<p class="muted">No stops yet</p>`}
-      <div class="day-actions">
-        <button data-add-item="${esc(d.id)}" class="primary">+ ${t('Add stop')}</button>
-        ${route ? `<a class="btn" target="_blank" rel="noopener" href="${esc(route)}">${t('Route in Google Maps')}</a>` : ''}
-        ${d.items.length > 1 ? `<button data-sort="${esc(d.id)}">${t('Sort by time')}</button>` : ''}
-      </div>
-    </div></section>`;
-}
+function renderDaysTab() {}
 
 const PEN = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>';
 const TRASH = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
@@ -449,15 +367,30 @@ function itemForm(dayId, itemId) {
     },
     onSubmit: f => {
       const title = f.get('title').trim(); if (!title) return sheetError('A name is required.');
-      if (pending.spot && f.get('spotId') === pending.spot.id) tr.spots.push(pending.spot);
+      if (pending.spot && f.get('spotId') === pending.spot.id) {
+        pending.spot.updatedAt = Date.now();
+        tr.spots.push(pending.spot);
+      }
       it.time = f.get('time').trim();
       setL(it, 'title', title);
       setL(it, 'note', f.get('note').trim());
       it.spotId = f.get('spotId');
+      it.updatedAt = Date.now();
+      if (typeof SYNC !== 'undefined' && SYNC.user) {
+        it.updatedBy = String(SYNC.user.email || SYNC.user.displayName || '').slice(0, 60);
+      }
       if (CATS[f.get('cat')]) it.cat = f.get('cat'); else delete it.cat;
       const target = tr.days.find(x => x.id === f.get('dayId')) || d;
-      if (!itemId) { it.id = uid('i'); target.items.push(it); }
-      else if (target !== d) { d.items = d.items.filter(x => x !== it); target.items.push(it); }
+      target.updatedAt = Date.now();
+      const dayNum = tr.days.indexOf(target) + 1;
+      if (!itemId) {
+        it.id = uid('i');
+        target.items.push(it);
+        if (typeof recordTripActivity === 'function') recordTripActivity(tr, 'stop-add', `Added Day ${dayNum} stop: ${title}`, `新增第 ${dayNum} 天行程：${title}`);
+      } else {
+        if (target !== d) { d.items = d.items.filter(x => x !== it); d.updatedAt = Date.now(); target.items.push(it); }
+        if (typeof recordTripActivity === 'function') recordTripActivity(tr, 'stop-edit', `Edited Day ${dayNum} stop: ${title}`, `修改第 ${dayNum} 天行程：${title}`);
+      }
       if (window.__tpPinSync?.reconcileTripPins) window.__tpPinSync.reconcileTripPins(tr);
       openSet().add(target.id); saveDb(); closeSheet(); renderDaysTab();
     }

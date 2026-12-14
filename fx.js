@@ -11,7 +11,7 @@ const FX_OPEN_API = 'https://open.er-api.com/v6/latest/';
 const FX_ECB_UNSUPPORTED = new Set(['TWD', 'VND', 'MOP', 'AED']);
 // [code, nameEn, decimals, hasLiveRate, nameZh]
 const FX_LIST = [
-  ['HKD', 'Hong Kong dollar', 2, 1, '港元'], ['JPY', 'Japanese yen', 0, 1, '日圓'], ['CNY', 'Chinese yuan', 2, 1, '人民幣'], ['TWD', 'New Taiwan dollar', 2, 1, '新台幣'],
+  ['HKD', 'Hong Kong dollar', 2, 1, '港元'], ['JPY', 'Japanese yen', 0, 1, '日圓'], ['CNY', 'Chinese yuan', 2, 1, '人民幣'], ['TWD', 'New Taiwan dollar', 0, 1, '新台幣'],
   ['KRW', 'South Korean won', 0, 1, '韓圜'], ['USD', 'US dollar', 2, 1, '美元'], ['EUR', 'Euro', 2, 1, '歐元'], ['GBP', 'British pound', 2, 1, '英鎊'],
   ['SGD', 'Singapore dollar', 2, 1, '新加坡元'], ['THB', 'Thai baht', 2, 1, '泰銖'], ['MYR', 'Malaysian ringgit', 2, 1, '馬來西亞令吉'], ['IDR', 'Indonesian rupiah', 0, 1, '印尼盾'],
   ['VND', 'Vietnamese dong', 0, 1, '越南盾'], ['PHP', 'Philippine peso', 2, 1, '菲律賓披索'], ['INR', 'Indian rupee', 2, 1, '印度盧比'], ['AUD', 'Australian dollar', 2, 1, '澳元'],
@@ -22,6 +22,12 @@ const FX_LIST = [
 ];
 const fxInfo = code => FX_LIST.find(c => c[0] === code);
 const fxDecimals = code => fxInfo(code)?.[2] ?? 2;
+const fxUnitScale = (from, to) => {
+  if (from === to) return 1;
+  if (['KRW', 'VND', 'IDR'].includes(from) && !['KRW', 'VND', 'IDR'].includes(to)) return 1000;
+  if (['JPY', 'TWD', 'THB', 'PHP'].includes(from) && !['JPY', 'KRW', 'VND', 'IDR'].includes(to)) return 100;
+  return 1;
+};
 const fxOptions = (selected, tripCur) => {
   const zh = typeof language !== 'undefined' && language === 'zh';
   const list = FX_LIST.slice();

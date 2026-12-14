@@ -16,32 +16,61 @@ service cloud.firestore {
         && request.resource.data.ownerUid == request.auth.uid
         && request.auth.uid in request.resource.data.memberUids
         && request.resource.data.memberUids.size() == 1
+        && (!('maxMembers' in request.resource.data) || (request.resource.data.maxMembers >= 2 && request.resource.data.maxMembers <= 20))
         && request.resource.data.json.size() < 512000;
       allow update: if request.auth != null && (
-        // Owner can update shareMode, joinEnabled, memberUids, or trip payload (bounded size)
+        // Owner can update shareMode, joinEnabled, maxMembers, whitelistEmails, memberUids, memberProfiles, or trip payload
         (
           resource.data.ownerUid == request.auth.uid
           && request.resource.data.ownerUid == resource.data.ownerUid
+          && (!('maxMembers' in request.resource.data) || (request.resource.data.maxMembers >= 2 && request.resource.data.maxMembers <= 20))
           && request.resource.data.json.size() < 512000
         )
-        // Non-owner co-editor: ONLY trip json & updatedAt may change (prevents member eviction & shareMode hijack)
+        // Non-owner co-editor: ONLY trip json, updatedAt & memberProfiles (self) may change
         || (
           resource.data.shareMode != 'view'
           && request.auth.uid in resource.data.memberUids
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['json', 'updatedAt'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['json', 'updatedAt', 'memberProfiles'])
           && request.resource.data.json.size() < 512000
         )
-        // Bounded self-join: only when joinEnabled != false and capped at 20 members
+        // Bounded self-join: respects joinEnabled, Owner maxMembers cap (<= 20), and optional Gmail whitelist
         || (
           resource.data.joinEnabled != false
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'memberProfiles'])
           && request.resource.data.memberUids.hasAll(resource.data.memberUids)
-          && request.resource.data.memberUids.size() == resource.data.memberUids.size() + 1
+          && (
+            request.resource.data.memberUids.size() == resource.data.memberUids.size() + 1
+            || (request.auth.uid in resource.data.memberUids && request.resource.data.memberUids.size() == resource.data.memberUids.size())
+          )
+          && request.resource.data.memberUids.size() <= ('maxMembers' in resource.data ? resource.data.maxMembers : 20)
           && request.resource.data.memberUids.size() <= 20
+          && (
+            !('whitelistOnly' in resource.data)
+            || resource.data.whitelistOnly != true
+            || ('email' in request.auth.token && request.auth.token.email in resource.data.whitelistEmails)
+          )
           && request.auth.uid in request.resource.data.memberUids
         )
       );
       allow delete: if request.auth != null && resource.data.ownerUid == request.auth.uid;
+
+      // Cross-device EXIF-stripped compressed receipt proofs (kept out of main 512 KB trip JSON)
+      match /receipts/{receiptId} {
+        allow read: if request.auth != null && (
+          get(/databases/$(database)/documents/sharedTrips/$(shareId)).data.ownerUid == request.auth.uid
+          || request.auth.uid in get(/databases/$(database)/documents/sharedTrips/$(shareId)).data.memberUids
+        );
+        allow create, update: if request.auth != null
+          && (
+            get(/databases/$(database)/documents/sharedTrips/$(shareId)).data.ownerUid == request.auth.uid
+            || request.auth.uid in get(/databases/$(database)/documents/sharedTrips/$(shareId)).data.memberUids
+          )
+          && request.resource.data.keys().hasOnly(['dataUrl', 'mimeType', 'uploadedBy', 'createdAt'])
+          && request.resource.data.dataUrl is string
+          && request.resource.data.dataUrl.size() < 95000;
+        allow delete: if request.auth != null
+          && get(/databases/$(database)/documents/sharedTrips/$(shareId)).data.ownerUid == request.auth.uid;
+      }
     }
   }
 }

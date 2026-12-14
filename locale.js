@@ -147,20 +147,21 @@ Object.assign(ZH,{
   'Thinking…':'思考中…',
   'Read with AI (Gemini): text and screenshots are sent to Google':'用 AI（Gemini）讀取：文字和截圖會傳送到 Google',
   /* Shared trips + Access level */
-  'Share trip':'分享行程','Join shared trip':'加入共用行程','Creating share code…':'正在建立分享碼…',
+  'Share trip':'分享行程','Join shared trip':'加入共用行程','Creating share code…':'正在建立分享碼…','Preparing 10-character invite code…':'正在準備 10 位邀請碼…',
   'Access level':'權限設定','Read & Write (can edit)':'可讀寫（可編輯）','Read only (view only)':'唯讀（僅檢視）',
-  'Others can view this trip and receive live updates, but cannot edit it.':'其他人可即時查看並同步更新，但無法編輯此行程。',
-  'Anyone with the code can view and co-edit this trip in real time.':'擁有分享碼的人可即時查看並共同編輯此行程。',
-  'Copy code':'複製代碼','Copy invite link':'複製邀請連結','Code copied':'已複製分享碼','Invite link copied':'已複製邀請連結',
-  'Share code':'分享碼','Join':'加入','Joined shared trip':'已加入共用行程','Joined shared trip (Read only)':'已加入共用行程（唯讀）',
-  'Access: Read only':'權限：唯讀','Access: Read & Write':'權限：可讀寫',
-  'Share the code or link with your travel partner. They tap “Join shared trip” on My trips.':'將分享碼或連結傳給旅伴，對方在「我的旅程」點按「加入共用行程」即可。',
-  'Ask the trip owner to tap Share to get the 6-character code.':'請旅程建立者點按「分享」取得 6 位數分享碼。',
+  'Viewers receive live itinerary & approved expense updates (read-only).':'唯讀成員可即時查看行程及已批核開支更新（不可編輯）。',
+  'Members can co-edit itinerary stops; expense changes require Owner approval.':'成員可共同編輯行程站點；所有開支及找數變更須經建立者批核。',
+  'Copy code':'複製分享碼','Copy invite link':'複製邀請連結','Code copied':'已複製分享碼','Invite link copied':'已複製邀請連結',
+  'Share code':'分享碼','Share code or invite link':'10 位邀請碼或邀請連結','Join':'加入','Joined shared trip':'已加入共用行程','Joined shared trip (Read only)':'已加入共用行程（唯讀）',
+  'Access: Read only':'權限：唯讀','Access: Read & Write':'權限：協作編輯',
   'Sign in with Google on My trips first.':'請先在「我的旅程」使用 Google 登入。','Sign in with Google first.':'請先使用 Google 登入。',
   'Please sign in with Google first.':'請先使用 Google 登入。','Sign in with Google to share':'用 Google 登入並分享',
-  'Sign in with Google to sync this trip and generate a live share code for your travel partners.':'登入 Google 後即可同步此旅程，並產生即時分享碼給旅伴共同檢視或編輯。',
+  'Sign in with Google to sync this trip, bind your Gmail as Trip Owner, and generate a 10-character invite code.':'使用 Google 登入即可同步旅程、將你的 Gmail 綁定為旅程建立者，並產生 10 位安全邀請碼。',
+  'Activity & changes':'協作動態與變更','Read-only shared trip.':'此共用行程為唯讀模式。',
+  'Only the trip owner can approve expenses.':'只有旅程建立者可批核開支。','Only the trip owner can change sharing rules.':'只有旅程建立者可更改分享設定。',
+  'Only the trip owner can rotate the share code.':'只有旅程建立者可重設分享碼。','Only the trip owner can remove members.':'只有旅程建立者可移除成員。',
   'Trip not found':'找不到此旅程','Private vault trips cannot be shared.':'私密保險庫旅程無法分享。','Trip is not shared yet.':'此旅程尚未分享。','Shared trip payload is invalid.':'共用旅程資料格式無效。','Could not update access':'未能更新權限','Could not share trip. Check Firestore rules.':'未能分享旅程，請檢查權限設定。','Could not join trip.':'未能加入旅程。','Sign-in failed':'登入失敗',
-  'Share code not found.':'找不到此分享碼。','Enter a valid share code.':'請輸入有效的分享碼。'
+  'Share code not found.':'找不到此邀請碼。','Enter a valid 10-character share code or invite link.':'請輸入有效的 10 位邀請碼或邀請連結。'
 });
 
 Object.assign(ZH,{

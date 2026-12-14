@@ -9,7 +9,6 @@ import './location/map-ux-v2.js';
 import './ios/capacitor-bridge.js';
 import './ios/apple-vision-ocr.js';
 import './ios/apple-translation.js';
-import './ios/storekit-bridge.js';
 import './ios/dynamic-island.js';
 import './ios/mapkit-search.js';
 import './ios/share-intake.js';
@@ -20,7 +19,8 @@ import './vault/trip-vault.js';
 import '@legacy-app';
 import './location/winter-shops-patch.js';
 
-// Lazy-loaded Find Nearby + Excel/CSV IO + Receipt/Photo OCR + Fashion Guide chunks
+// Lazy-loaded Expenses + Find Nearby + Excel/CSV IO + Receipt/Photo OCR + Fashion Guide chunks
+let _expPromise;
 let _ioPromise;
 let _ocrPromise;
 let _fashionPromise;
@@ -31,10 +31,18 @@ if (typeof window !== 'undefined') {
     return mod.openFindNearby(tr, dayId, mode);
   };
 
-  window.__tpEnsureLegacyIo = () => (_ioPromise ||= import('@legacy-io'));
+  window.__tpEnsureLegacyExpenses = () => (_expPromise ||= import('@legacy-expenses').then(() => import('./expense/expense-bridge.js')));
+  window.__tpEnsureLegacyIo = () => (_ioPromise ||= window.__tpEnsureLegacyExpenses().then(() => import('@legacy-io')));
   window.__tpEnsureLegacyOcr = () => (_ocrPromise ||= import('@legacy-ocr'));
   window.__tpEnsureLegacyFashion = () => (_fashionPromise ||= import('@legacy-fashion'));
 
+  const lazyExp = (fn, guardFirstArg = false) => function lazyExpStub(...args) {
+    if (guardFirstArg && typeof window.guardTripUnlocked === 'function' && !window.guardTripUnlocked(args[0])) return;
+    return window.__tpEnsureLegacyExpenses().then(() => {
+      const impl = window[fn];
+      if (typeof impl === 'function' && impl !== lazyExpStub) return impl(...args);
+    });
+  };
   const lazyIo = (fn, guardFirstArg = false) => function lazyIoStub(...args) {
     if (guardFirstArg && typeof window.guardTripUnlocked === 'function' && !window.guardTripUnlocked(args[0])) return;
     return window.__tpEnsureLegacyIo().then(() => {
@@ -49,6 +57,11 @@ if (typeof window !== 'undefined') {
     });
   };
 
+  window.renderExpensesTab = lazyExp('renderExpensesTab');
+  window.expenseForm = lazyExp('expenseForm');
+  window.membersSheet = lazyExp('membersSheet');
+  window.settleSheet = lazyExp('settleSheet');
+  window.expImportSheet = lazyExp('expImportSheet', true);
   window.csvImportSheet = lazyIo('csvImportSheet', true);
   window.tripXlsxImportSheet = lazyIo('tripXlsxImportSheet', true);
   window.xlsxExport = lazyIo('xlsxExport', false);
@@ -58,10 +71,14 @@ if (typeof window !== 'undefined') {
   window.csvExport = lazyIo('csvExport', false);
   window.initReceiptScan = lazyOcr('initReceiptScan');
   window.wireLocate = lazyOcr('wireLocate');
-}
 
-// Modern ES-module Expense & Receipt Cognition bridge
-import './expense/expense-bridge.js';
+  // If initial URL opens directly on the Expenses tab, render once the chunk resolves
+  if ((window.location.hash || '').endsWith('/expenses')) {
+    window.__tpEnsureLegacyExpenses().then(() => {
+      if ((window.location.hash || '').endsWith('/expenses')) window.renderExpensesTab?.();
+    });
+  }
+}
 
 // iPhone 15+ Dynamic Island Live Pill, Unified One-Handed Gestures & Private Vault UI
 import './ui/dynamic-island-pill.js';

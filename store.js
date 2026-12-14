@@ -319,8 +319,25 @@ function sanitizeTrip(tr) {
       ...(it.cat && CATS[it.cat] ? { cat: it.cat } : {})
     }))
   }));
-  if (!tr.members.length) tr.members = [{ id: uid('m'), name: 'You' }];
+  tr.members = tr.members.filter(m => m && typeof m === 'object').map((m, idx) => ({
+    ...m,
+    id: String(m.id || uid('m')).slice(0, 80),
+    name: String(m.name || 'Member').trim().slice(0, 40) || 'Member',
+    email: String(m.email || '').trim().toLowerCase().slice(0, 120),
+    uid: String(m.uid || '').trim().slice(0, 128),
+    role: m.role === 'owner' || (!m.role && idx === 0 && tr.shareOwnerUid && m.uid === tr.shareOwnerUid)
+      ? 'owner'
+      : (m.role === 'member' || m.uid || m.email ? 'member' : 'guest')
+  }));
+  if (!tr.members.length) tr.members = [{ id: uid('m'), name: 'You', email: '', uid: '', role: 'owner' }];
+  const rawCap = Number(tr.maxMembers);
+  tr.maxMembers = Number.isFinite(rawCap) ? Math.min(20, Math.max(2, Math.max(tr.members.length, Math.round(rawCap)))) : Math.min(20, Math.max(6, tr.members.length));
+  tr.joinLocked = Boolean(tr.joinLocked);
+  tr.whitelistOnly = Boolean(tr.whitelistOnly);
   if (!Array.isArray(tr.settlements)) tr.settlements = [];
+  if (!Array.isArray(tr.activity)) tr.activity = [];
+  else if (tr.activity.length > 40) tr.activity = tr.activity.slice(0, 40);
+  if (!tr.deletedIds || typeof tr.deletedIds !== 'object' || Array.isArray(tr.deletedIds)) tr.deletedIds = {};
   tr.locked = Boolean(tr.locked);
   if (typeof window !== 'undefined' && window.__tpPinSync?.reconcileTripPins) {
     window.__tpPinSync.reconcileTripPins(tr);
@@ -425,11 +442,32 @@ if (typeof window !== 'undefined') {
 const getTrip = id => db.trips.find(t => t.id === id);
 
 /* ---------- money (all amounts stored as integer cents) ---------- */
+const CURRENCY_SYMBOLS = {
+  HKD: 'HK$', JPY: '¥', USD: 'US$', EUR: '€', GBP: '£', TWD: 'NT$', KRW: '₩',
+  CNY: 'CN¥', SGD: 'S$', AUD: 'A$', CAD: 'CA$', THB: '฿', MOP: 'MOP$', NZD: 'NZ$'
+};
+const curDecimals = cur => (typeof fxDecimals === 'function' && cur)
+  ? fxDecimals(cur)
+  : (['JPY', 'KRW', 'TWD', 'VND', 'IDR'].includes(String(cur || '').toUpperCase()) ? 0 : 2);
+const curSymbol = cur => {
+  const c = String(cur || '').toUpperCase();
+  return CURRENCY_SYMBOLS[c] || (c ? c + ' ' : '');
+};
 const toCents = value => {
   const text = String(value ?? '').trim();
   return /^\d+(\.\d{1,2})?$/.test(text) ? Math.round(Number(text) * 100) : NaN;
 };
-const money = c => (Number(c) / 100).toLocaleString('en-HK', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = (c, cur) => {
+  const dec = cur ? curDecimals(cur) : 2;
+  const val = Number(c) / 100;
+  return (dec === 0 ? Math.round(val) : val).toLocaleString('en-HK', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+};
+const fmtMoney = (cents, cur) => `${curSymbol(cur)}${money(Math.abs(Number(cents) || 0), cur)}`;
+const fmtOrigAmount = (amount, cur) => {
+  const dec = curDecimals(cur);
+  const v = Number(amount) || 0;
+  return `${curSymbol(cur)}${(dec === 0 ? Math.round(v) : v).toLocaleString('en-HK', { minimumFractionDigits: 0, maximumFractionDigits: dec })}`;
+};
 
 /* ---------- dates ---------- */
 const dateLocale = () => (typeof language !== 'undefined' && language === 'zh') ? 'zh-HK' : 'en-GB';
@@ -468,7 +506,25 @@ function setL(o, f, val) {
 }
 const hasCoords = s => Number.isFinite(s.lat) && Number.isFinite(s.lon);
 const memberName = (trip, id) => trip.members.find(m => m.id === id)?.name || '(removed)';
-const tripTotal = trip => trip.expenses.reduce((n, e) => n + e.amount, 0);
+const isApprovedExpense = e => !e || !e.status || e.status === 'approved' || e.status === 'pending_edit' || e.status === 'pending_delete';
+const isApprovedSettlement = s => !s || !s.status || s.status === 'approved';
+const tripTotal = trip => trip.expenses.reduce((n, e) => isApprovedExpense(e) ? n + e.amount : n, 0);
+function balances(tr) {
+  const net = Object.fromEntries((tr.members || []).map(m => [m.id, 0]));
+  for (const e of tr.expenses || []) {
+    if (!isApprovedExpense(e)) continue;
+    for (const [id, v] of Object.entries(e.paid || {})) net[id] = (net[id] || 0) + v;
+    for (const [id, v] of Object.entries(e.owed || {})) net[id] = (net[id] || 0) - v;
+  }
+  for (const s of tr.settlements || []) {
+    if (!isApprovedSettlement(s)) continue;
+    net[s.from] = (net[s.from] || 0) + s.amount;
+    net[s.to] = (net[s.to] || 0) - s.amount;
+  }
+  return net;
+}
+function renderExpensesTab() {}
+function expenseForm() {}
 
 /* ---------- Google Maps links ---------- */
 // Opens the place listing (reviews, hours, photos), not just a bare pin.

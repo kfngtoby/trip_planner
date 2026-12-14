@@ -124,82 +124,7 @@ function overviewDay(tr) {
   return todayDay(tr) || tr.days[0] || null;
 }
 
-function renderMapTab() {
-  const tr = trip();
-  if (mapDay !== 'all' && mapDay !== 'none' && !tr.days.some(d => d.id === mapDay) && !(/^w\d+$/.test(mapDay) && +mapDay.slice(1) < weekCount(tr))) mapDay = 'all';
-  const locIco = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>';
-  const noGlMsg = typeof maplibregl === 'undefined'
-    ? t('Map unavailable. Use the places list and Google Maps directions.')
-    : t('Map tiles loading…');
-  $('#view').innerHTML = `
-    <div class="map-shell">
-      <div id="map" aria-label="${t('Interactive trip map')}"></div>
-      <div class="map-ctrls"><button id="fit-map" class="map-btn">${t('Fit all')}</button><button id="route-toggle" class="map-btn route-toggle" type="button" role="switch" aria-checked="false" aria-pressed="false" aria-label="${t('Numbered route')}"><span class="rt-ico" aria-hidden="true">1·2·3</span></button><button id="locate" class="map-btn" aria-label="${t('Show my location')}">${locIco}</button></div>
-      <div id="route-panel" class="route-panel" hidden></div>
-      <p id="map-status" class="map-status" role="status">${noGlMsg}</p>
-      <div id="spot-card" class="spot-card" role="dialog" aria-label="${t('Place description')}" hidden></div>
-    </div>
-    <div class="overview-sheet">
-      <span class="overview-grab" aria-hidden="true"></span>
-      <div class="week-bar" id="week-bar" role="group" aria-label="${t('Filter by day')}"></div>
-      <div class="cat-toggle" id="cat-legend" role="group" aria-label="${t('Categories')}"></div>
-      <label class="search"><span class="sr-only">${t('Search')}</span><input id="place-search" type="search" placeholder="${t('Search')}" value="${esc(placeQuery)}" aria-label="${t('Search spots')}"></label>
-      <div class="fashion-guide" id="fashion-guide" hidden></div>
-      <div id="place-list" class="place-list"></div>
-    </div>`;
-
-  $('#place-search').oninput = e => { placeQuery = e.target.value; refreshPlaces(); };
-  renderWeekBar();
-  $('#week-bar').onclick = e => {
-    const b = e.target.closest('[data-week],[data-pos]'); if (!b) return;
-    if (b.dataset.week) { if (mapDay === b.dataset.week) return; mapDay = b.dataset.week; if (window.reco) window.reco.showAll = false; renderWeekBar(); refreshPlaces(true); return; }
-    mapDay = sliderDayAt(tr, +b.dataset.pos); if (window.reco) window.reco.showAll = false; updateSliderMarks(); refreshPlaces(true);
-  };
-  $('#week-bar').oninput = e => {
-    if (e.target.id !== 'day-range') return;
-    const pos = snapPos(tr, +e.target.value); mapDay = sliderDayAt(tr, pos);
-    updateSliderMarks(); refreshPlaces(false);
-  };
-  $('#week-bar').onchange = e => { if (e.target.id === 'day-range') fitMap(); };
-  if (typeof window.wireReco === 'function') window.wireReco($('#fashion-guide'), tr);
-  $('#fashion-guide').onclick = e => {
-    const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.starter) { activeSubs.clear(); FASHION_STARTERS[+b.dataset.starter].subs.forEach(k => activeSubs.add(k)); activeCats.add('fashion'); }
-    else if (b.dataset.sub) { activeSubs.has(b.dataset.sub) ? activeSubs.delete(b.dataset.sub) : activeSubs.add(b.dataset.sub); activeCats.add('fashion'); }
-    else if (b.hasAttribute('data-sub-clear')) activeSubs.clear();
-    else return;
-    refreshPlaces(true);
-  };
-  $('#cat-legend').onclick = e => {
-    const b = e.target.closest('button'); if (!b || b.disabled) return;
-    if (b.dataset.cat) { activeCats.has(b.dataset.cat) ? activeCats.delete(b.dataset.cat) : activeCats.add(b.dataset.cat); if (!activeCats.has('fashion')) activeSubs.clear(); }
-    else if (b.dataset.find) { const d = overviewDay(tr); if (!d) { toast(t('Add a day first')); return; } window.discover?.(tr, d.id, b.dataset.find); return; }
-    else if (b.hasAttribute('data-add-place')) { if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return; simpleAdd(); return; }
-    else if (b.hasAttribute('data-cat-none')) { activeCats.clear(); activeSubs.clear(); }
-    else return;
-    refreshPlaces(true);
-  };
-  $('#place-list').onclick = e => {
-    const more = e.target.closest('[data-place-more]'); if (more) return placeSheet(more.dataset.placeMore);
-    const b = e.target.closest('[data-open-place]');
-    if (b) {
-      if (routeMode) return routeTap(b.dataset.openPlace);
-      openSpot(b.dataset.openPlace);
-    }
-  };
-  $('#fit-map').onclick = () => fitMap();
-  $('#locate').onclick = locate;
-  $('#route-toggle').onclick = () => { routeMode = !routeMode; if (routeMode) hideSpotCard(); else routeSeq = []; updatePins(); renderRoutePanel(); };
-  $('#route-panel').onclick = e => {
-    const b = e.target.closest('button'); if (!b) return;
-    if (b.hasAttribute('data-rp-clear')) routeSeq = [];
-    else if (b.dataset.rpRm) routeSeq = routeSeq.filter(id => id !== b.dataset.rpRm);
-    else if (b.dataset.rpMode) routeTravel = b.dataset.rpMode;
-    else return;
-    updatePins(); renderRoutePanel();
-  };
-  refreshPlaces(true);
-}
+function renderMapTab() {}
 
 /* Week bar: [All days] [Week 1] [Week 2] … on top (only shown when > 1 week), then clean day pills.
    The slider's "scope" is 'all' (every trip day, weeks separated by an arrow column) or a week number.
@@ -291,19 +216,7 @@ function updateSliderMarks(center = false) {
   lab.innerHTML = `<b>${zh ? `第 ${c.i + 1} 天` : `Day ${c.i + 1}`}</b> · <span>${esc(fmtDate(d.date))}</span>${L(d, 'title') || L(d, 'place') ? ` · <span class="user-text">${esc(L(d, 'place') || L(d, 'title'))}</span>` : ''}`;
 }
 
-function refreshPlaces(refit = false) {
-  const tr = trip(), spots = filteredSpots(tr);
-  renderLegend();
-  renderFashionGuide();
-  const detail = activeCats.size > 0;
-  const groups = Object.keys(CATS).map(k => [k, spots.filter(s => s.cat === k)]).filter(([, a]) => a.length);
-  $('#place-list').innerHTML = groups.length ? groups.map(([k, arr]) => `
-    <section class="cat-group ${detail ? 'detailed' : ''}" style="--c:${CATS[k].color}">
-      <h3 class="cat-group-head"><b class="cat-badge">${catIcon(k, 20)}</b><span>${esc(t(CATS[k].label))}</span><small>${arr.length}</small></h3>
-      <ul>${arr.map(s => detail ? placeDetail(tr, s) : placeRow(tr, s)).join('')}</ul></section>`).join('')
-    : `<p class="empty">${t('No places match. Clear search or filters.')}</p>`;
-  renderRoutePanel();
-}
+function refreshPlaces() {}
 
 function updatePins() {}
 function routeTap(id) {
@@ -337,15 +250,6 @@ function focusSpot(id) { showSpotCard(id); }
 function openSpot(id) { placeSheet(id); }
 function showSpotCard(id) { activeSpotId = id; }
 function hideSpotCard() { activeSpotId = null; const card = $('#spot-card'); if (card) card.hidden = true; }
-function locate() {
-  if (window.__tpGeoEngine?.requestUserLocation) {
-    window.__tpGeoEngine.requestUserLocation().then(pos => {
-      if (typeof window.__tpSetMapUserPos === 'function') window.__tpSetMapUserPos(pos);
-    }).catch(err => toast(err?.message || 'Location permission was denied.'));
-  } else {
-    toast('Location is not available on this device.');
-  }
-}
 
 /* ---------- place details ---------- */
 function placeSheet(id) {

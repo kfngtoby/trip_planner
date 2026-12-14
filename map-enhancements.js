@@ -1272,10 +1272,13 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
       mountedTabs = { map: false, days: false, expenses: false };
       tabDirty.map = tabDirty.days = tabDirty.expenses = true;
       daysFilter = 'all';
+      const unread = typeof unreadActivityCount === 'function' ? unreadActivityCount(tr) : 0;
+      const bellIco = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>';
       $('#app').innerHTML = `
         <header class="bar trip-bar">
           <a class="icon-btn back" href="#/" aria-label="${t('All trips')}">${ICO_BACK}</a>
           <div class="title-wrap" id="title-wrap"><button class="bar-title trip-title user-text" id="trip-title" aria-label="${t('Rename trip')}">${esc(L(tr, 'name'))}</button></div>
+          ${canShare ? `<button class="icon-btn act-bell-btn" id="trip-activity-btn" aria-label="${t('Activity & changes')}">${bellIco}<span class="act-badge" ${unread > 0 ? '' : 'hidden'}>${unread > 9 ? '9+' : unread}</span></button>` : ''}
           ${canShare ? `<button class="icon-btn" id="trip-share-btn" data-trip-share="${esc(tr.id)}" aria-label="${t('Share trip')}">${ICO_SHARE}</button>` : ''}
           <button class="icon-btn" data-trip-menu="${esc(tr.id)}" aria-label="${t('Trip options')}">${ICO_MORE}</button>
         </header>
@@ -1289,6 +1292,7 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
             `<a role="tab" href="#/trip/${esc(tr.id)}/${k}" aria-selected="${current.tab === k}"><span aria-hidden="true" class="tab-ico">${ico}</span><span>${t(label)}</span></a>`).join('')}
         </nav>`;
       $('#trip-title').onclick = inlineRename;
+      $('#trip-activity-btn')?.addEventListener('click', () => { if (typeof openActivitySheet === 'function') openActivitySheet(tr.id); });
       $('#trip-share-btn')?.addEventListener('click', () => { if (typeof shareTripSheet === 'function') shareTripSheet(tr.id); });
     }
 

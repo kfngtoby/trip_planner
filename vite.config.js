@@ -8,12 +8,11 @@ const LEGACY_FILES = [
   ['locale.js', ['language', 't', 'setLanguage']],
   ['seed.js', ['SEED_TRIP']],
   ['seed-research.js', ['applySeedPatches']],
-  ['store.js', ['db', '$', '$$', 'CATS', 'EXPENSE_CATS', 'FASHION_SUBS', 'FASHION_STARTERS', 'L', 'setL', 'loadDb', 'saveDb', 'flushDb', 'migrateLegacySeedDb', 'guardTripUnlocked', 'getTrip', 'openSheet', 'closeSheet', 'toast', 'esc', 'safeUrl', 'safeJsonParse', 'sanitizeTrip', 'uid', 'spotColor', 'dayColor', 'money', 'toCents', 'fmtDate', 'todayIso', 'todayDay', 'addDays', 'hasCoords', 'daySpots', 'tripTotal', 'gmapsPlaceUrl', 'gmapsDirectionsUrl', 'parseGmapsLink', 'geocode', 'catFromText', 'guessStopCat', 'stopCat', 'subLabel', 'memberName', 'download', 'saveFile', 'slug']],
-  ['fx.js', ['fxDecimals', 'fxLive', 'fxOptions']],
+  ['store.js', ['db', '$', '$$', 'CATS', 'DAY_COLORS', 'EXPENSE_CATS', 'FASHION_SUBS', 'FASHION_STARTERS', 'L', 'setL', 'loadDb', 'saveDb', 'flushDb', 'migrateLegacySeedDb', 'guardTripUnlocked', 'getTrip', 'openSheet', 'closeSheet', 'sheetError', 'toast', 'esc', 'safeUrl', 'safeJsonParse', 'sanitizeTrip', 'uid', 'spotColor', 'dayColor', 'money', 'fmtMoney', 'fmtOrigAmount', 'curSymbol', 'curDecimals', 'isApprovedExpense', 'isApprovedSettlement', 'balances', 'toCents', 'fmtDate', 'todayIso', 'todayDay', 'addDays', 'hasCoords', 'daySpots', 'tripTotal', 'gmapsPlaceUrl', 'gmapsDirectionsUrl', 'parseGmapsLink', 'geocode', 'catFromText', 'guessStopCat', 'stopCat', 'subLabel', 'memberName', 'download', 'saveFile', 'slug']],
+  ['fx.js', ['fxInfo', 'fxDecimals', 'fxUnitScale', 'fxToCents', 'fxSave', 'fxLast', 'fxLive', 'fxOptions']],
   ['ai.js', ['aiAvailable', 'aiExtractPlaces']],
   ['places.js', ['mapDay', 'activeSubs', 'cityOf', 'guessCat', 'parseXhs', 'weekDays', 'renderFashionGuide', 'renderMapTab', 'fitMap', 'showSpotCard', 'hideSpotCard', 'renderRoutePanel', 'destroyMap', 'placeForm', 'placeSheet', 'simpleAdd', 'overviewDay', 'refreshPlaces', 'updatePins', 'filteredSpots', 'renderLegend', 'focusSpot', 'openSpot']],
-  ['splitter.js', ['expHeadOf', 'expImportRows', 'expImportSheet', 'renderExpensesTab', 'expenseForm', 'balances', 'simplifyDebts']],
-  ['sync.js', ['syncHook', 'syncDeleteTrip', 'shareTripSheet', 'renderAccount']],
+  ['sync.js', ['SYNC', 'syncEnabled', 'syncHook', 'syncDeleteTrip', 'shareTripSheet', 'renderAccount', 'formatShareCode', 'extractShareCode', 'isTripOwner', 'needsExpenseApproval', 'currentViewerMember', 'recordTripActivity', 'openActivitySheet', 'unreadActivityCount', 'mergeSharedTrip', 'syncReceiptProof', 'fetchReceiptProof', 'composeExternalMessage']],
   ['app.js', ['route', 'go', 'trip', 'kmBetween', 'openSet', 'snapshot', 'undoToast', 'renderHome', 'renderTrip', 'renderDaysTab', 'tripForm', 'tripMenu', 'importTrip', 'itemForm', 'removeItem', 'deleteDay', 'dayForm']],
   ['map-enhancements.js', ['tabDirty']],
   ['visited.js', []],
@@ -25,6 +24,11 @@ const LEGACY_FILES = [
 const MUTABLE_GLOBALS = new Set(['db', 'language', 'mapDay']);
 
 const LAZY_SPLIT_CHUNKS = {
+  '@legacy-expenses': {
+    files: ['splitter.js'],
+    imports: ['$', 'DAY_COLORS', 'EXPENSE_CATS', 'L', 'setL', 'SYNC', 'addDays', 'closeSheet', 'composeExternalMessage', 'curDecimals', 'curSymbol', 'currentViewerMember', 'download', 'esc', 'fmtDate', 'fmtMoney', 'fmtOrigAmount', 'fxDecimals', 'fxInfo', 'fxLast', 'fxLive', 'fxOptions', 'fxSave', 'fxToCents', 'fxUnitScale', 'guardTripUnlocked', 'isApprovedExpense', 'isApprovedSettlement', 'isTripOwner', 'memberName', 'money', 'needsExpenseApproval', 'openSheet', 'recordTripActivity', 'saveDb', 'shareTripSheet', 'sheetError', 'slug', 'syncEnabled', 't', 'toCents', 'toast', 'todayIso', 'trip', 'tripTotal', 'uid'],
+    exports: ['expHeadOf', 'expImportRows', 'expImportSheet', 'renderExpensesTab', 'expenseForm', 'membersSheet', 'settleSheet', 'balances', 'simplifyDebts', 'memberSummary']
+  },
   '@legacy-io': {
     files: ['csv.js', 'xlsx.js'],
     imports: ['$', '$$', 'CATS', 'EXPENSE_CATS', 'addDays', 'catFromText', 'closeSheet', 'download', 'esc', 'expHeadOf', 'expImportRows', 'gmapsPlaceUrl', 'guardTripUnlocked', 'guessStopCat', 'hasCoords', 'language', 'memberName', 'openSet', 'openSheet', 'parseGmapsLink', 'renderDaysTab', 'route', 'saveDb', 'saveFile', 'slug', 'snapshot', 'stopCat', 't', 'toast', 'todayIso', 'trip', 'uid', 'undoToast'],

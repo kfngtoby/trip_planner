@@ -361,23 +361,6 @@
     };
   }
 
-  if (typeof window.renderExpensesTab === 'function') {
-    const origRenderExpenses = window.renderExpensesTab;
-    window.renderExpensesTab = function () {
-      const res = origRenderExpenses.apply(this, arguments);
-      const btn = document.getElementById('members');
-      const tr = typeof trip === 'function' ? trip() : null;
-      if (btn && tr) {
-        const zh = typeof language !== 'undefined' && language === 'zh';
-        btn.className = 'members-cta user-text';
-        btn.textContent = zh
-          ? `+ 新增 / 管理成員 (${tr.members.length})`
-          : `+ Add / Manage members (${tr.members.length})`;
-      }
-      return res;
-    };
-  }
-
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => setTimeout(decorateTripHeaderAndCards, 80), { once: true });
   } else {

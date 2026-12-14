@@ -1,6 +1,19 @@
 // One-handed iOS 17+ swipe gestures (left=delete w/ Undo, right=edit) + Pinch/Double-tap/Thumb-bar Receipt Lightbox.
-import { getReceiptRecord, createManagedUrl, revokeReceiptUrl } from './receipt-db.js';
+import { getReceiptRecord, saveReceiptBlob, createManagedUrl, revokeReceiptUrl } from './receipt-db.js';
 import { triggerHaptic } from '../ios/capacitor-bridge.js';
+
+async function resolveReceiptRecord(receiptId) {
+  let rec = await getReceiptRecord(receiptId);
+  if (rec?.fullBlob) return rec;
+  if (typeof window !== 'undefined' && typeof window.fetchReceiptProof === 'function' && typeof window.trip === 'function') {
+    const blob = await window.fetchReceiptProof(window.trip(), receiptId);
+    if (blob) {
+      await saveReceiptBlob(receiptId, blob, blob, { syncedProof: true, type: blob.type });
+      rec = await getReceiptRecord(receiptId);
+    }
+  }
+  return rec;
+}
 
 export function attachExpenseRowGestures(rowEl, { onDelete, onEdit }) {
   let startX = 0, startY = 0, dx = 0, tracking = false, lockedHorizontal = false, crossed = false;
@@ -60,13 +73,13 @@ export function attachExpenseRowGestures(rowEl, { onDelete, onEdit }) {
 }
 
 export async function mountReceiptThumb(container, receiptId) {
-  const rec = await getReceiptRecord(receiptId);
+  const rec = await resolveReceiptRecord(receiptId);
   if (!rec?.thumbBlob) return;
   const img = document.createElement('img');
   img.className = 'exp-receipt-thumb';
   img.alt = 'Attached receipt';
-  img.width = 44;
-  img.height = 44;
+  img.width = 36;
+  img.height = 36;
   img.loading = 'lazy';
   img.src = createManagedUrl(`thumb:${receiptId}`, rec.thumbBlob);
   img.addEventListener('click', (e) => {
@@ -78,11 +91,16 @@ export async function mountReceiptThumb(container, receiptId) {
 }
 
 export async function openReceiptLightbox(receiptId) {
-  const rec = await getReceiptRecord(receiptId);
-  if (!rec?.fullBlob) return;
+  const rec = await resolveReceiptRecord(receiptId);
   const zh = typeof window.language === 'string'
     ? window.language === 'zh'
     : document.documentElement.lang.startsWith('zh');
+  if (!rec?.fullBlob) {
+    if (typeof window.toast === 'function') {
+      window.toast(zh ? '收據相片尚未同步或僅存於原上傳裝置' : 'Receipt photo not available on this device yet.');
+    }
+    return;
+  }
 
   const overlay = document.createElement('div');
   overlay.className = 'rc-lightbox';

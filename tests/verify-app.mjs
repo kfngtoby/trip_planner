@@ -369,6 +369,15 @@ function runDistIntegrity() {
   const appCssSrc = fs.readFileSync(path.join(ROOT, 'src/ui/app-ios.css'), 'utf8');
   const importantCount = (appCssSrc.match(/!important/g) || []).length;
   assert.ok(importantCount <= 6, `src/ui/app-ios.css must keep !important <= 6, found ${importantCount}`);
+  assert.equal((appCssSrc.match(/\.tp-pw-/g) || []).length, 0, 'Dead .tp-pw-* paywall CSS must be completely removed');
+  for (const deadFile of ['src/ui/pro-paywall.js', 'src/ios/storekit-bridge.js', 'src/ui/assets/pro-horizon.webp', 'src/ui/assets/app-icon.webp']) {
+    assert.equal(fs.existsSync(path.join(ROOT, deadFile)), false, `Unnecessary dead file must be deleted: ${deadFile}`);
+  }
+  const syncSrc = fs.readFileSync(path.join(ROOT, 'sync.js'), 'utf8');
+  const localeSrc = fs.readFileSync(path.join(ROOT, 'locale.js'), 'utf8');
+  assert.ok(!syncSrc.includes('6-character') && !localeSrc.includes('6-character') && !localeSrc.includes('6 位數分享碼'), 'Legacy 6-character share code strings must be retired');
+  const fsRules = fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8');
+  assert.ok(fsRules.includes('maxMembers') && fsRules.includes('match /receipts/{receiptId}'), 'firestore.rules must enforce maxMembers cap and receipts subcollection');
 
   const distAssetsDir = path.join(ROOT, 'dist/assets');
   const distCss = fs.existsSync(distAssetsDir)
@@ -737,6 +746,16 @@ async function runNodePlaywrightE2E(baseUrl, chromePath) {
     const zhExpText = await page.locator('main[data-panel="expenses"]').innerText();
     assert.ok(zhExpText.includes('新宿 Hotel Groove 酒店（2 晚）'), 'Expenses tab must render localized HK expense names');
     assert.ok(zhExpText.includes('結算'), 'Expenses tab must render localized Settle up section');
+    await page.locator('#settle').click();
+    await page.waitForSelector('#sheet[open] .sum-table', { timeout: 5000 });
+    const settleRect = await page.evaluate(() => ({
+      wrapH: document.querySelector('#sheet .exp-table-wrap')?.getBoundingClientRect().height || 0,
+      tableH: document.querySelector('#sheet .sum-table')?.getBoundingClientRect().height || 0,
+      waBtnH: document.getElementById('settle-wa-all')?.getBoundingClientRect().height || 999
+    }));
+    assert.ok(settleRect.wrapH > 80 && settleRect.tableH > 80, `Settle .sum-table collapsed inside #sheet-body: ${JSON.stringify(settleRect)}`);
+    assert.ok(settleRect.waBtnH <= 56, `Settle WhatsApp summary button wrapped onto 2 lines: ${JSON.stringify(settleRect)}`);
+    await page.locator('#sheet-close').click();
 
     // Regression: itemForm listener leak + currency dropdown non-clipping + Days Expand all + Scrolled focusSpot
     await page.locator('.tabbar a[href$="/days"]').click();
@@ -1043,10 +1062,67 @@ with sync_playwright() as p:
     page.wait_for_selector('.spend', timeout=5000)
     ui_expenses = page.evaluate("""() => ({
       spendTop: document.querySelector('.spend')?.getBoundingClientRect().top ?? 999,
-      overflowX: Math.max(0, document.documentElement.scrollWidth - window.innerWidth)
+      overflowX: Math.max(0, document.documentElement.scrollWidth - window.innerWidth),
+      hasBell: !!document.getElementById('trip-activity-btn'),
+      prettyCode: window.formatShareCode?.('K7M9P2X4Q8'),
+      extractedUrlCode: window.extractShareCode?.('https://kfngtoby.github.io/trip_planner/#/join/K7M9P-2X4Q8')
     })""")
     assert ui_expenses["spendTop"] <= 135, f"Expenses spend header pushed down: {ui_expenses}"
     assert ui_expenses["overflowX"] <= 0, f"Expenses horizontal overflow: {ui_expenses}"
+    assert ui_expenses["hasBell"], f"Activity Bell (#trip-activity-btn) missing in trip header: {ui_expenses}"
+    assert ui_expenses["prettyCode"] == "K7M9P-2X4Q8" and ui_expenses["extractedUrlCode"] == "K7M9P2X4Q8", f"10-char share code helpers failed: {ui_expenses}"
+
+    # Verify Per-Person Lens, 3-Mode Interactive Graphs, Expandable Per-Bill Matrix, Entity Merge & Owner Approval Gate
+    exp_cockpit = page.evaluate("""() => {
+      const tr = window.trip();
+      // 1. Entity-level merge test: concurrent stop + expense from two peers both survive
+      const peerA = structuredClone(tr);
+      const peerB = structuredClone(tr);
+      peerA.days[0].items.push({ id: 'i-merge-a', time: '21:30', title: 'Late Ramen', note: '', spotId: '', updatedAt: Date.now() });
+      peerB.expenses.push({ id: 'e-merge-b', name: 'Peer B Taxi', amount: 1800, category: 'Transport', dayId: peerB.days[0].id, paid: { [peerB.members[0].id]: 1800 }, owed: { [peerB.members[0].id]: 1800 }, mode: 'equal', status: 'approved', created: Date.now(), updatedAt: Date.now() });
+      const merged = window.mergeSharedTrip(peerA, peerB);
+      const mergeSurvived = merged.days[0].items.some(x => x.id === 'i-merge-a') && merged.expenses.some(x => x.id === 'e-merge-b');
+
+      // 2. Owner Approval gate: pending expense excluded from official tripTotal until approved
+      const baseTotal = window.tripTotal(tr);
+      const m0 = tr.members[0].id;
+      tr.expenses.push({
+        id: 'e-pend-test',
+        name: 'Pending Izakaya',
+        amount: 5000,
+        category: 'Food',
+        dayId: tr.days[0].id,
+        paid: { [m0]: 5000 },
+        owed: { [m0]: 5000 },
+        mode: 'equal',
+        status: 'pending',
+        submittedBy: 'ken@gmail.com',
+        created: Date.now()
+      });
+      window.renderExpensesTab();
+      const totalWhilePending = window.tripTotal(tr);
+      const hasApprovalBanner = !!document.querySelector('.exp-approval-box');
+      document.getElementById('exp-approve-all')?.click();
+      const totalAfterApprove = window.tripTotal(tr);
+      // Clean up synthetic test expense so downstream ZH demo assertions see clean demo data
+      tr.expenses = tr.expenses.filter(x => x.id !== 'e-pend-test');
+      window.renderExpensesTab();
+      return { mergeSurvived, baseTotal, totalWhilePending, hasApprovalBanner, totalAfterApprove };
+    }""")
+    assert exp_cockpit["mergeSurvived"], f"Entity-level merge lost concurrent changes: {exp_cockpit}"
+    assert exp_cockpit["totalWhilePending"] == exp_cockpit["baseTotal"] and exp_cockpit["hasApprovalBanner"], f"Pending expense leaked into approved total before Owner approval: {exp_cockpit}"
+    assert exp_cockpit["totalAfterApprove"] == exp_cockpit["baseTotal"] + 5000, f"Owner Approve All failed to update total: {exp_cockpit}"
+
+    # Switch interactive charts (Per Person -> Category Ring -> Daily Trend), Person Lens & Expandable Item
+    page.locator('[data-chart-tab="category"]').click()
+    page.wait_for_selector('.exp-donut-svg', timeout=3000)
+    page.locator('[data-chart-tab="day"]').click()
+    page.wait_for_selector('.exp-day-bars', timeout=3000)
+    page.locator('.exp-lens-strip [data-person-lens]:not([data-person-lens="all"])').first.click()
+    page.wait_for_selector('.exp-ps-grid', timeout=3000)
+    page.locator('.exp-lens-strip [data-person-lens="all"]').click()
+    page.locator('.exp-row[data-toggle-exp]').first.click()
+    page.wait_for_selector('.exp-expand-panel .exp-split-matrix', timeout=3000)
 
     page.locator('#add-expense').click()
     page.wait_for_selector('#sheet[open] .cur-search', timeout=5000)
@@ -1064,6 +1140,20 @@ with sync_playwright() as p:
     time.sleep(0.4)
     s4 = read_map()
     assert s4["layerExists"] and s4["spotCount"] == 17, f"Tab roundtrip failed: {s4}"
+
+    # Verify 1-2-3 route toggle second click resets routeSeq selection
+    page.locator('#route-toggle').click()
+    page.locator('#place-list [data-open-place]').first.click()
+    assert page.locator('#route-panel:not([hidden]) .rp-chip').count() == 1, "Expected 1 route chip when 1-2-3 active"
+    page.locator('#route-toggle').click()
+    route_reset = page.evaluate("""() => ({
+      panelHidden: !!document.getElementById('route-panel')?.hidden,
+      pressed: document.getElementById('route-toggle')?.getAttribute('aria-pressed')
+    })""")
+    assert route_reset["panelHidden"] and route_reset["pressed"] == "false", f"1-2-3 toggle off failed to reset selection: {route_reset}"
+    page.locator('#route-toggle').click()
+    assert page.locator('#route-panel .rp-chip').count() == 0, "Re-opening 1-2-3 must start with empty selection"
+    page.locator('#route-toggle').click()
 
     page.emulate_media(color_scheme="dark")
     page.wait_for_function("""() => {
@@ -1106,6 +1196,16 @@ with sync_playwright() as p:
     zh_exp = page.locator('main[data-panel="expenses"]').inner_text()
     assert "新宿 Hotel Groove 酒店（2 晚）" in zh_exp and "結算" in zh_exp, f"Expenses ZH failed: {zh_exp}"
     assert "小红书" not in page.locator('body').inner_text(), "Simplified 小红书 must not appear in UI"
+    page.locator('#settle').click()
+    page.wait_for_selector('#sheet[open] .sum-table', timeout=5000)
+    settle_rect = page.evaluate("""() => ({
+      wrapH: document.querySelector('#sheet .exp-table-wrap')?.getBoundingClientRect().height || 0,
+      tableH: document.querySelector('#sheet .sum-table')?.getBoundingClientRect().height || 0,
+      waBtnH: document.getElementById('settle-wa-all')?.getBoundingClientRect().height || 999
+    })""")
+    assert settle_rect["wrapH"] > 80 and settle_rect["tableH"] > 80, f"Settle .sum-table collapsed inside #sheet-body: {settle_rect}"
+    assert settle_rect["waBtnH"] <= 56, f"Settle WhatsApp summary button wrapped onto 2 lines: {settle_rect}"
+    page.locator('#sheet-close').click()
 
     page.locator('.bar.trip-bar a.back').click()
     page.wait_for_selector('[data-lang="en"]', timeout=5000)
