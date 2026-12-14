@@ -1,10 +1,10 @@
 'use strict';
 /* Interactive Group & Per-Person Expense Engine:
    - Integer-cent accounting with largest-remainder allocation (zero rounding drift)
-   - Gmail member identity mapping, Owner Member Cap (2–20), Whitelist & Historical-Safe Kick
-   - Maker–Checker Owner Approval workflow (pending, pending_edit shadow diff, pending_delete, rejected w/ note)
-   - Interactive Per-Person Lens + 3-Mode Visual Analytics (Per-Person Bars, SVG Category Donut, Daily Trend Bars)
-   - Expandable Per-Bill Breakdown Cards with Synced Receipt Proof, HK "幾算" 100-unit FX & HKD PayMe/FPS Settle-Up */
+   - Explicit "This is me" viewer identity + safe Gmail binding + Owner Member Cap (2–20) + PayMe/FPS
+   - Maker–Checker Owner Approval workflow (pending, pending_edit rich diff, pending_delete, rejected w/ Fix & Resubmit)
+   - Responsive Cockpit (Mobile + Desktop 2-col, Light & Dark, Solo & Group) with 3-Mode Analytics (People, Category Ring, Daily + Pre-trip)
+   - Bank-statement 2-column Ledger, Inline Pairwise & Settlement History, Native-Currency Splits, Existing Receipt Preview & Synchronous iOS Quick Scan */
 
 function allocate(total, ids, weights) {
   const out = {};
@@ -22,12 +22,12 @@ const equalShares = (total, ids) => allocate(total, ids);
 const MODES = ['equal', 'exact', 'percent', 'shares'];
 
 const CAT_PALETTE = {
-  Accommodation: '#2a7fb8',
-  Flights: '#6a4fc2',
-  Transport: '#0e7490',
-  Food: '#d9822b',
-  Shopping: '#c2408f',
-  Attractions: '#2f8a5b',
+  Accommodation: '#2563eb',
+  Flights: '#7c3aed',
+  Transport: '#0891b2',
+  Food: '#d97706',
+  Shopping: '#db2777',
+  Attractions: '#059669',
   Other: '#64748b'
 };
 
@@ -40,7 +40,11 @@ const EXP_CAT_ICONS = {
   Attractions: '<polygon points="12 2 15 9 22 9.5 16.8 14.2 18.4 21.5 12 17.6 5.6 21.5 7.2 14.2 2 9.5 9 9"/>',
   Other: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>'
 };
-const expCatIcon = (cat, size = 17) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${EXP_CAT_ICONS[cat] || EXP_CAT_ICONS.Other}</svg>`;
+const normCat = c => typeof normExpenseCat === 'function' ? normExpenseCat(c) : (EXPENSE_CATS.includes(c) ? c : 'Other');
+const expCatIcon = (cat, size = 17) => {
+  const nc = normCat(cat);
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${EXP_CAT_ICONS[nc] || EXP_CAT_ICONS.Other}</svg>`;
+};
 
 const expApproved = e => typeof isApprovedExpense === 'function'
   ? isApprovedExpense(e)
@@ -53,21 +57,6 @@ const signedCur = (cents, cur) => `${cents > 0 ? '+' : cents < 0 ? '−' : ''}${
 const isZh = () => (typeof window !== 'undefined' && typeof window.language === 'string')
   ? window.language === 'zh'
   : (typeof language !== 'undefined' && language === 'zh');
-
-function balances(tr) {
-  const net = Object.fromEntries(tr.members.map(m => [m.id, 0]));
-  for (const e of tr.expenses) {
-    if (!expApproved(e)) continue;
-    for (const [id, v] of Object.entries(e.paid || {})) net[id] = (net[id] || 0) + v;
-    for (const [id, v] of Object.entries(e.owed || {})) net[id] = (net[id] || 0) - v;
-  }
-  for (const s of tr.settlements || []) {
-    if (!setApproved(s)) continue;
-    net[s.from] = (net[s.from] || 0) + s.amount;
-    net[s.to] = (net[s.to] || 0) - s.amount;
-  }
-  return net;
-}
 
 function simplifyDebts(net) {
   const debtors = [], creditors = [];
@@ -106,7 +95,7 @@ function memberSummary(tr) {
       paid += (e.paid?.[m.id] || 0);
       const ow = (e.owed?.[m.id] || 0);
       share += ow;
-      const cat = EXPENSE_CATS.includes(e.category) ? e.category : 'Other';
+      const cat = normCat(e.category);
       byCat[cat] = (byCat[cat] || 0) + ow;
     }
     return {
@@ -114,6 +103,8 @@ function memberSummary(tr) {
       name: m.name,
       email: m.email || '',
       uid: m.uid || '',
+      payme: m.payme || '',
+      fps: m.fps || '',
       role: m.role || 'guest',
       initial: (m.name.trim()[0] || '?').toUpperCase(),
       net: net[m.id] || 0,
@@ -133,7 +124,11 @@ const EXP_UI = {
   catFilter: '',
   dayFilter: '',
   statusFilter: 'all',    // 'all' | 'pending' | 'mine' | 'receipt'
-  expandedId: ''
+  searchQuery: '',
+  sortBy: 'day-desc',     // 'day-desc' | 'day-asc' | 'amt-desc'
+  expandedId: '',
+  editingMemberId: '',
+  settleScope: 'all'
 };
 
 function ensureExpUiTrip(tr) {
@@ -143,7 +138,15 @@ function ensureExpUiTrip(tr) {
     EXP_UI.catFilter = '';
     EXP_UI.dayFilter = '';
     EXP_UI.statusFilter = 'all';
+    EXP_UI.searchQuery = '';
+    EXP_UI.sortBy = 'day-desc';
     EXP_UI.expandedId = '';
+    EXP_UI.editingMemberId = '';
+    EXP_UI.settleScope = 'all';
+  }
+  if (tr.members.length <= 1) {
+    EXP_UI.personLens = 'all';
+    if (EXP_UI.chartTab === 'person') EXP_UI.chartTab = 'category';
   }
   if (EXP_UI.personLens !== 'all' && !tr.members.some(m => m.id === EXP_UI.personLens)) {
     EXP_UI.personLens = 'all';
@@ -155,6 +158,20 @@ function actorTag() {
     return String(SYNC.user.email || SYNC.user.displayName || '').trim().slice(0, 80);
   }
   return '';
+}
+
+function fmtInputNum(cents, dec) {
+  if (!Number.isFinite(cents)) return '';
+  return dec === 0 ? String(Math.round(cents / 100)) : (cents / 100).toFixed(dec);
+}
+
+function copyTextWithToast(text, msg) {
+  if (!text) return;
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(text).then(() => toast(msg)).catch(() => toast(msg));
+  } else {
+    toast(msg);
+  }
 }
 
 /* ---------- Maker-Checker Approval Actions ---------- */
@@ -191,6 +208,7 @@ function approveAllPending(tr) {
   if (typeof isTripOwner === 'function' && !isTripOwner(tr)) return;
   const zh = isZh();
   let count = 0;
+  const approverUid = (typeof SYNC !== 'undefined' && SYNC.user?.uid) || 'owner';
   for (const e of [...tr.expenses]) {
     if (e.status === 'pending' || e.status === 'pending_edit' || e.status === 'pending_delete') {
       if (e.status === 'pending_delete') {
@@ -206,7 +224,7 @@ function approveAllPending(tr) {
         }
         e.status = 'approved';
         delete e.rejectNote;
-        e.approvedByUid = (typeof SYNC !== 'undefined' && SYNC.user?.uid) || 'owner';
+        e.approvedByUid = approverUid;
         e.updatedAt = Date.now();
       }
       count++;
@@ -215,6 +233,7 @@ function approveAllPending(tr) {
   for (const s of tr.settlements || []) {
     if (s.status === 'pending') {
       s.status = 'approved';
+      s.approvedByUid = approverUid;
       s.updatedAt = Date.now();
       count++;
     }
@@ -280,7 +299,6 @@ window.__tpDeleteOrRequestExpense = function deleteOrRequestExpense(expId, helpe
   const zh = isZh();
   const requireApproval = typeof needsExpenseApproval === 'function' && needsExpenseApproval(tr);
 
-  // Non-owner deleting an already-approved expense must request Owner approval
   if (requireApproval && expApproved(exp)) {
     exp.status = 'pending_delete';
     exp.submittedBy = actorTag();
@@ -300,6 +318,7 @@ window.__tpDeleteOrRequestExpense = function deleteOrRequestExpense(expId, helpe
   saveDb();
   renderExpensesTab();
   const nm = L(removed, 'name');
+  const delBlob = helpers.deleteReceiptBlob || window.__tpExpenseBridge?.deleteReceiptBlob;
   if (typeof helpers.showUndoToast === 'function') {
     helpers.showUndoToast(
       zh ? `已刪除「${nm}」` : `Deleted "${nm}"`,
@@ -310,60 +329,120 @@ window.__tpDeleteOrRequestExpense = function deleteOrRequestExpense(expId, helpe
         renderExpensesTab();
       },
       () => {
-        if (removed.receiptId && typeof helpers.deleteReceiptBlob === 'function') {
-          helpers.deleteReceiptBlob(removed.receiptId).catch(() => {});
-        }
+        if (removed.receiptId && typeof delBlob === 'function') delBlob(removed.receiptId).catch(() => {});
       }
     );
   } else {
     toast('Deleted');
+    if (removed.receiptId && typeof delBlob === 'function') delBlob(removed.receiptId).catch(() => {});
   }
 };
 
-/* ---------- 3-Mode Interactive Visual Graph Builders ---------- */
-function buildPerPersonGraphHtml(tr, summaries, zh) {
+/* ---------- Budget Target Sheet ---------- */
+function budgetSheet(tr) {
+  if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
+  const zh = isZh();
+  const dec = curDecimals(tr.currency);
+  const curVal = tr.budget > 0 ? fmtInputNum(tr.budget, dec) : '';
+  openSheet({
+    title: zh ? '旅程預算目標' : 'Trip budget',
+    submit: t('Save'),
+    body: `
+      <label class="full">
+        <span>${zh ? `總預算目標 (${tr.currency})` : `Target budget (${tr.currency})`}</span>
+        <input name="budget" class="exp-num-right" type="number" min="0" step="${dec === 0 ? '1' : '.01'}" inputmode="decimal" placeholder="${dec === 0 ? '0' : '0.00'}" value="${esc(curVal)}">
+      </label>
+      <p class="field-hint">${zh ? '設定全團目標開支後，頂部摘要卡會自動顯示進度與剩餘額度；留空或輸入 0 可清除。' : 'Set an optional group target to track burn rate and remaining allowance in the summary card. Leave blank or 0 to clear.'}</p>
+      ${tr.budget > 0 ? `<button type="button" class="danger wide" id="budget-clear">${zh ? '清除預算目標' : 'Clear budget'}</button>` : ''}`,
+    onOpen: root => {
+      root.querySelector('[name=budget]')?.focus();
+      root.querySelector('#budget-clear')?.addEventListener('click', () => {
+        tr.budget = 0;
+        tr.updatedAt = Date.now();
+        saveDb();
+        closeSheet();
+        renderExpensesTab();
+        toast('Saved');
+      });
+    },
+    onSubmit: f => {
+      const raw = String(f.get('budget') || '').trim();
+      if (!raw || Number(raw) === 0) {
+        tr.budget = 0;
+      } else {
+        const c = toCents(raw);
+        if (!Number.isFinite(c) || c < 0) return sheetError('Enter a positive amount.');
+        tr.budget = c;
+      }
+      tr.updatedAt = Date.now();
+      saveDb();
+      closeSheet();
+      renderExpensesTab();
+      toast('Saved');
+    }
+  });
+}
+
+/* ---------- 3-Mode Clean Single-Layer Visual Graph Builders ---------- */
+function buildPerPersonGraphHtml(tr, summaries, viewerId, zh) {
   const maxVal = Math.max(1, ...summaries.map(m => EXP_UI.personMetric === 'share' ? m.share : Math.max(m.share, m.paid)));
+  const activeCats = EXPENSE_CATS.filter(c => summaries.some(m => (m.byCat[c] || 0) > 0));
+
   return `
     <div class="exp-chart-body">
       <div class="exp-chart-subbar">
-        <small class="muted">${zh ? '點按成員長條檢視其個人帳單' : 'Tap any member bar to inspect personal bills'}</small>
+        <span class="exp-chart-hint">${zh ? '點按成員檢視個人明細' : 'Tap a member to inspect bills'}</span>
         <div class="exp-mini-seg" role="group">
           <button type="button" data-pmetric="share" aria-pressed="${EXP_UI.personMetric === 'share'}">${zh ? '個人消費' : 'Consumed'}</button>
-          <button type="button" data-pmetric="paid" aria-pressed="${EXP_UI.personMetric === 'paid'}">${zh ? '代墊 vs 消費' : 'Paid vs Share'}</button>
+          <button type="button" data-pmetric="paid" aria-pressed="${EXP_UI.personMetric === 'paid'}">${zh ? '代墊對比' : 'Paid vs Share'}</button>
         </div>
       </div>
-      <div class="exp-person-bars">
+      <div class="exp-person-list">
         ${summaries.map(m => {
           const selected = EXP_UI.personLens === m.id;
           const dimmed = EXP_UI.personLens !== 'all' && !selected;
+          const isMe = m.id === viewerId;
+          const netCls = m.net > 0 ? 'positive' : m.net < 0 ? 'negative' : 'muted';
+          const netText = m.net > 0
+            ? `${zh ? '應收 ' : '+'}${fmtCur(m.net, tr.currency)}`
+            : m.net < 0
+              ? `${zh ? '應付 ' : '−'}${fmtCur(m.net, tr.currency)}`
+              : (zh ? '已平帳' : 'Settled');
+
           if (EXP_UI.personMetric === 'share') {
-            const wPct = m.share > 0 ? Math.max(10, Math.round((m.share / maxVal) * 100)) : 0;
+            const wPct = m.share > 0 ? Math.max(8, Math.round((m.share / maxVal) * 100)) : 0;
             return `
-              <button type="button" class="exp-pbar-card ${selected ? 'is-selected' : ''} ${dimmed ? 'is-dimmed' : ''}" data-person-lens="${esc(m.id)}">
-                <div class="exp-pbar-top">
-                  <span class="exp-pbar-who"><b class="exp-ava">${esc(m.initial)}</b><span class="user-text">${esc(m.name)}</span></span>
-                  <span class="exp-pbar-nums">
-                    <strong>${fmtCur(m.share, tr.currency)}</strong>
-                    <small class="${m.net > 0 ? 'positive' : m.net < 0 ? 'negative' : 'muted'}">${m.net > 0 ? (zh ? '應收 ' : '+') + fmtCur(m.net, tr.currency) : m.net < 0 ? (zh ? '應付 ' : '−') + fmtCur(m.net, tr.currency) : (zh ? '已平帳' : 'Settled')}</small>
+              <button type="button" class="exp-pbar-row ${selected ? 'is-selected' : ''} ${dimmed ? 'is-dimmed' : ''}" data-person-lens="${esc(m.id)}">
+                <div class="exp-pbar-line1">
+                  <span class="exp-pbar-who">
+                    <b class="exp-ava sm">${esc(m.initial)}</b>
+                    <span class="user-text">${esc(m.name)}${isMe ? (zh ? ' (你)' : ' (You)') : ''}</span>
                   </span>
+                  <strong class="exp-pbar-spend">${fmtCur(m.share, tr.currency)}</strong>
                 </div>
-                <div class="exp-pbar-track">
-                  <div class="exp-pbar-fill" style="width:${wPct}%">
-                    ${EXPENSE_CATS.map(c => {
-                      const seg = m.share > 0 ? (m.byCat[c] / m.share) * 100 : 0;
-                      return seg > 0 ? `<i style="width:${seg.toFixed(2)}%;background:${CAT_PALETTE[c]}" title="${esc(t(c))}"></i>` : '';
-                    }).join('')}
+                <div class="exp-pbar-line2">
+                  <div class="exp-pbar-track">
+                    <div class="exp-pbar-fill" style="width:${wPct}%">
+                      ${EXPENSE_CATS.map(c => {
+                        const seg = m.share > 0 ? (m.byCat[c] / m.share) * 100 : 0;
+                        return seg > 0 ? `<i style="width:${seg.toFixed(2)}%;background:${CAT_PALETTE[c]}" title="${esc(t(c))}"></i>` : '';
+                      }).join('')}
+                    </div>
                   </div>
+                  <small class="exp-pbar-net ${netCls}">${esc(netText)}</small>
                 </div>
               </button>`;
           }
           const paidPct = Math.round((m.paid / maxVal) * 100);
           const sharePct = Math.round((m.share / maxVal) * 100);
           return `
-            <button type="button" class="exp-pbar-card ${selected ? 'is-selected' : ''} ${dimmed ? 'is-dimmed' : ''}" data-person-lens="${esc(m.id)}">
-              <div class="exp-pbar-top">
-                <span class="exp-pbar-who"><b class="exp-ava">${esc(m.initial)}</b><span class="user-text">${esc(m.name)}</span></span>
-                <strong class="${m.net > 0 ? 'positive' : m.net < 0 ? 'negative' : 'muted'}">${m.net > 0 ? (zh ? '應收 ' : 'Gets ') + fmtCur(m.net, tr.currency) : m.net < 0 ? (zh ? '應付 ' : 'Owes ') + fmtCur(m.net, tr.currency) : (zh ? '已平帳' : 'Settled')}</strong>
+            <button type="button" class="exp-pbar-row ${selected ? 'is-selected' : ''} ${dimmed ? 'is-dimmed' : ''}" data-person-lens="${esc(m.id)}">
+              <div class="exp-pbar-line1">
+                <span class="exp-pbar-who">
+                  <b class="exp-ava sm">${esc(m.initial)}</b>
+                  <span class="user-text">${esc(m.name)}${isMe ? (zh ? ' (你)' : ' (You)') : ''}</span>
+                </span>
+                <small class="exp-pbar-net ${netCls}">${esc(netText)}</small>
               </div>
               <div class="exp-dual-lines">
                 <div class="exp-dual-row"><span>${zh ? '實付' : 'Paid'}</span><div class="exp-pbar-track"><i style="width:${paidPct}%;background:var(--pos)"></i></div><b>${fmtCur(m.paid, tr.currency)}</b></div>
@@ -372,20 +451,33 @@ function buildPerPersonGraphHtml(tr, summaries, zh) {
             </button>`;
         }).join('')}
       </div>
+      ${EXP_UI.personMetric === 'share' && activeCats.length ? `
+        <div class="exp-cat-key">
+          ${activeCats.map(c => `<button type="button" class="exp-key-dot ${EXP_UI.catFilter === c ? 'is-on' : ''}" data-cat-filter="${esc(c)}"><i style="background:${CAT_PALETTE[c]}"></i><span>${esc(t(c))}</span></button>`).join('')}
+        </div>` : ''}
     </div>`;
 }
 
 function buildCategoryDonutHtml(tr, summaries, zh) {
   const activePerson = EXP_UI.personLens !== 'all' ? summaries.find(m => m.id === EXP_UI.personLens) : null;
-  const totals = {};
+  const totals = Object.fromEntries(EXPENSE_CATS.map(c => [c, 0]));
   let grand = 0;
-  for (const c of EXPENSE_CATS) {
-    const val = activePerson
-      ? (activePerson.byCat[c] || 0)
-      : tr.expenses.reduce((n, e) => (expApproved(e) && (e.category || 'Other') === c) ? n + e.amount : n, 0);
-    totals[c] = val;
-    grand += val;
+
+  if (activePerson) {
+    for (const c of EXPENSE_CATS) {
+      const v = activePerson.byCat[c] || 0;
+      totals[c] = v;
+      grand += v;
+    }
+  } else {
+    for (const e of tr.expenses) {
+      if (!expApproved(e)) continue;
+      const c = normCat(e.category);
+      totals[c] = (totals[c] || 0) + e.amount;
+      grand += e.amount;
+    }
   }
+
   const R = 48, C = 2 * Math.PI * R;
   let offset = 0;
   const arcs = EXPENSE_CATS.filter(c => totals[c] > 0).map(c => {
@@ -404,11 +496,11 @@ function buildCategoryDonutHtml(tr, summaries, zh) {
   };
 
   const selCat = EXP_UI.catFilter && totals[EXP_UI.catFilter] !== undefined ? EXP_UI.catFilter : '';
-  const centerLabel = selCat ? t(selCat) : (activePerson ? activePerson.name : (zh ? '總消費' : 'Total'));
+  const centerLabel = selCat ? t(selCat) : (activePerson ? activePerson.name : (zh ? '已批核總額' : 'Total'));
   const centerAmt = selCat ? totals[selCat] : grand;
   const centerPct = selCat && grand > 0
     ? `${Math.round((totals[selCat] / grand) * 100)}%`
-    : (activePerson ? (zh ? '個人消費' : 'Personal') : `${fmtRingAmt(Math.round(grand / Math.max(1, tr.members.length)))}${zh ? '/人' : '/p'}`);
+    : (activePerson ? (zh ? '個人消費' : 'Personal') : (tr.members.length > 1 ? `${fmtRingAmt(Math.round(grand / Math.max(1, tr.members.length)))}${zh ? '/人' : '/p'}` : `${tr.expenses.filter(expApproved).length} ${zh ? '筆' : 'bills'}`));
 
   const visibleCats = EXPENSE_CATS.filter(c => totals[c] > 0 || EXP_UI.catFilter === c);
 
@@ -416,16 +508,16 @@ function buildCategoryDonutHtml(tr, summaries, zh) {
     <div class="exp-donut-layout">
       <div class="exp-donut-wrap">
         <svg viewBox="0 0 120 120" class="exp-donut-svg" aria-label="${esc(t('Category'))}">
-          <circle cx="60" cy="60" r="${R}" fill="none" stroke="var(--line)" stroke-width="11.5"></circle>
+          <circle cx="60" cy="60" r="${R}" fill="none" stroke="var(--line)" stroke-width="11"></circle>
           ${arcs.map(a => `
             <circle cx="60" cy="60" r="${R}" fill="none"
               data-cat-filter="${esc(a.cat)}"
               class="exp-donut-arc"
               stroke="${CAT_PALETTE[a.cat]}"
-              stroke-width="${selCat === a.cat ? 14 : 11.5}"
+              stroke-width="${selCat === a.cat ? 13.5 : 11}"
               stroke-dasharray="${Math.max(0, a.len - 1.5)} ${C}"
               stroke-dashoffset="${-a.offset}"
-              opacity="${!selCat || selCat === a.cat ? '1' : '0.26'}"></circle>`).join('')}
+              opacity="${!selCat || selCat === a.cat ? '1' : '0.25'}"></circle>`).join('')}
         </svg>
         <div class="exp-donut-center">
           <small class="user-text">${esc(centerLabel)}</small>
@@ -439,8 +531,8 @@ function buildCategoryDonutHtml(tr, summaries, zh) {
           const pct = grand > 0 ? Math.round((val / grand) * 100) : 0;
           return `
             <button type="button" class="exp-cat-row" data-cat-filter="${esc(c)}" aria-pressed="${EXP_UI.catFilter === c}">
-              <span class="exp-cat-lbl"><i style="background:${CAT_PALETTE[c]}"></i>${esc(t(c))}</span>
-              <b>${fmtCur(val, tr.currency)} <small>(${pct}%)</small></b>
+              <span class="exp-cat-lbl"><i style="background:${CAT_PALETTE[c]}"></i><span>${esc(t(c))}</span></span>
+              <span class="exp-cat-val"><b>${fmtCur(val, tr.currency)}</b><small>${pct}%</small></span>
             </button>`;
         }).join('')}
       </div>
@@ -449,7 +541,22 @@ function buildCategoryDonutHtml(tr, summaries, zh) {
 
 function buildDailyBarGraphHtml(tr, zh) {
   const activePid = EXP_UI.personLens !== 'all' ? EXP_UI.personLens : '';
-  const cols = tr.days.map((d, idx) => {
+  const dayIdSet = new Set(tr.days.map(d => d.id));
+
+  let preApproved = 0, prePending = 0;
+  for (const e of tr.expenses) {
+    if (e.status === 'rejected' || (e.dayId && dayIdSet.has(e.dayId))) continue;
+    const val = activePid ? (e.owed?.[activePid] || 0) : e.amount;
+    if (e.status === 'pending') prePending += val;
+    else preApproved += val;
+  }
+
+  const cols = [];
+  if (preApproved + prePending > 0) {
+    cols.push({ id: '__unsched__', label: zh ? '行前' : 'Pre', total: preApproved + prePending, approvedAmt: preApproved, pendingAmt: prePending });
+  }
+
+  tr.days.forEach((d, idx) => {
     let approvedAmt = 0, pendingAmt = 0;
     for (const e of tr.expenses) {
       if (e.dayId !== d.id || e.status === 'rejected') continue;
@@ -457,21 +564,22 @@ function buildDailyBarGraphHtml(tr, zh) {
       if (e.status === 'pending') pendingAmt += val;
       else approvedAmt += val;
     }
-    return { id: d.id, label: `D${idx + 1}`, date: d.date, total: approvedAmt + pendingAmt, approvedAmt, pendingAmt };
+    cols.push({ id: d.id, label: `D${idx + 1}`, date: d.date, total: approvedAmt + pendingAmt, approvedAmt, pendingAmt });
   });
+
   const maxDay = Math.max(1, ...cols.map(c => c.total));
-  const activeCols = cols.filter(c => c.total > 0);
+  const activeCols = cols.filter(c => c.id !== '__unsched__' && c.total > 0);
   const avg = activeCols.length ? Math.round(activeCols.reduce((s, c) => s + c.total, 0) / activeCols.length) : 0;
 
   return `
     <div class="exp-chart-body">
       <div class="exp-chart-subbar">
-        <small class="muted">${zh ? '點按日子柱狀圖篩選當日帳單' : 'Tap any day bar to filter bills below'}</small>
-        <small class="muted">${zh ? '有消費日均' : 'Active-day avg'} <b>${fmtCur(avg, tr.currency)}</b></small>
+        <span class="exp-chart-hint">${zh ? '點按柱狀條篩選當日開支' : 'Tap any bar to filter bills'}</span>
+        <span class="exp-chart-hint">${zh ? '旅程日均' : 'Active-day avg'} <b>${fmtCur(avg, tr.currency)}</b></span>
       </div>
       <div class="exp-day-bars">
         ${cols.map(c => {
-          const hPct = c.total > 0 ? Math.max(10, Math.round((c.total / maxDay) * 100)) : 3;
+          const hPct = c.total > 0 ? Math.max(10, Math.round((c.total / maxDay) * 100)) : 4;
           const active = EXP_UI.dayFilter === c.id;
           const dimmed = EXP_UI.dayFilter && !active;
           const pendPct = c.total > 0 ? Math.round((c.pendingAmt / c.total) * 100) : 0;
@@ -491,52 +599,72 @@ function buildDailyBarGraphHtml(tr, zh) {
     </div>`;
 }
 
-/* ---------- Inline Expandable Per-Person Item Breakdown ---------- */
+/* ---------- Inline Expandable Per-Person Breakdown & Rich Diff ---------- */
+function buildPendingEditDiffHtml(tr, e, zh) {
+  if (e.status !== 'pending_edit' || !e.pendingPatch) return '';
+  const p = e.pendingPatch;
+  const changes = [];
+  const oldName = L(e, 'name'), newName = p.name || oldName;
+  if (oldName !== newName) changes.push(`${zh ? '項目' : 'Title'}: ${oldName} → ${newName}`);
+  if (p.amount !== undefined && p.amount !== e.amount) changes.push(`${zh ? '金額' : 'Amount'}: ${fmtCur(e.amount, tr.currency)} → ${fmtCur(p.amount, tr.currency)}`);
+  if (p.category && normCat(p.category) !== normCat(e.category)) changes.push(`${zh ? '分類' : 'Category'}: ${t(normCat(e.category))} → ${t(normCat(p.category))}`);
+  const oldPayers = Object.keys(e.paid || {}).filter(k => e.paid[k] > 0).map(id => memberName(tr, id)).join(' + ');
+  const newPayers = Object.keys(p.paid || e.paid || {}).filter(k => (p.paid || e.paid)[k] > 0).map(id => memberName(tr, id)).join(' + ');
+  if (oldPayers !== newPayers) changes.push(`${zh ? '付款人' : 'Paid by'}: ${oldPayers} → ${newPayers}`);
+  const oldSplit = Object.entries(e.owed || {}).filter(([, v]) => v > 0).map(([id, v]) => `${memberName(tr, id)} ${fmtCur(v, tr.currency)}`).join(', ');
+  const newSplit = Object.entries(p.owed || e.owed || {}).filter(([, v]) => v > 0).map(([id, v]) => `${memberName(tr, id)} ${fmtCur(v, tr.currency)}`).join(', ');
+  if (oldSplit !== newSplit) changes.push(`${zh ? '分攤' : 'Split'}: ${newSplit}`);
+  return `
+    <div class="exp-diff-alert">
+      <strong>${zh ? '待批核修改明細（批核前結餘維持原狀）' : 'Pending edit diff (official balances unchanged until approved)'}</strong>
+      ${changes.map(line => `<span>${esc(line)}</span>`).join('') || `<span>${esc(oldName)} (${fmtCur(e.amount, tr.currency)})</span>`}
+    </div>`;
+}
+
 function buildExpandedExpenseHtml(tr, e, zh, ownerView) {
   const spot = e.spotId && tr.spots.find(s => s.id === e.spotId);
   const scale = e.orig ? (typeof fxUnitScale === 'function' ? fxUnitScale(e.orig.cur, tr.currency) : 1) : 1;
   const fxText = e.orig && e.orig.rate
     ? `${scale} ${e.orig.cur} = ${curSymbol(tr.currency)}${+(e.orig.rate * scale).toFixed(scale > 1 ? 2 : 4)}`
     : '';
+  const cat = normCat(e.category);
 
   return `
     <div class="exp-expand-panel">
-      <div class="exp-expand-head">
-        <span>${zh ? '此帳單每人分擔與實付明細' : 'Per-person split & paid breakdown'}</span>
-        ${fxText ? `<small>${esc(fxText)}</small>` : ''}
-      </div>
-      <div class="exp-split-matrix">
-        ${tr.members.map(m => {
-          const paid = e.paid?.[m.id] || 0;
-          const owed = e.owed?.[m.id] || 0;
-          const net = paid - owed;
-          const pct = e.amount > 0 ? Math.round((owed / e.amount) * 100) : 0;
-          const excluded = paid === 0 && owed === 0;
-          const focused = EXP_UI.personLens === m.id;
-          return `
-            <div class="exp-matrix-row ${excluded ? 'is-excluded' : ''} ${focused ? 'is-focused' : ''}">
-              <div class="exp-matrix-top">
-                <span class="exp-pbar-who">
-                  <b class="exp-ava sm">${esc((m.name.trim()[0] || '?').toUpperCase())}</b>
-                  <span class="user-text">${esc(m.name)}</span>
-                  ${paid > 0 ? `<em class="exp-paid-pill">${zh ? '已付' : 'Paid'} ${fmtCur(paid, tr.currency)}</em>` : ''}
-                </span>
-                <b>${excluded ? (zh ? '無需分擔' : 'Excluded') : `${fmtCur(owed, tr.currency)} (${pct}%)`}</b>
-              </div>
-              ${!excluded ? `
-                <div class="exp-matrix-bar-row">
-                  <div class="exp-pbar-track"><i style="width:${pct}%;background:${CAT_PALETTE[e.category] || 'var(--accent)'}"></i></div>
-                  <small class="${net > 0 ? 'positive' : net < 0 ? 'negative' : 'muted'}">${net === 0 ? fmtCur(0, tr.currency) : signedCur(net, tr.currency)}</small>
-                </div>` : ''}
-            </div>`;
-        }).join('')}
-      </div>
+      ${tr.members.length > 1 ? `
+        <div class="exp-expand-head">
+          <span>${zh ? '每人分擔與實付明細' : 'Per-person split breakdown'}</span>
+          ${fxText ? `<small>${esc(fxText)}</small>` : ''}
+        </div>
+        <div class="exp-split-matrix">
+          ${tr.members.map(m => {
+            const paid = e.paid?.[m.id] || 0;
+            const owed = e.owed?.[m.id] || 0;
+            const net = paid - owed;
+            const pct = e.amount > 0 ? Math.round((owed / e.amount) * 100) : 0;
+            const excluded = paid === 0 && owed === 0;
+            const focused = EXP_UI.personLens === m.id;
+            return `
+              <div class="exp-matrix-row ${excluded ? 'is-excluded' : ''} ${focused ? 'is-focused' : ''}">
+                <div class="exp-matrix-top">
+                  <span class="exp-pbar-who">
+                    <b class="exp-ava xs">${esc((m.name.trim()[0] || '?').toUpperCase())}</b>
+                    <span class="user-text">${esc(m.name)}</span>
+                    ${paid > 0 ? `<em class="exp-paid-pill">${zh ? '已付' : 'Paid'} ${fmtCur(paid, tr.currency)}</em>` : ''}
+                  </span>
+                  <b>${excluded ? (zh ? '無需分擔' : 'Excluded') : `${fmtCur(owed, tr.currency)} · ${pct}%`}</b>
+                </div>
+                ${!excluded ? `
+                  <div class="exp-matrix-bar-row">
+                    <div class="exp-pbar-track"><i style="width:${pct}%;background:${CAT_PALETTE[cat] || 'var(--accent)'}"></i></div>
+                    <small class="${net > 0 ? 'positive' : net < 0 ? 'negative' : 'muted'}">${net === 0 ? fmtCur(0, tr.currency) : signedCur(net, tr.currency)}</small>
+                  </div>` : ''}
+              </div>`;
+          }).join('')}
+        </div>
+      ` : (fxText ? `<div class="exp-expand-head"><span>${zh ? '換算匯率' : 'Exchange rate'}</span><small>${esc(fxText)}</small></div>` : '')}
 
-      ${e.status === 'pending_edit' && e.pendingPatch ? `
-        <div class="exp-diff-alert">
-          <strong>${zh ? '待批核修改對比（批核前正式結餘維持原金額）：' : 'Pending edit diff (official balance keeps original amount until approved):'}</strong>
-          <span>${esc(L(e, 'name'))} (${fmtCur(e.amount, tr.currency)}) → ${esc(e.pendingPatch.name || L(e, 'name'))} (${fmtCur(e.pendingPatch.amount, tr.currency)})</span>
-        </div>` : ''}
+      ${buildPendingEditDiffHtml(tr, e, zh)}
 
       ${e.status === 'pending_delete' ? `
         <div class="exp-diff-alert">
@@ -545,15 +673,17 @@ function buildExpandedExpenseHtml(tr, e, zh, ownerView) {
 
       ${e.note ? `<p class="exp-item-note user-text">${esc(e.note)}</p>` : ''}
 
-      <div class="exp-expand-meta">
-        ${spot ? `<a class="chip" href="#/trip/${esc(tr.id)}/map" data-focus-spot="${esc(spot.id)}">📍 <span class="user-text">${esc(L(spot, 'name'))}</span></a>` : '<span></span>'}
-        ${e.submittedBy ? `<small class="muted">${zh ? '紀錄者：' : 'By '}${esc(e.submittedBy)}</small>` : ''}
-      </div>
+      ${(spot || e.submittedBy) ? `
+        <div class="exp-expand-meta">
+          ${spot ? `<a class="chip" href="#/trip/${esc(tr.id)}/map" data-focus-spot="${esc(spot.id)}">📍 <span class="user-text">${esc(L(spot, 'name'))}</span></a>` : '<span></span>'}
+          ${e.submittedBy ? `<small class="muted">${zh ? '紀錄者：' : 'By '}${esc(e.submittedBy)}</small>` : ''}
+        </div>` : ''}
 
       <div class="exp-expand-actions">
         <div class="exp-act-left">
-          ${e.receiptId ? `<button type="button" data-open-receipt="${esc(e.receiptId)}">${zh ? '查看收據相片' : 'Receipt proof'}</button>` : ''}
-          <button type="button" data-edit-expense="${esc(e.id)}">${zh ? '編輯分帳' : 'Edit split'}</button>
+          ${e.status === 'rejected' ? `<button type="button" class="primary" data-edit-expense="${esc(e.id)}">${zh ? '修正並重新提交' : 'Fix & resubmit'}</button>` : ''}
+          ${e.receiptId ? `<button type="button" data-open-receipt="${esc(e.receiptId)}">${zh ? '查看收據' : 'Receipt'}</button>` : ''}
+          ${e.status !== 'rejected' ? `<button type="button" data-edit-expense="${esc(e.id)}">${zh ? '編輯' : t('Edit')}</button>` : ''}
           <button type="button" class="danger" data-del-expense="${esc(e.id)}">${e.status === 'pending_delete' ? (zh ? '已申請刪除' : 'Delete pending') : t('Delete')}</button>
         </div>
         ${ownerView && (e.status === 'pending' || e.status === 'pending_edit' || e.status === 'pending_delete') ? `
@@ -565,20 +695,224 @@ function buildExpandedExpenseHtml(tr, e, zh, ownerView) {
     </div>`;
 }
 
+/* ---------- Ledger Builder (Reusable for Search Without Focus Loss) ---------- */
+function buildLedgerGroupsHtml(tr, activePerson, viewerId, ownerView, zh) {
+  const dayIdx = id => tr.days.findIndex(d => d.id === id);
+  const q = EXP_UI.searchQuery.trim().toLowerCase();
+
+  let filtered = [...tr.expenses];
+  if (activePerson) {
+    filtered = filtered.filter(e => (e.owed?.[activePerson.id] || 0) > 0 || (e.paid?.[activePerson.id] || 0) > 0);
+  }
+  if (EXP_UI.catFilter) filtered = filtered.filter(e => normCat(e.category) === EXP_UI.catFilter);
+  if (EXP_UI.dayFilter) {
+    const daySet = new Set(tr.days.map(d => d.id));
+    if (EXP_UI.dayFilter === '__unsched__') filtered = filtered.filter(e => !e.dayId || !daySet.has(e.dayId));
+    else filtered = filtered.filter(e => e.dayId === EXP_UI.dayFilter);
+  }
+  if (EXP_UI.statusFilter === 'pending') filtered = filtered.filter(e => e.status && e.status !== 'approved');
+  else if (EXP_UI.statusFilter === 'mine' && viewerId) filtered = filtered.filter(e => (e.owed?.[viewerId] || 0) > 0 || (e.paid?.[viewerId] || 0) > 0);
+  else if (EXP_UI.statusFilter === 'receipt') filtered = filtered.filter(e => Boolean(e.receiptId));
+
+  if (q) {
+    filtered = filtered.filter(e => {
+      const title = String(L(e, 'name') || '').toLowerCase();
+      const rawTitle = String(e.name || '').toLowerCase();
+      const note = String(e.note || '').toLowerCase();
+      const catLbl = String(t(normCat(e.category)) || '').toLowerCase();
+      const payers = Object.keys(e.paid || {}).map(id => memberName(tr, id).toLowerCase()).join(' ');
+      const spot = e.spotId ? String(L(tr.spots.find(s => s.id === e.spotId), 'name') || '').toLowerCase() : '';
+      return title.includes(q) || rawTitle.includes(q) || note.includes(q) || catLbl.includes(q) || payers.includes(q) || spot.includes(q);
+    });
+  }
+
+  const modeLabel = e => {
+    if (tr.members.length <= 1) return t(normCat(e.category));
+    const cnt = Object.values(e.owed || {}).filter(v => v > 0).length;
+    const m = e.mode || 'equal';
+    const base = t({ equal: 'Equal', exact: 'Exact', percent: 'Percent', shares: 'Shares' }[m] || 'Equal');
+    return `${base} · ${cnt}`;
+  };
+
+  const renderRow = e => {
+    const isOpen = EXP_UI.expandedId === e.id;
+    const cat = normCat(e.category);
+    const payers = Object.entries(e.paid || {}).filter(([, v]) => v > 0).map(([id]) => memberName(tr, id)).join(' + ');
+    const focusId = activePerson ? activePerson.id : viewerId;
+    const fPaid = focusId ? (e.paid?.[focusId] || 0) : 0;
+    const fOwed = focusId ? (e.owed?.[focusId] || 0) : 0;
+    const fNet = fPaid - fOwed;
+
+    let stakeTxt = '';
+    let stakeCls = 'muted';
+    if (e.status === 'pending') { stakeTxt = zh ? '待批核' : 'Pending'; stakeCls = 'warn-txt'; }
+    else if (e.status === 'pending_edit') { stakeTxt = zh ? '修改待批' : 'Edit pending'; stakeCls = 'warn-txt'; }
+    else if (e.status === 'pending_delete') { stakeTxt = zh ? '刪除待批' : 'Del pending'; stakeCls = 'negative'; }
+    else if (e.status === 'rejected') { stakeTxt = zh ? '已退回' : 'Needs fix'; stakeCls = 'negative'; }
+    else if (tr.members.length > 1 && focusId) {
+      if (activePerson) {
+        stakeTxt = fOwed > 0 ? `${zh ? '分擔' : 'Share'} ${fmtCur(fOwed, tr.currency)}` : (zh ? '無需分擔' : 'Excluded');
+        stakeCls = fOwed > 0 ? 'muted' : 'muted';
+      } else if (fNet > 0) {
+        stakeTxt = `${zh ? '你代墊' : 'Lent'} ${fmtCur(fNet, tr.currency)}`;
+        stakeCls = 'positive';
+      } else if (fNet < 0) {
+        stakeTxt = `${zh ? '你應付' : 'Owe'} ${fmtCur(-fNet, tr.currency)}`;
+        stakeCls = 'negative';
+      } else {
+        stakeTxt = fOwed > 0 ? (zh ? '已自付' : 'Even') : (zh ? '未參與' : 'Not in');
+        stakeCls = 'muted';
+      }
+    }
+
+    const subMeta = tr.members.length > 1
+      ? `<span class="user-text">${esc(payers)}</span> ${t('paid')} · ${esc(modeLabel(e))}`
+      : esc(t(cat));
+
+    return `
+      <li class="exp-item-card ${isOpen ? 'is-expanded' : ''} ${e.status && e.status !== 'approved' ? 'has-status-' + esc(e.status) : ''}">
+        <div class="exp-row" data-exp-id="${esc(e.id)}" data-toggle-exp="${esc(e.id)}" role="button" tabindex="0" aria-expanded="${isOpen}">
+          <span class="exp-cat-tile" style="--c:${CAT_PALETTE[cat] || '#64748b'}">
+            ${expCatIcon(cat, 18)}
+          </span>
+          <span class="exp-text">
+            <strong class="user-text">${esc(L(e, 'name'))}</strong>
+            <small class="exp-subline">${subMeta}${e.receiptId ? `<span class="exp-thumb-slot" data-receipt-thumb></span>` : ''}</small>
+            ${e.rejectNote ? `<small class="negative">⚠ ${esc(e.rejectNote)}</small>` : ''}
+          </span>
+          <span class="exp-amt-col">
+            <b>${fmtCur(e.amount, tr.currency)}</b>
+            ${e.orig ? `<small class="orig">${esc(typeof fmtOrigAmount === 'function' ? fmtOrigAmount(e.orig.amount, e.orig.cur) : `${e.orig.cur} ${e.orig.amount}`)}</small>` : ''}
+            ${stakeTxt ? `<small class="exp-stake ${stakeCls}">${esc(stakeTxt)}</small>` : ''}
+          </span>
+        </div>
+        ${isOpen ? buildExpandedExpenseHtml(tr, e, zh, ownerView) : ''}
+      </li>`;
+  };
+
+  if (!tr.expenses.length) {
+    return `
+      <section class="exp-empty-card">
+        <div class="exp-empty-ico" aria-hidden="true">${expCatIcon('Food', 24)}</div>
+        <h3>${zh ? '開始記錄旅程開支' : 'Start tracking trip expenses'}</h3>
+        <p>${zh ? '即時換算多幣別匯率、掃描收據、按人自動拆帳與找數結算。' : 'Convert multi-currency bills, scan receipts, split fairly, and settle up in one tap.'}</p>
+        <div class="exp-empty-actions">
+          <button type="button" class="primary" data-empty-act="add">${t('Add expense')}</button>
+          <button type="button" data-empty-act="import">${zh ? '匯入 Excel / CSV' : 'Import Excel / CSV'}</button>
+        </div>
+      </section>`;
+  }
+
+  if (!filtered.length) {
+    return `<div class="exp-empty-filter"><p>${zh ? '沒有符合目前條件的開支項目' : 'No expenses match your current filters.'}</p><button type="button" class="text-btn" data-status-filter="all">${zh ? '重設篩選' : 'Reset filters'}</button></div>`;
+  }
+
+  if (EXP_UI.sortBy === 'amt-desc') {
+    filtered.sort((a, b) => b.amount - a.amount || (b.created || 0) - (a.created || 0));
+    const subTotal = filtered.reduce((s, e) => e.status === 'rejected' ? s : s + (activePerson ? (e.owed?.[activePerson.id] || 0) : e.amount), 0);
+    return `
+      <div class="exp-groups">
+        <section class="exp-day-group">
+          <header class="exp-day-head">
+            <span>${zh ? `按金額排序 (${filtered.length} 筆)` : `Highest amount (${filtered.length})`}</span>
+            <b class="exp-day-subtotal">${activePerson ? `${esc(activePerson.name)}: ` : ''}${fmtCur(subTotal, tr.currency)}</b>
+          </header>
+          <ul class="exp-list">${filtered.map(renderRow).join('')}</ul>
+        </section>
+      </div>`;
+  }
+
+  const dir = EXP_UI.sortBy === 'day-asc' ? 1 : -1;
+  filtered.sort((a, b) => {
+    const ia = dayIdx(a.dayId), ib = dayIdx(b.dayId);
+    const oa = ia >= 0 ? ia : (dir === 1 ? -1 : -999);
+    const ob = ib >= 0 ? ib : (dir === 1 ? -1 : -999);
+    if (oa !== ob) return (oa - ob) * dir;
+    return ((b.created || 0) - (a.created || 0));
+  });
+
+  const dayGroups = [];
+  const seenDays = new Map();
+  for (const e of filtered) {
+    const key = dayIdx(e.dayId) >= 0 ? e.dayId : '__unsched__';
+    if (!seenDays.has(key)) {
+      const di = dayIdx(e.dayId);
+      const dObj = di >= 0 ? tr.days[di] : null;
+      const head = dObj
+        ? `${zh ? `第 ${di + 1} 天` : `Day ${di + 1}`} · ${fmtDate(dObj.date, { weekday: 'short', day: 'numeric', month: 'short' })}${L(dObj, 'place') || L(dObj, 'title') ? ` · ${L(dObj, 'place') || L(dObj, 'title')}` : ''}`
+        : (zh ? '行前預訂／未指定日子' : 'Pre-trip & unassigned');
+      const grp = { key, head, color: di >= 0 ? DAY_COLORS[di % DAY_COLORS.length] : '#64748b', items: [] };
+      seenDays.set(key, grp);
+      dayGroups.push(grp);
+    }
+    seenDays.get(key).items.push(e);
+  }
+
+  const groupsHtml = `<div class="exp-groups">${dayGroups.map(g => {
+    const daySub = g.items.reduce((sum, e) => {
+      if (e.status === 'rejected') return sum;
+      return sum + (activePerson ? (e.owed?.[activePerson.id] || 0) : e.amount);
+    }, 0);
+    return `
+      <section class="exp-day-group">
+        <header class="exp-day-head">
+          <span><b class="gb-dot" style="background:${g.color}"></b><span class="user-text">${esc(g.head)}</span></span>
+          <b class="exp-day-subtotal">${activePerson ? `${esc(activePerson.name)}: ` : ''}${fmtCur(daySub, tr.currency)}</b>
+        </header>
+        <ul class="exp-list">${g.items.map(renderRow).join('')}</ul>
+      </section>`;
+  }).join('')}</div>`;
+
+  // Recorded settlements visible right on the main tab (filtered to active person when Person Lens is on)
+  const visibleSets = (tr.settlements || []).filter(s => !activePerson || s.from === activePerson.id || s.to === activePerson.id);
+  const settleSectionHtml = visibleSets.length && !EXP_UI.catFilter && !EXP_UI.dayFilter && EXP_UI.statusFilter !== 'receipt' ? `
+    <section class="exp-day-group exp-settle-history">
+      <header class="exp-day-head">
+        <span>${zh ? `已記錄找數 (${visibleSets.length})` : `Recorded payments (${visibleSets.length})`}</span>
+        <button type="button" class="text-btn exp-inline-link" data-open-settle="1">${zh ? '管理結算' : 'Manage'}</button>
+      </header>
+      <ul class="exp-list">
+        ${[...visibleSets].reverse().map(s => `
+          <li class="exp-item-card exp-payment-row">
+            <div class="exp-pay-inner">
+              <span class="exp-pay-ico" aria-hidden="true">⇄</span>
+              <span class="exp-text">
+                <strong class="user-text">${esc(memberName(tr, s.from))} → ${esc(memberName(tr, s.to))}</strong>
+                <small>${esc(s.method || (zh ? '找數' : 'Payment'))} · ${esc(fmtDate(new Date(s.created).toISOString().slice(0, 10), { day: 'numeric', month: 'short' }))}${s.status === 'pending' ? ` · ${zh ? '待確認' : 'Pending'}` : ''}</small>
+              </span>
+              <b class="exp-pay-amt">${fmtCur(s.amount, tr.currency)}</b>
+            </div>
+          </li>`).join('')}
+      </ul>
+    </section>` : '';
+
+  return groupsHtml + settleSectionHtml;
+}
+
 /* ================= MAIN EXPENSES TAB ================= */
 function renderExpensesTab() {
   const tr = trip();
   if (!tr) return;
   ensureExpUiTrip(tr);
-  const zh = isZh();
-  const ownerView = typeof isTripOwner === 'function' ? isTripOwner(tr) : true;
-  const viewerMember = typeof currentViewerMember === 'function' ? currentViewerMember(tr) : tr.members[0];
-  const viewerId = viewerMember?.id || tr.members[0]?.id || '';
-  const summaries = memberSummary(tr);
-  const mySummary = summaries.find(m => m.id === viewerId) || summaries[0] || { share: 0, paid: 0, net: 0, name: '' };
-  const activePerson = EXP_UI.personLens !== 'all' ? summaries.find(m => m.id === EXP_UI.personLens) : null;
 
-  // Foreign local-currency subtotal echo (if all foreign bills share one local currency like JPY)
+  const viewEl = $('#view');
+  if (!viewEl) return;
+  const prevScroll = viewEl.scrollTop;
+
+  const zh = isZh();
+  const isSolo = tr.members.length <= 1;
+  const ownerView = typeof isTripOwner === 'function' ? isTripOwner(tr) : true;
+  const viewerMember = typeof currentViewerMember === 'function' ? currentViewerMember(tr) : null;
+  const viewerId = viewerMember?.id || '';
+  const summaries = memberSummary(tr);
+  const mySummary = viewerId ? (summaries.find(m => m.id === viewerId) || null) : null;
+  const activePerson = !isSolo && EXP_UI.personLens !== 'all' ? summaries.find(m => m.id === EXP_UI.personLens) : null;
+
+  const totalApproved = tripTotal(tr);
+  const allTx = !isSolo ? simplifyDebts(balances(tr)) : [];
+  const personTx = activePerson ? allTx.filter(x => x.from === activePerson.id || x.to === activePerson.id) : [];
+
+  // Foreign local-currency subtotal echo
   const foreignMap = new Map();
   for (const e of tr.expenses) {
     if (expApproved(e) && e.orig?.cur && e.orig.cur !== tr.currency && Number.isFinite(e.orig.amount)) {
@@ -591,148 +925,177 @@ function renderExpensesTab() {
   const pendingSettlements = (tr.settlements || []).filter(s => s.status === 'pending');
   const totalPendingCount = pendingExpenses.length + pendingSettlements.length;
 
-  // Cross-filter expenses by Person Lens + Graph Category + Graph Day + Utility Status
   const dayIdx = id => tr.days.findIndex(d => d.id === id);
-  let filtered = [...tr.expenses].sort((a, b) => (dayIdx(b.dayId) - dayIdx(a.dayId)) || (b.created || 0) - (a.created || 0));
-  if (activePerson) {
-    filtered = filtered.filter(e => (e.owed?.[activePerson.id] || 0) > 0 || (e.paid?.[activePerson.id] || 0) > 0);
-  }
-  if (EXP_UI.catFilter) filtered = filtered.filter(e => (e.category || 'Other') === EXP_UI.catFilter);
-  if (EXP_UI.dayFilter) filtered = filtered.filter(e => (e.dayId || '__unsched__') === EXP_UI.dayFilter);
-  if (EXP_UI.statusFilter === 'pending') filtered = filtered.filter(e => e.status && e.status !== 'approved');
-  else if (EXP_UI.statusFilter === 'mine') filtered = filtered.filter(e => (e.owed?.[viewerId] || 0) > 0 || (e.paid?.[viewerId] || 0) > 0);
-  else if (EXP_UI.statusFilter === 'receipt') filtered = filtered.filter(e => Boolean(e.receiptId));
-
-  // Group filtered items by Day
-  const dayGroups = [];
-  const seenDays = new Map();
-  for (const e of filtered) {
-    const key = dayIdx(e.dayId) >= 0 ? e.dayId : '__unsched__';
-    if (!seenDays.has(key)) {
-      const di = dayIdx(e.dayId);
-      const dObj = di >= 0 ? tr.days[di] : null;
-      const head = dObj
-        ? `${zh ? `第 ${di + 1} 天` : `Day ${di + 1}`} · ${fmtDate(dObj.date, { weekday: 'short', day: 'numeric', month: 'short' })}${L(dObj, 'place') || L(dObj, 'title') ? ` · ${L(dObj, 'place') || L(dObj, 'title')}` : ''}`
-        : (zh ? '未指定日子／行前預訂' : 'Pre-trip & unassigned date');
-      const grp = { key, head, color: di >= 0 ? DAY_COLORS[di % DAY_COLORS.length] : '#64748b', items: [] };
-      seenDays.set(key, grp);
-      dayGroups.push(grp);
-    }
-    seenDays.get(key).items.push(e);
-  }
-
-  // Active filter echo chips
   const echoChips = [];
-  if (activePerson) echoChips.push(['person', `${zh ? '成員' : 'Person'}: ${activePerson.name}`]);
+  if (activePerson) echoChips.push(['person', activePerson.name]);
   if (EXP_UI.catFilter) echoChips.push(['cat', t(EXP_UI.catFilter)]);
   if (EXP_UI.dayFilter) {
     const di = dayIdx(EXP_UI.dayFilter);
-    echoChips.push(['day', di >= 0 ? (zh ? `第 ${di + 1} 天` : `Day ${di + 1}`) : (zh ? '未指定日子' : 'Unassigned')]);
+    echoChips.push(['day', di >= 0 ? (zh ? `第 ${di + 1} 天` : `Day ${di + 1}`) : (zh ? '行前' : 'Pre-trip')]);
   }
+  if (EXP_UI.searchQuery.trim()) echoChips.push(['search', `“${EXP_UI.searchQuery.trim()}”`]);
 
   const capMax = tr.maxMembers || Math.max(6, tr.members.length);
   const linkedCount = tr.members.filter(m => m.email || m.uid).length;
-  const modeLabel = e => {
-    const cnt = Object.values(e.owed || {}).filter(v => v > 0).length;
-    const m = e.mode || 'equal';
-    const base = t({ equal: 'Equal', exact: 'Exact', percent: 'Percent', shares: 'Shares' }[m] || 'Equal');
-    return `${base} (${cnt})`;
-  };
+  const hasAnyLedger = tr.expenses.length > 0 || (tr.settlements || []).length > 0;
 
-  $('#view').innerHTML = `
-    <section class="spend">
-      <div class="exp-lens-strip" role="tablist" aria-label="${zh ? '檢視視角' : 'Person lens'}">
-        <button type="button" class="exp-lens-pill" data-person-lens="all" aria-pressed="${EXP_UI.personLens === 'all'}">
-          ${zh ? `全團 (${tr.members.length})` : `All Group (${tr.members.length})`}
-        </button>
-        ${summaries.map(m => `
-          <button type="button" class="exp-lens-pill" data-person-lens="${esc(m.id)}" aria-pressed="${EXP_UI.personLens === m.id}">
-            <b class="exp-ava xs">${esc(m.initial)}</b>
-            <span class="user-text">${esc(m.name)}${m.id === viewerId ? (zh ? ' (你)' : ' (You)') : ''}</span>
-          </button>`).join('')}
+  // Budget progress bar (when set)
+  const budgetPct = tr.budget > 0 ? Math.round((totalApproved / tr.budget) * 100) : 0;
+  const budgetRem = tr.budget > 0 ? tr.budget - totalApproved : 0;
+  const budgetBarHtml = tr.budget > 0 && !activePerson ? `
+    <button type="button" class="exp-budget-bar" id="exp-budget-btn">
+      <div class="exp-budget-top">
+        <span>${zh ? `預算 ${fmtCur(tr.budget, tr.currency)}` : `Budget ${fmtCur(tr.budget, tr.currency)}`}</span>
+        <b class="${budgetRem < 0 ? 'is-over' : ''}">${budgetRem >= 0 ? `${zh ? '餘 ' : ''}${fmtCur(budgetRem, tr.currency)} (${budgetPct}%)` : `${zh ? '超支 ' : 'Over '}${fmtCur(-budgetRem, tr.currency)} (${budgetPct}%)`}</b>
       </div>
+      <div class="exp-budget-track"><i style="width:${Math.min(100, budgetPct)}%" class="${budgetPct > 100 ? 'is-over' : budgetPct > 85 ? 'is-warn' : ''}"></i></div>
+    </button>` : '';
 
-      ${!activePerson ? `
-        <div class="spend-top">
-          <span>
-            <small>${zh ? '已批核全團總開支' : t('Spent')}</small>
-            <b>${fmtCur(tripTotal(tr), tr.currency)}</b>
-            <small class="exp-hero-sub">${foreignEcho ? `${esc(foreignEcho)} · ` : ''}${zh ? '你個人消費' : 'Your actual spend'} <strong>${fmtCur(mySummary.share, tr.currency)}</strong></small>
-          </span>
-          <div class="exp-hero-right">
+  // Explicit "Who are you?" prompt when multi-member trip has no matched identity (NEVER hijacks slot 0!)
+  const identityBannerHtml = !isSolo && !viewerMember ? `
+    <section class="exp-whoami-card" role="region" aria-label="${zh ? '選擇你的身份' : 'Choose your member profile'}">
+      <div class="exp-whoami-head">
+        <strong>${zh ? '你是哪一位成員？' : 'Which member are you?'}</strong>
+        <small>${zh ? '選擇後即可顯示你的個人結餘與代墊明細' : 'Select yourself to personalize balances & default payer'}</small>
+      </div>
+      <div class="exp-whoami-pills">
+        ${tr.members.map(m => `<button type="button" class="exp-whoami-btn" data-claim-me="${esc(m.id)}"><b class="exp-ava xs">${esc((m.name.trim()[0] || '?').toUpperCase())}</b><span class="user-text">${esc(m.name)}</span></button>`).join('')}
+      </div>
+    </section>` : '';
+
+  // Clean light-surface Person Lens rail (outside dark card)
+  const lensRailHtml = !isSolo ? `
+    <div class="exp-lens-rail" role="tablist" aria-label="${zh ? '檢視視角' : 'Person lens'}">
+      <button type="button" class="exp-lens-chip" data-person-lens="all" aria-pressed="${EXP_UI.personLens === 'all'}">
+        ${zh ? `全團 (${tr.members.length})` : `All (${tr.members.length})`}
+      </button>
+      ${summaries.map(m => `
+        <button type="button" class="exp-lens-chip" data-person-lens="${esc(m.id)}" aria-pressed="${EXP_UI.personLens === m.id}">
+          <b class="exp-ava xs">${esc(m.initial)}</b>
+          <span class="user-text">${esc(m.name)}${m.id === viewerId ? (zh ? ' · 你' : ' · You') : ''}</span>
+        </button>`).join('')}
+    </div>` : '';
+
+  // Slim architectural summary card
+  let heroMainHtml = '';
+  if (isSolo) {
+    const activeDayCount = Math.max(1, tr.days.length);
+    heroMainHtml = `
+      <div class="spend-top">
+        <div class="exp-hero-left">
+          <small>${zh ? '總開支' : t('Spent')}</small>
+          <b class="exp-hero-total">${fmtCur(totalApproved, tr.currency)}</b>
+          ${foreignEcho ? `<small class="exp-hero-sub">${esc(foreignEcho)}</small>` : ''}
+        </div>
+        <div class="exp-hero-right">
+          <small>${zh ? `日均 (${activeDayCount} 天)` : `Daily avg (${activeDayCount}d)`}</small>
+          <strong class="exp-my-net">${fmtCur(Math.round(totalApproved / activeDayCount), tr.currency)}</strong>
+          <button type="button" id="members" class="exp-hero-cta">${zh ? '+ 同行成員' : '+ Add member'}</button>
+        </div>
+      </div>`;
+  } else if (!activePerson) {
+    heroMainHtml = `
+      <div class="spend-top">
+        <div class="exp-hero-left">
+          <small>${zh ? '全團已批核開支' : t('Spent')}</small>
+          <b class="exp-hero-total">${fmtCur(totalApproved, tr.currency)}</b>
+          <small class="exp-hero-sub">${mySummary ? `${zh ? '你個人消費 ' : 'Your share '}<strong>${fmtCur(mySummary.share, tr.currency)}</strong>${foreignEcho ? ` · ${esc(foreignEcho)}` : ''}` : (foreignEcho || `${tr.expenses.filter(expApproved).length} ${zh ? '筆開支' : 'expenses'}`)}</small>
+        </div>
+        <div class="exp-hero-right">
+          ${mySummary ? `
             <small class="${mySummary.net > 0 ? 'positive' : mySummary.net < 0 ? 'negative' : ''}">
               ${mySummary.net > 0 ? (zh ? '你應收回' : 'You get back') : mySummary.net < 0 ? (zh ? '你應支付' : 'You owe') : (zh ? '你已平帳' : 'All settled')}
             </small>
             <strong class="exp-my-net ${mySummary.net > 0 ? 'positive' : mySummary.net < 0 ? 'negative' : ''}">${fmtCur(mySummary.net, tr.currency)}</strong>
-            <button type="button" id="settle" ${tr.expenses.length || (tr.settlements || []).length ? '' : 'disabled'}>${t('Settle up')}</button>
+          ` : `<small>${zh ? '待確認身份' : 'Identity unset'}</small>`}
+          <button type="button" id="settle" class="exp-hero-cta" ${hasAnyLedger ? '' : 'disabled'}>${t('Settle up')}</button>
+        </div>
+      </div>`;
+  } else {
+    heroMainHtml = `
+      <div class="exp-personal-statement">
+        <div class="exp-ps-head">
+          <div>
+            <strong class="user-text">${esc(activePerson.name)}${activePerson.id === viewerId ? (zh ? ' (你)' : ' (You)') : ''}</strong>
+            <small>${esc(activePerson.email || (activePerson.role === 'owner' ? (zh ? '旅程建立者' : 'Trip owner') : (zh ? '同行成員' : 'Companion')))}</small>
+          </div>
+          <div class="exp-ps-head-btns">
+            ${activePerson.id !== viewerId ? `<button type="button" class="exp-ghost-btn" data-claim-me="${esc(activePerson.id)}">${zh ? '這是我' : 'This is me'}</button>` : ''}
+            <button type="button" id="settle" class="exp-hero-cta" ${hasAnyLedger ? '' : 'disabled'}>${t('Settle up')}</button>
           </div>
         </div>
-      ` : `
-        <div class="exp-personal-statement">
-          <div class="exp-ps-head">
-            <div>
-              <strong class="user-text">${esc(activePerson.name)} · ${zh ? '個人消費總表' : 'Personal Statement'}</strong>
-              <small>${esc(activePerson.email || (activePerson.role === 'owner' ? (zh ? '旅程建立者' : 'Trip Owner') : (zh ? '離線同行成員' : 'Offline guest')))}</small>
-            </div>
-            <button type="button" id="settle" ${tr.expenses.length ? '' : 'disabled'}>${t('Settle up')}</button>
-          </div>
-          <div class="exp-ps-grid">
-            <div><small>${zh ? '個人實際消費' : 'Actual spend'}</small><b>${fmtCur(activePerson.share, tr.currency)}</b></div>
-            <div><small>${zh ? '已代墊／實付' : 'Paid out'}</small><b>${fmtCur(activePerson.paid, tr.currency)}</b></div>
-            <div><small>${activePerson.net >= 0 ? (zh ? '淨應收' : 'Gets back') : (zh ? '淨應付' : 'Owes')}</small><b class="${activePerson.net > 0 ? 'positive' : activePerson.net < 0 ? 'negative' : ''}">${fmtCur(activePerson.net, tr.currency)}</b></div>
-          </div>
+        <div class="exp-ps-kpis">
+          <div><small>${zh ? '個人消費' : 'Consumed'}</small><b>${fmtCur(activePerson.share, tr.currency)}</b></div>
+          <div><small>${zh ? '已代墊' : 'Paid out'}</small><b>${fmtCur(activePerson.paid, tr.currency)}</b></div>
+          <div><small>${activePerson.net >= 0 ? (zh ? '淨應收' : 'Gets back') : (zh ? '淨應付' : 'Owes')}</small><b class="${activePerson.net > 0 ? 'positive' : activePerson.net < 0 ? 'negative' : ''}">${fmtCur(activePerson.net, tr.currency)}</b></div>
         </div>
-      `}
+        ${personTx.length ? `
+          <div class="exp-ps-pairwise">
+            ${personTx.map(x => {
+              const incoming = x.to === activePerson.id;
+              return `<span class="exp-ps-pair"><span>${incoming ? `${esc(memberName(tr, x.from))} ${zh ? '應付' : 'owes'}` : `${zh ? '應付給' : 'Owes'} ${esc(memberName(tr, x.to))}`}</span><b class="${incoming ? 'positive' : 'negative'}">${fmtCur(x.amount, tr.currency)}</b></span>`;
+            }).join('')}
+          </div>` : ''}
+      </div>`;
+  }
 
-      <div class="exp-hero-foot">
-        <button type="button" id="members" class="exp-gov-pill">
-          <span class="exp-dot-online"></span>
-          <span>${zh ? `成員與人數上限 (${tr.members.length}/${capMax})` : `Gmail & Members (${tr.members.length}/${capMax})`}</span>
-          ${linkedCount ? `<small>· ${linkedCount} Gmail</small>` : ''}
-        </button>
+  const heroFootHtml = `
+    <div class="exp-hero-foot">
+      ${!isSolo ? `<button type="button" id="members" class="exp-foot-link">${zh ? `成員 ${tr.members.length}/${capMax}` : `Members ${tr.members.length}/${capMax}`}${linkedCount ? ` · ${linkedCount} Gmail` : ''}</button>` : '<span></span>'}
+      <div class="exp-foot-right">
+        <button type="button" class="exp-foot-link" id="exp-budget-open">${tr.budget > 0 ? (zh ? '調整預算' : 'Budget') : (zh ? '+ 預算' : '+ Budget')}</button>
         ${!tr._vaultId && typeof syncEnabled === 'function' && syncEnabled() ? `
-          <button type="button" id="exp-share-btn" class="exp-gov-pill">${tr.shareId ? formatShareCode(tr.shareId) : t('Share trip')}</button>
+          <button type="button" id="exp-share-btn" class="exp-foot-link exp-foot-code">${tr.shareId ? formatShareCode(tr.shareId) : t('Share trip')}</button>
         ` : ''}
       </div>
-    </section>
+    </div>`;
 
-    ${tr.expenses.length ? `
-      <section class="exp-analytics-card">
-        <div class="segment exp-chart-tabs" role="tablist">
-          <button type="button" data-chart-tab="person" aria-pressed="${EXP_UI.chartTab === 'person'}">${zh ? '每人對比圖' : 'Per Person'}</button>
-          <button type="button" data-chart-tab="category" aria-pressed="${EXP_UI.chartTab === 'category'}">${zh ? '類別圓環圖' : 'Category Ring'}</button>
-          <button type="button" data-chart-tab="day" aria-pressed="${EXP_UI.chartTab === 'day'}">${zh ? '每日走勢圖' : 'Daily Trend'}</button>
+  const analyticsHtml = tr.expenses.length ? `
+    <section class="exp-analytics-card">
+      <div class="segment exp-chart-tabs" role="tablist">
+        ${!isSolo ? `<button type="button" data-chart-tab="person" aria-pressed="${EXP_UI.chartTab === 'person'}">${zh ? '成員' : 'People'}</button>` : ''}
+        <button type="button" data-chart-tab="category" aria-pressed="${EXP_UI.chartTab === 'category'}">${zh ? '分類' : 'Categories'}</button>
+        <button type="button" data-chart-tab="day" aria-pressed="${EXP_UI.chartTab === 'day'}">${zh ? '每日' : 'Daily'}</button>
+      </div>
+      ${EXP_UI.chartTab === 'person' && !isSolo
+        ? buildPerPersonGraphHtml(tr, summaries, viewerId, zh)
+        : EXP_UI.chartTab === 'category'
+          ? buildCategoryDonutHtml(tr, summaries, zh)
+          : buildDailyBarGraphHtml(tr, zh)}
+    </section>` : '';
+
+  const approvalBannerHtml = totalPendingCount > 0 ? `
+    <section class="exp-approval-box">
+      <div class="exp-approval-head">
+        <strong>${ownerView
+          ? (zh ? `${totalPendingCount} 項等待你批核` : `${totalPendingCount} item(s) awaiting approval`)
+          : (zh ? `${totalPendingCount} 項等待建立者批核` : `${totalPendingCount} pending Owner review`)}</strong>
+        <div class="exp-approval-btns">
+          <button type="button" data-status-filter="${EXP_UI.statusFilter === 'pending' ? 'all' : 'pending'}">${EXP_UI.statusFilter === 'pending' ? (zh ? '全部' : 'All') : (zh ? '檢視' : 'View')}</button>
+          ${ownerView ? `<button type="button" class="primary" id="exp-approve-all">${zh ? '全部批核' : 'Approve all'}</button>` : ''}
         </div>
-        ${EXP_UI.chartTab === 'person'
-          ? buildPerPersonGraphHtml(tr, summaries, zh)
-          : EXP_UI.chartTab === 'category'
-            ? buildCategoryDonutHtml(tr, summaries, zh)
-            : buildDailyBarGraphHtml(tr, zh)}
-      </section>
-    ` : ''}
+      </div>
+    </section>` : '';
 
-    ${totalPendingCount > 0 ? `
-      <section class="exp-approval-box">
-        <div class="exp-approval-head">
-          <div>
-            <strong>${ownerView
-              ? (zh ? `有 ${totalPendingCount} 項開支／找數等待你批核` : `${totalPendingCount} item(s) waiting for your approval`)
-              : (zh ? `${totalPendingCount} 項提交等待建立者批核（暫不計入正式結餘）` : `${totalPendingCount} item(s) awaiting Owner approval`)}</strong>
-          </div>
-          <div class="exp-approval-btns">
-            <button type="button" data-status-filter="${EXP_UI.statusFilter === 'pending' ? 'all' : 'pending'}">${EXP_UI.statusFilter === 'pending' ? (zh ? '顯示全部' : 'Show all') : (zh ? '只看待批核' : 'Filter pending')}</button>
-            ${ownerView ? `<button type="button" class="primary" id="exp-approve-all">${zh ? '全部批核' : 'Approve all'}</button>` : ''}
-          </div>
+  const utilityBarHtml = tr.expenses.length ? `
+    <div class="exp-controls">
+      <div class="exp-search-row">
+        <div class="exp-search-wrap">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input type="search" id="exp-search" placeholder="${zh ? '搜尋項目、付款人、備註…' : 'Search bills, payer, note…'}" value="${esc(EXP_UI.searchQuery)}" aria-label="${zh ? '搜尋開支' : 'Search expenses'}">
         </div>
-      </section>
-    ` : ''}
-
-    <div class="exp-utility-bar">
+        <select id="exp-sort" class="exp-sort-sel" aria-label="${zh ? '排序方式' : 'Sort expenses'}">
+          <option value="day-desc" ${EXP_UI.sortBy === 'day-desc' ? 'selected' : ''}>${zh ? '最新日期' : 'Newest day'}</option>
+          <option value="day-asc" ${EXP_UI.sortBy === 'day-asc' ? 'selected' : ''}>${zh ? '行程順序' : 'Day 1 → N'}</option>
+          <option value="amt-desc" ${EXP_UI.sortBy === 'amt-desc' ? 'selected' : ''}>${zh ? '金額由高至低' : 'Highest amount'}</option>
+        </select>
+        <button type="button" class="exp-io-btn" id="exp-io-open" title="${zh ? 'Excel / CSV 匯入與匯出' : 'Excel / CSV'}">Excel</button>
+      </div>
       <div class="exp-filter-pills">
         ${[
           ['all', zh ? '全部' : 'All'],
-          ['mine', zh ? '與我有關' : 'My stake'],
-          ['pending', zh ? '待批核' : 'Pending'],
+          ...(!isSolo && viewerId ? [['mine', zh ? '與我有關' : 'My stake']] : []),
+          ...(totalPendingCount > 0 || EXP_UI.statusFilter === 'pending' ? [['pending', zh ? `待批核 (${totalPendingCount})` : `Pending (${totalPendingCount})`]] : []),
           ['receipt', zh ? '附收據' : 'Receipts']
         ].map(([k, lbl]) => `
           <button type="button" class="exp-fchip" data-status-filter="${k}" aria-pressed="${EXP_UI.statusFilter === k && (!echoChips.length || k !== 'all')}">${esc(lbl)}</button>
@@ -741,93 +1104,113 @@ function renderExpensesTab() {
           <button type="button" class="exp-fchip is-active-echo" data-clear-echo="${type}">${esc(lbl)} ✕</button>
         `).join('')}
       </div>
-      <button type="button" class="exp-io-btn" id="exp-io-open">Excel / CSV</button>
+    </div>` : '';
+
+  viewEl.innerHTML = `
+    <div class="exp-shell">
+      <div class="exp-rail">
+        <section class="spend ${isSolo ? 'is-solo' : ''}">
+          ${heroMainHtml}
+          ${budgetBarHtml}
+          ${heroFootHtml}
+        </section>
+        ${identityBannerHtml}
+        ${lensRailHtml}
+        ${analyticsHtml}
+      </div>
+      <div class="exp-main">
+        ${approvalBannerHtml}
+        ${utilityBarHtml}
+        <div id="exp-ledger-host">${buildLedgerGroupsHtml(tr, activePerson, viewerId, ownerView, zh)}</div>
+      </div>
     </div>
 
-    ${dayGroups.length ? `<div class="exp-groups">${dayGroups.map(g => {
-      const daySub = g.items.reduce((sum, e) => {
-        if (e.status === 'rejected') return sum;
-        return sum + (activePerson ? (e.owed?.[activePerson.id] || 0) : e.amount);
-      }, 0);
-      return `
-        <section class="exp-day-group">
-          <header class="exp-day-head">
-            <span><b class="gb-dot" style="background:${g.color}"></b><span class="user-text">${esc(g.head)}</span></span>
-            <b class="exp-day-subtotal">${activePerson ? `${esc(activePerson.name)}: ` : ''}${fmtCur(daySub, tr.currency)}</b>
-          </header>
-          <ul class="exp-list">
-            ${g.items.map(e => {
-              const isOpen = EXP_UI.expandedId === e.id;
-              const payers = Object.entries(e.paid || {}).filter(([, v]) => v > 0).map(([id]) => memberName(tr, id)).join(' + ');
-              const focusId = activePerson ? activePerson.id : viewerId;
-              const fPaid = e.paid?.[focusId] || 0;
-              const fOwed = e.owed?.[focusId] || 0;
-              const fNet = fPaid - fOwed;
-
-              let stakeTxt = zh ? '無需分擔' : 'Not involved';
-              let stakeCls = 'muted';
-              if (e.status === 'pending') { stakeTxt = zh ? `待批核 · 分擔 ${fmtCur(fOwed, tr.currency)}` : `Pending · Share ${fmtCur(fOwed, tr.currency)}`; stakeCls = 'warn-txt'; }
-              else if (e.status === 'pending_edit') { stakeTxt = zh ? '修改待批核' : 'Edit pending'; stakeCls = 'warn-txt'; }
-              else if (e.status === 'pending_delete') { stakeTxt = zh ? '刪除待批核' : 'Delete pending'; stakeCls = 'negative'; }
-              else if (e.status === 'rejected') { stakeTxt = zh ? '已退回修改' : 'Needs fix'; stakeCls = 'negative'; }
-              else if (activePerson) { stakeTxt = fOwed > 0 ? `${zh ? '個人分擔' : 'Share'} ${fmtCur(fOwed, tr.currency)}` : (zh ? '無需分擔' : 'Excluded'); stakeCls = fOwed > 0 ? '' : 'muted'; }
-              else if (fNet > 0) { stakeTxt = `${zh ? '你代墊' : 'You lent'} ${fmtCur(fNet, tr.currency)}`; stakeCls = 'positive'; }
-              else if (fNet < 0) { stakeTxt = `${zh ? '你應付' : 'You owe'} ${fmtCur(-fNet, tr.currency)}`; stakeCls = 'negative'; }
-
-              return `
-                <li class="exp-item-card ${isOpen ? 'is-expanded' : ''} ${e.status && e.status !== 'approved' ? 'has-status-' + esc(e.status) : ''}">
-                  <div class="exp-row" data-exp-id="${esc(e.id)}" data-toggle-exp="${esc(e.id)}" role="button" tabindex="0" aria-expanded="${isOpen}">
-                    <span class="exp-cat-tile" style="--c:${CAT_PALETTE[e.category] || '#64748b'}">
-                      ${expCatIcon(e.category, 18)}
-                    </span>
-                    <span class="exp-text">
-                      <strong class="user-text">${esc(L(e, 'name'))}</strong>
-                      <small><span class="user-text">${esc(payers)}</span> ${t('paid')} · ${esc(modeLabel(e))}</small>
-                      <span class="exp-part-row">
-                        ${tr.members.slice(0, 8).map(m => {
-                          const inc = (e.owed?.[m.id] || 0) > 0;
-                          return `<i class="exp-mini-ava ${inc ? 'is-in' : 'is-out'}" title="${esc(m.name)}">${esc((m.name.trim()[0] || '?').toUpperCase())}</i>`;
-                        }).join('')}
-                        ${e.receiptId ? `<span class="exp-thumb-slot" data-receipt-thumb></span>` : ''}
-                      </span>
-                      ${e.rejectNote ? `<small class="negative">⚠ ${esc(e.rejectNote)}</small>` : ''}
-                    </span>
-                    <span class="exp-amt-col">
-                      <b>${fmtCur(e.amount, tr.currency)}</b>
-                      ${e.orig ? `<small class="orig">${esc(typeof fmtOrigAmount === 'function' ? fmtOrigAmount(e.orig.amount, e.orig.cur) : `${e.orig.cur} ${e.orig.amount}`)}</small>` : ''}
-                      <small class="exp-stake ${stakeCls}">${esc(stakeTxt)}</small>
-                    </span>
-                    <button type="button" class="icon-btn exp-quick-edit" data-edit-expense="${esc(e.id)}" aria-label="${t('Edit expense')}" title="${t('Edit expense')}">✎</button>
-                  </div>
-                  ${isOpen ? buildExpandedExpenseHtml(tr, e, zh, ownerView) : ''}
-                </li>`;
-            }).join('')}
-          </ul>
-        </section>`;
-    }).join('')}</div>`
-    : `<p class="empty">${tr.expenses.length ? (zh ? '沒有符合目前篩選條件的開支項目' : 'No expenses match the active filters.') : t('No expenses')}</p>`}
-
     <div class="bottom-action above-tabs tp-thumb-dock">
-      <button type="button" class="tp-scan-pill" id="tp-quick-scan">
+      <label class="tp-scan-pill" id="tp-quick-scan">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M4 16v2a2 2 0 0 0 2 2h2M16 20h2a2 2 0 0 0 2-2v-2"/><path d="M7 12h10"/></svg>
         <span>${zh ? '掃描' : 'Scan'}</span>
-      </button>
+        <input type="file" id="tp-quick-scan-input" accept="image/*,application/pdf,.pdf" multiple class="sr-only">
+      </label>
       <button type="button" class="primary wide" id="add-expense">${t('Add expense')}</button>
     </div>`;
 
+  // Restore scroll position so taps never violently jump the page
+  viewEl.scrollTop = prevScroll;
+
+  // Bind controls
   $('#add-expense').onclick = () => expenseForm();
-  $('#tp-quick-scan').onclick = () => {
+  $('#tp-quick-scan-input')?.addEventListener('change', ev => {
+    const input = ev.target;
+    const files = [...(input.files || [])];
+    try { input.value = ''; } catch {}
+    if (!files.length) return;
     if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
     expenseForm();
-    setTimeout(() => document.getElementById('rc-file')?.click(), 60);
-  };
-  $('#members').onclick = membersSheet;
-  $('#settle').onclick = settleSheet;
+    if (window.__tpExpenseBridge?.processFiles) {
+      window.__tpExpenseBridge.processFiles(files);
+    } else if (typeof window.__tpRunLegacyReceiptOcr === 'function') {
+      window.__tpRunLegacyReceiptOcr(files);
+    }
+  });
+
+  $('#members')?.addEventListener('click', () => membersSheet());
+  $('#settle')?.addEventListener('click', () => settleSheet());
   $('#exp-share-btn')?.addEventListener('click', () => { if (typeof shareTripSheet === 'function') shareTripSheet(tr.id); });
+  $('#exp-budget-open')?.addEventListener('click', () => budgetSheet(tr));
+  $('#exp-budget-btn')?.addEventListener('click', () => budgetSheet(tr));
   $('#exp-approve-all')?.addEventListener('click', () => approveAllPending(tr));
   $('#exp-io-open')?.addEventListener('click', () => expIoMenuSheet(tr));
 
-  $('#view').onclick = ev => {
+  const searchIn = $('#exp-search');
+  if (searchIn) {
+    searchIn.oninput = ev => {
+      EXP_UI.searchQuery = ev.target.value;
+      const host = $('#exp-ledger-host');
+      if (host) {
+        host.innerHTML = buildLedgerGroupsHtml(tr, activePerson, viewerId, ownerView, zh);
+        window.__tpExpenseBridge?.enhanceList?.();
+      }
+    };
+  }
+  const sortSel = $('#exp-sort');
+  if (sortSel) {
+    sortSel.onchange = ev => {
+      EXP_UI.sortBy = ev.target.value;
+      renderExpensesTab();
+    };
+  }
+
+  viewEl.onkeydown = ev => {
+    if (ev.key !== 'Enter' && ev.key !== ' ') return;
+    const tog = ev.target.closest?.('[data-toggle-exp]');
+    if (!tog || ev.target.closest('button, a, input, select')) return;
+    ev.preventDefault();
+    const id = tog.dataset.toggleExp;
+    EXP_UI.expandedId = EXP_UI.expandedId === id ? '' : id;
+    renderExpensesTab();
+  };
+
+  viewEl.onclick = ev => {
+    const claimMe = ev.target.closest('[data-claim-me]');
+    if (claimMe) {
+      const mid = claimMe.dataset.claimMe;
+      if (typeof setViewerMember === 'function') {
+        const picked = setViewerMember(tr, mid);
+        if (picked) {
+          toast(zh ? `已設定你的身份為「${picked.name}」` : `Signed in view set to ${picked.name}`);
+          renderExpensesTab();
+        }
+      }
+      return;
+    }
+    const emptyAct = ev.target.closest('[data-empty-act]');
+    if (emptyAct) {
+      if (emptyAct.dataset.emptyAct === 'add') expenseForm();
+      else if (emptyAct.dataset.emptyAct === 'import') expImportSheet(tr);
+      return;
+    }
+    if (ev.target.closest('[data-open-settle]')) { settleSheet(); return; }
+
     const lens = ev.target.closest('[data-person-lens]');
     if (lens) {
       const next = lens.dataset.personLens;
@@ -859,7 +1242,7 @@ function renderExpensesTab() {
     if (stF) {
       const next = stF.dataset.statusFilter;
       EXP_UI.statusFilter = next;
-      if (next === 'all') { EXP_UI.personLens = 'all'; EXP_UI.catFilter = ''; EXP_UI.dayFilter = ''; }
+      if (next === 'all') { EXP_UI.personLens = 'all'; EXP_UI.catFilter = ''; EXP_UI.dayFilter = ''; EXP_UI.searchQuery = ''; }
       renderExpensesTab();
       return;
     }
@@ -869,6 +1252,7 @@ function renderExpensesTab() {
       if (k === 'person') EXP_UI.personLens = 'all';
       if (k === 'cat') EXP_UI.catFilter = '';
       if (k === 'day') EXP_UI.dayFilter = '';
+      if (k === 'search') EXP_UI.searchQuery = '';
       renderExpensesTab();
       return;
     }
@@ -911,6 +1295,9 @@ function renderExpensesTab() {
       renderExpensesTab();
     }
   };
+
+  // Guaranteed post-render enhancement (receipt thumbs, swipe gestures, Yume ❤️ balances) on EVERY render!
+  window.__tpExpenseBridge?.enhanceList?.();
 }
 
 function expIoMenuSheet(tr) {
@@ -936,28 +1323,7 @@ function expIoMenuSheet(tr) {
   });
 }
 
-function receiptScanHtml() {
-  const zh = isZh();
-  return `<div class="scan-box">
-    <div class="exp-scan-bar">
-      <label class="btn scan-btn">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M4 16v2a2 2 0 0 0 2 2h2M16 20h2a2 2 0 0 0 2-2v-2"/><path d="M7 12h10"/></svg>
-        <span>${zh ? '掃描或附加收據相片 / PDF' : 'Scan or attach receipt'}</span>
-        <input id="rc-file" type="file" accept="image/*,application/pdf,.pdf" multiple>
-      </label>
-      <select id="rc-lang" class="sr-only" aria-hidden="true" tabindex="-1"><option value="auto">auto</option></select>
-      <small class="muted exp-scan-hint">${zh ? '自動辨識金額並跨手機同步收據' : 'Auto-reads total & syncs proof'}</small>
-    </div>
-    <div id="rc-bar"><i></i></div>
-    <p id="rc-status" class="muted" role="status"></p>
-    <div id="rc-view" class="rc-view" hidden>
-      <div class="rc-zoom" id="rc-zoom-box"><div class="rc-stage" id="rc-stage"><img id="rc-img" alt="${t('Receipt photo')}" draggable="false"><div class="rc-marks" id="rc-marks"></div></div></div>
-      <div class="rc-tools"><p id="rc-picked" class="rc-picked"></p><button type="button" id="rc-zoom" class="rc-zoom-btn" aria-pressed="false">${t('Zoom')}</button></div>
-    </div>
-  </div>`;
-}
-
-/* ---------- Add / Edit Expense Sheet (Baseline-Aligned, HK 100-unit FX & Live Echoing) ---------- */
+/* ---------- Fintech Add / Edit Expense Sheet (Hero Amount, Native-Currency Splits & Existing Receipt Preview) ---------- */
 function expenseForm(id) {
   const tr = trip();
   if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
@@ -965,26 +1331,44 @@ function expenseForm(id) {
     return toast('Read-only shared trip.');
   }
   const zh = isZh();
+  const isSolo = tr.members.length <= 1;
   const requireApproval = typeof needsExpenseApproval === 'function' && needsExpenseApproval(tr);
   const rawExp = id && tr.expenses.find(x => x.id === id);
-  // If editing an expense that already has a pendingPatch, prefill from the pendingPatch
   const e = rawExp && rawExp.pendingPatch ? { ...rawExp, ...rawExp.pendingPatch, id: rawExp.id } : rawExp;
 
-  const defaultMember = (typeof currentViewerMember === 'function' ? currentViewerMember(tr) : tr.members[0]) || tr.members[0];
+  const defaultMember = (typeof currentViewerMember === 'function' ? currentViewerMember(tr) : null) || tr.members[0];
   const payers = e ? Object.keys(e.paid).filter(k => e.paid[k] > 0) : [defaultMember?.id];
+  const initBillCur = e?.orig?.cur || (!e && tr.lastBillCur) || tr.currency;
+  const initIsForeign = initBillCur !== tr.currency;
+  const initRate = e?.orig?.rate || (initIsForeign ? (fxLast(initBillCur, tr.currency)?.rate || 0) : 1);
+  const tripDec = curDecimals(tr.currency);
+
+  const toBillInput = cents => {
+    const bDec = fxDecimals(initBillCur);
+    if (!initIsForeign) return fmtInputNum(cents, tripDec);
+    if (initRate > 0) {
+      const major = (cents / 100) / initRate;
+      return bDec === 0 ? String(Math.round(major)) : major.toFixed(bDec);
+    }
+    return fmtInputNum(cents, tripDec);
+  };
+
   const draft = {
     multiple: payers.length > 1,
     payer: payers[0] || defaultMember?.id,
     payers: new Set(payers.filter(Boolean)),
-    paid: Object.fromEntries(Object.entries(e?.paid || {}).map(([k, v]) => [k, (v / 100).toFixed(2)])),
+    paid: Object.fromEntries(Object.entries(e?.paid || {}).map(([k, v]) => [k, toBillInput(v)])),
     included: new Set(e ? Object.keys(e.owed).filter(k => e.owed[k] > 0) : tr.members.map(m => m.id)),
     mode: e?.mode || 'equal',
     weights: Object.fromEntries(Object.entries(e?.weights || {}).map(([k, v]) => [k, String(v)])),
-    owed: Object.fromEntries(Object.entries(e?.owed || {}).map(([k, v]) => [k, (v / 100).toFixed(2)]))
+    owed: Object.fromEntries(Object.entries(e?.owed || {}).map(([k, v]) => [k, toBillInput(v)])),
+    splitInBillCur: initIsForeign,
+    removeExistingReceipt: false
   };
+
   const today = tr.days.find(d => d.date === todayIso());
   const defDay = e ? e.dayId : (EXP_UI.dayFilter && EXP_UI.dayFilter !== '__unsched__' ? EXP_UI.dayFilter : (today?.id || tr.days[0]?.id || ''));
-  const billCur = e?.orig?.cur || (!e && tr.lastBillCur) || tr.currency;
+  const existingReceiptId = rawExp?.receiptId || '';
 
   window.__tpPendingReceiptId = null;
   window.__tpPendingReceiptBlob = null;
@@ -993,16 +1377,40 @@ function expenseForm(id) {
     title: t(rawExp ? 'Edit expense' : 'Add expense'),
     submit: t('Save'),
     body: `
-      ${receiptScanHtml()}
-      <div class="amount-row exp-aligned-amount">
-        <label><span>${t('Bill currency')}</span><select name="billCur">${fxOptions(billCur, tr.currency)}</select></label>
-        <label><span>${t('Amount')}</span><input name="billAmount" class="exp-num-right" type="number" min="0" max="9999999999" step="${fxDecimals(billCur) === 0 ? 1 : '.01'}" inputmode="decimal" required value="${e ? (e.orig ? e.orig.amount : +(e.amount / 100).toFixed(curDecimals(tr.currency))) : ''}" placeholder="${fxDecimals(billCur) === 0 ? '0' : '0.00'}"></label>
+      <div class="exp-form-hero">
+        <div class="exp-form-hero-top">
+          <span class="exp-form-lbl">${t('Amount')}</span>
+          <label class="exp-scan-chip">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M4 16v2a2 2 0 0 0 2 2h2M16 20h2a2 2 0 0 0 2-2v-2"/><path d="M7 12h10"/></svg>
+            <span>${existingReceiptId ? (zh ? '更換收據' : 'Replace receipt') : (zh ? '掃描／附加收據' : 'Scan receipt')}</span>
+            <input id="rc-file" type="file" accept="image/*,application/pdf,.pdf" multiple>
+          </label>
+          <select id="rc-lang" class="sr-only" aria-hidden="true" tabindex="-1"><option value="auto">auto</option></select>
+        </div>
+        <div class="amount-row exp-aligned-amount">
+          <label class="exp-cur-field"><span class="sr-only">${t('Bill currency')}</span><select name="billCur">${fxOptions(initBillCur, tr.currency)}</select></label>
+          <label class="exp-amt-field"><span class="sr-only">${t('Amount')}</span><input name="billAmount" class="exp-num-right" type="number" min="0" max="9999999999" step="${fxDecimals(initBillCur) === 0 ? 1 : '.01'}" inputmode="decimal" required value="${e ? (e.orig ? e.orig.amount : +(e.amount / 100).toFixed(tripDec)) : ''}" placeholder="${fxDecimals(initBillCur) === 0 ? '0' : '0.00'}"></label>
+        </div>
+        <div id="rc-bar"><i></i></div>
+        <p id="rc-status" class="muted" role="status"></p>
+        <div id="rc-view" class="rc-view" hidden>
+          <div class="rc-zoom" id="rc-zoom-box"><div class="rc-stage" id="rc-stage"><img id="rc-img" alt="${t('Receipt photo')}" draggable="false"><div class="rc-marks" id="rc-marks"></div></div></div>
+          <div class="rc-tools"><p id="rc-picked" class="rc-picked"></p><button type="button" id="rc-zoom" class="rc-zoom-btn" aria-pressed="false">${t('Zoom')}</button></div>
+        </div>
+        ${existingReceiptId ? `
+          <div class="exp-existing-rc" id="exp-existing-rc">
+            <span class="exp-thumb-slot" id="exp-existing-rc-thumb"></span>
+            <span class="exp-existing-rc-txt">${zh ? '已附加收據相片' : 'Attached receipt'}</span>
+            <button type="button" class="text-btn" id="exp-rc-view">${zh ? '查看' : 'View'}</button>
+            <button type="button" class="text-btn negative" id="exp-rc-remove">${zh ? '移除' : 'Remove'}</button>
+          </div>` : ''}
       </div>
+
       <input type="hidden" name="amount" value="${e ? (e.amount / 100).toFixed(2) : ''}">
       <div class="fx-row" id="fx-row" hidden>
         <div class="fx-grid">
           <label><span>${t('Converted amount')} (<b>${esc(tr.currency)}</b>)</span><output id="fx-cur" class="fx-out" aria-live="polite">—</output></label>
-          <label><span id="fx-scale-title">${zh ? '香港常用匯率' : 'Exchange rate'} · <b id="fx-label"></b></span>
+          <label><span id="fx-scale-title">${zh ? '換算匯率' : 'Rate'} · <b id="fx-label"></b></span>
             <input id="fx-scaled-in" class="exp-num-right" type="number" min="0" step="any" inputmode="decimal" aria-label="${esc(t('Exchange rate'))}">
             <input type="hidden" name="fxRate" value="">
           </label>
@@ -1011,119 +1419,196 @@ function expenseForm(id) {
           <button type="button" class="text-btn" id="fx-refresh">↻ ${t('Live rate')}</button></div>
       </div>
 
-      <label class="full"><span>${t('Title')}</span><input name="name" required maxlength="160" placeholder="${zh ? '例如：倉敷拉麵晚餐' : 'e.g. Kurashiki Ramen Dinner'}" value="${esc(e ? L(e, 'name') : '')}"></label>
-
-      <div class="pair exp-keep-2col">
-        <label>${t('Category')}<select name="category">${EXPENSE_CATS.map(c => `<option value="${c}" ${c === (e?.category || EXP_UI.catFilter || 'Food') ? 'selected' : ''}>${esc(t(c))}</option>`).join('')}</select></label>
-        <label>${t('Day')}<select name="dayId"><option value="">${zh ? '行前／未指定' : 'Unassigned'}</option>${tr.days.map((d, i) => `<option value="${esc(d.id)}" ${d.id === defDay ? 'selected' : ''}>${zh ? `第 ${i + 1} 天` : `Day ${i + 1}`} · ${esc(fmtDate(d.date, { day: 'numeric', month: 'short' }))}</option>`).join('')}</select></label>
+      <div class="exp-form-group">
+        <label class="full"><span>${t('Title')}</span><input name="name" required maxlength="160" placeholder="${zh ? '例如：倉敷拉麵晚餐' : 'e.g. Kurashiki Ramen Dinner'}" value="${esc(e ? L(e, 'name') : '')}"></label>
+        <div class="pair exp-keep-2col">
+          <label><span>${t('Category')}</span><select name="category">${EXPENSE_CATS.map(c => `<option value="${c}" ${c === (e ? normCat(e.category) : (EXP_UI.catFilter || 'Food')) ? 'selected' : ''}>${esc(t(c))}</option>`).join('')}</select></label>
+          <label><span>${t('Day')}</span><select name="dayId"><option value="">${zh ? '行前／未指定' : 'Pre-trip'}</option>${tr.days.map((d, i) => `<option value="${esc(d.id)}" ${d.id === defDay ? 'selected' : ''}>${zh ? `第 ${i + 1} 天` : `Day ${i + 1}`} · ${esc(fmtDate(d.date, { day: 'numeric', month: 'short' }))}</option>`).join('')}</select></label>
+        </div>
+        <div class="pair exp-keep-2col">
+          <label><span>${zh ? '備註' : 'Note'}</span><input name="note" maxlength="200" placeholder="${zh ? '選填備註' : 'Optional note'}" value="${esc(e?.note || '')}"></label>
+          <label><span>${zh ? '關聯地點' : 'Place'}</span>
+            <select name="spotId"><option value="">—</option>${tr.spots.filter(s => !s.backup).map(s => `<option value="${esc(s.id)}" ${s.id === (e?.spotId || '') ? 'selected' : ''}>${esc(L(s, 'name'))}</option>`).join('')}</select>
+          </label>
+        </div>
       </div>
 
-      <div class="pair exp-keep-2col">
-        <label>${zh ? '備註（選填）' : 'Note (optional)'}<input name="note" maxlength="200" placeholder="${zh ? '例如：不含酒精／免稅袋 #2' : 'e.g. Excludes alcohol'}" value="${esc(e?.note || '')}"></label>
-        <label>${zh ? '關聯行程地點（選填）' : 'Linked place (optional)'}
-          <select name="spotId"><option value="">—</option>${tr.spots.filter(s => !s.backup).map(s => `<option value="${esc(s.id)}" ${s.id === (e?.spotId || '') ? 'selected' : ''}>${esc(L(s, 'name'))}</option>`).join('')}</select>
-        </label>
-      </div>
+      ${!isSolo ? `
+        <section class="split">
+          <div class="split-head">
+            <h3>${t('Paid by')}</h3>
+            <button type="button" class="exp-multi-pill" id="multi-btn" aria-pressed="${draft.multiple}">${zh ? '多人代墊' : t('Multiple')}</button>
+          </div>
+          <div id="paid-pills" class="exp-payer-rail"></div>
+          <div id="paid-rows"></div>
+          <output id="paid-total" class="exp-balance-echo"></output>
+        </section>
 
-      <section class="split">
-        <div class="split-head">
-          <h3>${t('Paid by')}</h3>
-          <button type="button" class="exp-multi-pill" id="multi-btn" aria-pressed="${draft.multiple}">${zh ? '多人代墊' : t('Multiple')}</button>
-        </div>
-        <div id="paid-pills" class="pills"></div>
-        <div id="paid-rows"></div>
-        <output id="paid-total"></output>
-      </section>
-
-      <section class="split">
-        <div class="split-head">
-          <h3>${zh ? '每人分擔明細' : t('Split between')}</h3>
-          <button type="button" class="text-btn exp-sel-all" id="exp-select-all">${zh ? `全選 (${tr.members.length})` : `Select all (${tr.members.length})`}</button>
-        </div>
-        <div class="segment exp-full-seg">${MODES.map(m => `<button type="button" data-mode="${m}">${t({ equal: 'Equal', exact: 'Exact', percent: 'Percent', shares: 'Shares' }[m])}</button>`).join('')}</div>
-        <div id="owed-rows" class="exp-member-splits"></div>
-        <output id="owed-total" class="exp-balance-echo"></output>
-      </section>
+        <section class="split">
+          <div class="split-head">
+            <h3>${zh ? '分擔方式' : t('Split between')}</h3>
+            <div class="exp-split-head-right">
+              <button type="button" class="exp-cur-toggle" id="exp-split-cur-btn" hidden></button>
+              <button type="button" class="text-btn exp-sel-all" id="exp-select-all">${zh ? '全選' : 'All'}</button>
+            </div>
+          </div>
+          <div class="segment exp-full-seg">${MODES.map(m => `<button type="button" data-mode="${m}">${t({ equal: 'Equal', exact: 'Exact', percent: 'Percent', shares: 'Shares' }[m])}</button>`).join('')}</div>
+          <div id="owed-rows" class="exp-member-splits"></div>
+          <output id="owed-total" class="exp-balance-echo"></output>
+        </section>
+      ` : ''}
 
       ${rawExp ? `<button type="button" class="danger wide" id="del-exp">${requireApproval && expApproved(rawExp) ? (zh ? '申請刪除此筆開支（須經建立者批核）' : 'Request deletion (needs Owner approval)') : t('Delete expense')}</button>` : ''}`,
     onOpen: root => {
       const submitBtn = document.getElementById('sheet-submit');
-      const total = () => toCents(root.querySelector('[name=amount]').value);
       const q = s => root.querySelector(s);
       const curSel = q('[name=billCur]'), billIn = q('[name=billAmount]'), scaledIn = q('#fx-scaled-in'), rateHidden = q('[name=fxRate]'), hidden = q('[name=amount]');
       let fxDate = e?.orig?.date || '', fxManual = !!e?.orig?.manual, fxSeq = 0;
+
+      // Mount existing receipt preview if editing an expense with a receipt
+      if (existingReceiptId) {
+        const thumbHost = q('#exp-existing-rc-thumb');
+        if (thumbHost && window.__tpExpenseBridge?.mountReceiptThumb) {
+          window.__tpExpenseBridge.mountReceiptThumb(thumbHost, existingReceiptId).catch(() => {});
+        }
+        q('#exp-rc-view')?.addEventListener('click', () => window.__tpOpenReceiptLightbox?.(existingReceiptId));
+        q('#exp-rc-remove')?.addEventListener('click', () => {
+          draft.removeExistingReceipt = true;
+          q('#exp-existing-rc')?.remove();
+        });
+      }
+
       const foreign = () => curSel.value !== tr.currency;
       const unitScale = () => typeof fxUnitScale === 'function' ? fxUnitScale(curSel.value, tr.currency) : 1;
-
-      const shares = () => {
-        const ids = tr.members.filter(m => draft.included.has(m.id)).map(m => m.id);
-        if (draft.mode === 'exact') return Object.fromEntries(ids.map(id => [id, toCents(draft.owed[id] || '0')]));
-        if (draft.mode === 'equal') return equalShares(total(), ids);
-        return allocate(total(), ids, Object.fromEntries(ids.map(id => [id, draft.weights[id] ?? (draft.mode === 'shares' ? 1 : 0)])));
+      const activeInputCur = () => (foreign() && draft.splitInBillCur) ? curSel.value : tr.currency;
+      const activeInputDec = () => fxDecimals(activeInputCur());
+      const activeInputSym = () => curSymbol(activeInputCur());
+      const activeRate = () => {
+        if (!foreign()) return 1;
+        const r = parseFloat(rateHidden.value);
+        return r > 0 ? r : NaN;
+      };
+      const totalTripCents = () => toCents(hidden.value);
+      const totalBillMinor = () => {
+        const b = parseFloat(billIn.value);
+        return Number.isFinite(b) && b > 0 ? Math.round(b * 100) : NaN;
       };
 
-      const updateSubmitEcho = (T, sh) => {
+      // Convert a map of input values (either billCur or tripCur) into exact trip cents summing to T
+      const convertInputsToTripCents = (ids, valMap) => {
+        const T = totalTripCents();
+        if (!Number.isFinite(T) || T <= 0) return Object.fromEntries(ids.map(mid => [mid, NaN]));
+        if (!foreign() || !draft.splitInBillCur) {
+          return Object.fromEntries(ids.map(mid => [mid, toCents(valMap[mid] || '0')]));
+        }
+        const billMinor = totalBillMinor();
+        const rawParts = ids.map(mid => {
+          const c = toCents(valMap[mid] || '0');
+          return Number.isFinite(c) ? c : NaN;
+        });
+        if (rawParts.some(x => !Number.isFinite(x) || x < 0)) return Object.fromEntries(ids.map(mid => [mid, NaN]));
+        const rawSum = rawParts.reduce((a, b) => a + b, 0);
+        if (!Number.isFinite(billMinor) || Math.abs(rawSum - billMinor) > 1) {
+          // Return proportional preview even before balanced so validation catches mismatch
+          const r = activeRate();
+          return Object.fromEntries(ids.map((mid, i) => [mid, Number.isFinite(r) ? Math.round((rawParts[i] / 100) * r * 100) : NaN]));
+        }
+        // Balanced in bill currency -> largest-remainder allocate into exact trip cents T!
+        return allocate(T, ids, Object.fromEntries(ids.map((mid, i) => [mid, rawParts[i]])));
+      };
+
+      const shares = () => {
+        if (isSolo) return { [tr.members[0].id]: totalTripCents() };
+        const ids = tr.members.filter(m => draft.included.has(m.id)).map(m => m.id);
+        if (draft.mode === 'exact') return convertInputsToTripCents(ids, draft.owed);
+        if (draft.mode === 'equal') return equalShares(totalTripCents(), ids);
+        return allocate(totalTripCents(), ids, Object.fromEntries(ids.map(mid => [mid, draft.weights[mid] ?? (draft.mode === 'shares' ? 1 : 0)])));
+      };
+
+      const updateSubmitEcho = T => {
         if (!submitBtn) return;
         const baseVerb = requireApproval
-          ? (zh ? '提交予建立者批核' : 'Submit for Owner approval')
+          ? (zh ? '提交予建立者批核' : 'Submit for approval')
           : (zh ? '儲存開支' : t('Save'));
-        if (!Number.isFinite(T) || T <= 0) {
-          submitBtn.textContent = baseVerb;
-          return;
-        }
-        const cnt = Math.max(1, draft.included.size);
-        const perPerson = draft.mode === 'equal' && cnt > 1
+        if (!Number.isFinite(T) || T <= 0) { submitBtn.textContent = baseVerb; return; }
+        const cnt = isSolo ? 1 : Math.max(1, draft.included.size);
+        const perPerson = !isSolo && draft.mode === 'equal' && cnt > 1
           ? ` (${fmtCur(Math.round(T / cnt), tr.currency)}${zh ? '/人' : '/p'})`
           : '';
         submitBtn.textContent = `${baseVerb} · ${fmtCur(T, tr.currency)}${perPerson}`;
       };
 
       const outputs = () => {
-        const T = total(), sh = shares();
+        const T = totalTripCents(), sh = shares();
+        updateSubmitEcho(T);
+        if (isSolo) return;
+
+        const splitCurBtn = q('#exp-split-cur-btn');
+        if (splitCurBtn) {
+          const showToggle = foreign() && (draft.mode === 'exact' || draft.multiple);
+          splitCurBtn.hidden = !showToggle;
+          if (showToggle) {
+            splitCurBtn.textContent = draft.splitInBillCur
+              ? `${zh ? '按' : 'In '} ${curSel.value}`
+              : `${zh ? '按' : 'In '} ${tr.currency}`;
+          }
+        }
+
         root.querySelectorAll('[data-share-out]').forEach(el => {
           const mid = el.dataset.shareOut;
           const v = sh[mid];
           const pct = Number.isFinite(T) && T > 0 && Number.isFinite(v) ? Math.round((v / T) * 100) : 0;
-          el.textContent = Number.isFinite(v) ? `${fmtCur(v, tr.currency)} (${pct}%)` : '—';
+          el.textContent = Number.isFinite(v) ? `${fmtCur(v, tr.currency)} · ${pct}%` : '—';
           const bar = root.querySelector(`[data-share-bar="${mid}"]`);
           if (bar) bar.style.width = `${Math.min(100, Math.max(0, pct))}%`;
         });
 
-        const paidSum = [...draft.payers].reduce((n, mid) => n + (toCents(draft.paid[mid] || '0') || 0), 0);
-        const owedSum = Object.values(sh).reduce((n, v) => n + (v || 0), 0);
-        root.querySelector('#paid-total').innerHTML = draft.multiple && Number.isFinite(T)
-          ? `<span class="${paidSum !== T ? 'negative' : 'positive'}">${fmtCur(paidSum, tr.currency)} / ${fmtCur(T, tr.currency)}</span>`
-          : '';
+        const inCur = activeInputCur();
+        const targetMinor = (foreign() && draft.splitInBillCur) ? totalBillMinor() : T;
 
+        if (draft.multiple && Number.isFinite(targetMinor)) {
+          const paidSum = [...draft.payers].reduce((n, mid) => n + (toCents(draft.paid[mid] || '0') || 0), 0);
+          const diff = targetMinor - paidSum;
+          q('#paid-total').innerHTML = Math.abs(diff) <= 1
+            ? `<span class="positive">✓ ${fmtCur(paidSum, inCur)} / ${fmtCur(targetMinor, inCur)}</span>`
+            : `<span class="negative">${fmtCur(paidSum, inCur)} / ${fmtCur(targetMinor, inCur)} (${zh ? '差額' : 'Diff'} ${signedCur(diff, inCur)})</span>`;
+        } else if (q('#paid-total')) {
+          q('#paid-total').innerHTML = '';
+        }
+
+        const owedTotalEl = q('#owed-total');
+        if (!owedTotalEl) return;
         const wsum = [...draft.included].reduce((n, mid) => n + (Number(draft.weights[mid]) || 0), 0);
         if (draft.mode === 'exact') {
-          const rem = (Number.isFinite(T) ? T : 0) - owedSum;
-          root.querySelector('#owed-total').innerHTML = rem === 0 && Number.isFinite(T) && T > 0
-            ? `<span class="positive">${zh ? '✓ 金額已平衡 · 尚餘 ' : '✓ Balanced · '}${fmtCur(0, tr.currency)}</span>`
-            : `<span class="negative">${zh ? '尚待分配差額：' : 'Remaining to allocate: '}${signedCur(rem, tr.currency)}</span>`;
+          const enteredSum = [...draft.included].reduce((n, mid) => n + (toCents(draft.owed[mid] || '0') || 0), 0);
+          const rem = (Number.isFinite(targetMinor) ? targetMinor : 0) - enteredSum;
+          owedTotalEl.innerHTML = Math.abs(rem) <= 1 && Number.isFinite(targetMinor) && targetMinor > 0
+            ? `<span class="positive">✓ ${zh ? '金額已平衡' : 'Balanced'} · ${fmtCur(targetMinor, inCur)}</span>`
+            : `<span class="negative">${zh ? '尚餘差額：' : 'Remaining: '}${signedCur(rem, inCur)}</span>`;
         } else if (draft.mode === 'percent') {
           const ok = Math.abs(wsum - 100) <= 0.01;
-          root.querySelector('#owed-total').innerHTML = `<span class="${ok ? 'positive' : 'negative'}">${+wsum.toFixed(2)}% / 100%</span>`;
+          owedTotalEl.innerHTML = `<span class="${ok ? 'positive' : 'negative'}">${+wsum.toFixed(2)}% / 100%</span>`;
         } else {
-          root.querySelector('#owed-total').innerHTML = Number.isFinite(T) && T > 0
-            ? `<span class="positive">${zh ? `✓ ${draft.included.size} 人分擔 · 合共 ${fmtCur(T, tr.currency)}` : `✓ Split across ${draft.included.size} · ${fmtCur(T, tr.currency)}`}</span>`
+          owedTotalEl.innerHTML = Number.isFinite(T) && T > 0
+            ? `<span class="positive">✓ ${zh ? `${draft.included.size} 人分擔 · ${fmtCur(T, tr.currency)}` : `${draft.included.size} people · ${fmtCur(T, tr.currency)}`}</span>`
             : '';
         }
-        updateSubmitEcho(T, sh);
       };
 
       const syncAmount = () => {
+        if (!billIn.isConnected) return;
         const sc = unitScale();
         const scaledVal = parseFloat(scaledIn.value);
         const rawRate = foreign() ? (scaledVal > 0 ? scaledVal / sc : NaN) : 1;
         rateHidden.value = Number.isFinite(rawRate) && foreign() ? String(rawRate) : '';
         const bill = parseFloat(billIn.value), c = fxToCents(bill, rawRate);
         hidden.value = Number.isFinite(c) ? (c / 100).toFixed(2) : '';
-        q('#fx-cur').textContent = foreign() && Number.isFinite(c) ? fmtCur(c, tr.currency) : '—';
+        const fxCurEl = q('#fx-cur');
+        if (fxCurEl) fxCurEl.textContent = foreign() && Number.isFinite(c) ? fmtCur(c, tr.currency) : '—';
         outputs();
       };
 
-      const setRawRateIntoScaled = (rawRate) => {
+      const setRawRateIntoScaled = rawRate => {
         const sc = unitScale();
         if (rawRate > 0) {
           scaledIn.value = +((rawRate * sc).toPrecision(sc > 1 ? 4 : 6));
@@ -1134,8 +1619,9 @@ function expenseForm(id) {
         }
       };
 
-      const setNote = txt => { q('#fx-note').textContent = txt; };
+      const setNote = txt => { const el = q('#fx-note'); if (el) el.textContent = txt; };
       const loadRate = async forceLive => {
+        if (!billIn.isConnected) return;
         const from = curSel.value, my = ++fxSeq;
         if (from === tr.currency) return;
         const last = fxLast(from, tr.currency);
@@ -1146,7 +1632,7 @@ function expenseForm(id) {
         }
         setNote(t(fxInfo(from)?.[3] ? 'Fetching today’s rate…' : 'No live rate for this currency, enter it.'));
         const live = (forceLive || !fxManual) ? await fxLive(from, tr.currency) : null;
-        if (my !== fxSeq) return;
+        if (my !== fxSeq || !billIn.isConnected) return;
         if (live) {
           setRawRateIntoScaled(live.rate);
           fxDate = live.date;
@@ -1160,54 +1646,31 @@ function expenseForm(id) {
         syncAmount();
       };
 
-      const onCurrency = () => {
-        const f = foreign(), c = curSel.value, sc = unitScale();
-        q('#fx-row').hidden = !f;
-        billIn.step = fxDecimals(c) === 0 ? 1 : '.01';
-        billIn.placeholder = fxDecimals(c) === 0 ? '0' : '0.00';
-        if (f) {
-          q('#fx-label').textContent = `${sc} ${c} = ${curSymbol(tr.currency).trim()}`;
-          const keep = e?.orig && e.orig.cur === c && !scaledIn.dataset.touched;
-          const initRate = keep ? e.orig.rate : (fxLast(c, tr.currency)?.rate || 0);
-          setRawRateIntoScaled(initRate);
-          fxManual = keep ? !!e.orig.manual : false;
-          if (keep) {
-            setNote(fxManual ? t('Your rate') : (zh ? `已儲存匯率${e.orig.date ? ' · ' + e.orig.date : ''}` : `Saved rate${e.orig.date ? ' · ' + e.orig.date : ''}`));
-            syncAmount();
-          } else loadRate(false);
-        } else {
-          fxSeq++;
-          syncAmount();
-        }
-      };
-
-      curSel.onchange = () => { scaledIn.dataset.touched = '1'; onCurrency(); };
-      billIn.addEventListener('input', syncAmount);
-      scaledIn.addEventListener('input', () => {
-        fxManual = true;
-        scaledIn.dataset.touched = '1';
-        const v = parseFloat(scaledIn.value) / unitScale();
-        if (v > 0) fxSave(curSel.value, tr.currency, v, fxDate, true);
-        setNote(t('Your rate'));
-        syncAmount();
-      });
-      q('#fx-refresh').onclick = () => loadRate(true);
-
       const render = () => {
+        if (isSolo) { outputs(); return; }
+        const inDec = activeInputDec();
+        const inStep = inDec === 0 ? '1' : '.01';
+        const inSym = activeInputSym();
+
         q('#multi-btn').setAttribute('aria-pressed', String(draft.multiple));
         q('#paid-pills').innerHTML = tr.members.map(m => {
           const on = draft.multiple ? draft.payers.has(m.id) : draft.payer === m.id;
-          return `<button type="button" data-pay="${esc(m.id)}" aria-pressed="${on}" class="user-text">${esc(m.name)}${on ? ' ✓' : ''}</button>`;
+          return `<button type="button" class="exp-payer-chip" data-pay="${esc(m.id)}" aria-pressed="${on}"><b class="exp-ava xs">${esc((m.name.trim()[0] || '?').toUpperCase())}</b><span class="user-text">${esc(m.name)}</span></button>`;
         }).join('');
+
         q('#paid-rows').innerHTML = draft.multiple
-          ? tr.members.filter(m => draft.payers.has(m.id)).map(m => `<label class="amt-row"><span class="user-text">${esc(m.name)}</span><input class="exp-num-right" data-paid="${esc(m.id)}" type="number" min="0" step=".01" inputmode="decimal" value="${esc(draft.paid[m.id] || '')}" aria-label="${esc(t('Paid amount'))}"></label>`).join('')
+          ? tr.members.filter(m => draft.payers.has(m.id)).map(m => `
+              <label class="amt-row">
+                <span class="user-text">${esc(m.name)}</span>
+                <span class="exp-cur-input-wrap"><em>${esc(inSym)}</em><input class="exp-num-right" data-paid="${esc(m.id)}" type="number" min="0" step="${inStep}" inputmode="decimal" value="${esc(draft.paid[m.id] || '')}" aria-label="${esc(t('Paid amount'))}"></span>
+              </label>`).join('')
           : '';
 
         q('#owed-rows').innerHTML = tr.members.map(m => {
           const inc = draft.included.has(m.id);
           let rightCtrl = `<b class="exp-split-out" data-share-out="${esc(m.id)}">—</b>`;
           if (inc && draft.mode === 'exact') {
-            rightCtrl = `<input class="exp-num-right exp-split-in" data-owed="${esc(m.id)}" type="number" min="0" step=".01" inputmode="decimal" value="${esc(draft.owed[m.id] || '')}" aria-label="${esc(t('Share amount'))}">`;
+            rightCtrl = `<span class="exp-cur-input-wrap"><em>${esc(inSym)}</em><input class="exp-num-right exp-split-in" data-owed="${esc(m.id)}" type="number" min="0" step="${inStep}" inputmode="decimal" value="${esc(draft.owed[m.id] || '')}" aria-label="${esc(t('Share amount'))}"></span>`;
           } else if (inc && (draft.mode === 'percent' || draft.mode === 'shares')) {
             rightCtrl = `<span class="exp-weight-wrap"><input class="exp-num-right exp-split-in" data-weight="${esc(m.id)}" type="number" min="0" step="${draft.mode === 'percent' ? '.01' : '.5'}" inputmode="decimal" value="${esc(draft.weights[m.id] ?? (draft.mode === 'shares' ? '1' : ''))}"><small data-share-out="${esc(m.id)}"></small></span>`;
           }
@@ -1228,12 +1691,69 @@ function expenseForm(id) {
         outputs();
       };
 
+      const onCurrency = () => {
+        const f = foreign(), c = curSel.value, sc = unitScale();
+        draft.splitInBillCur = f;
+        q('#fx-row').hidden = !f;
+        billIn.step = fxDecimals(c) === 0 ? 1 : '.01';
+        billIn.placeholder = fxDecimals(c) === 0 ? '0' : '0.00';
+        if (f) {
+          q('#fx-label').textContent = `${sc} ${c} = ${curSymbol(tr.currency).trim()}`;
+          const keep = e?.orig && e.orig.cur === c && !scaledIn.dataset.touched;
+          const initR = keep ? e.orig.rate : (fxLast(c, tr.currency)?.rate || 0);
+          setRawRateIntoScaled(initR);
+          fxManual = keep ? !!e.orig.manual : false;
+          if (keep) {
+            setNote(fxManual ? t('Your rate') : (zh ? `已儲存匯率${e.orig.date ? ' · ' + e.orig.date : ''}` : `Saved rate${e.orig.date ? ' · ' + e.orig.date : ''}`));
+            syncAmount();
+          } else loadRate(false);
+        } else {
+          fxSeq++;
+          syncAmount();
+        }
+        render();
+      };
+
+      curSel.onchange = () => { scaledIn.dataset.touched = '1'; onCurrency(); };
+      billIn.addEventListener('input', syncAmount);
+      scaledIn.addEventListener('input', () => {
+        fxManual = true;
+        scaledIn.dataset.touched = '1';
+        const v = parseFloat(scaledIn.value) / unitScale();
+        if (v > 0) fxSave(curSel.value, tr.currency, v, fxDate, true);
+        setNote(t('Your rate'));
+        syncAmount();
+      });
+      q('#fx-refresh').onclick = () => loadRate(true);
+
       root.onclick = ev => {
+        if (ev.target.closest('#exp-split-cur-btn')) {
+          const r = activeRate();
+          const wasBill = draft.splitInBillCur;
+          draft.splitInBillCur = !wasBill;
+          const nextDec = activeInputDec();
+          if (Number.isFinite(r) && r > 0) {
+            const conv = map => {
+              for (const k of Object.keys(map)) {
+                const n = parseFloat(map[k]);
+                if (Number.isFinite(n) && n > 0) {
+                  const v = wasBill ? n * r : n / r;
+                  map[k] = nextDec === 0 ? String(Math.round(v)) : v.toFixed(nextDec);
+                }
+              }
+            };
+            conv(draft.paid);
+            conv(draft.owed);
+          }
+          render();
+          return;
+        }
         if (ev.target.closest('#multi-btn')) {
           draft.multiple = !draft.multiple;
+          const baseMinor = (foreign() && draft.splitInBillCur) ? totalBillMinor() : totalTripCents();
           if (draft.multiple) {
             draft.payers.add(draft.payer);
-            if (!Object.keys(draft.paid).length && total() > 0) draft.paid[draft.payer] = (total() / 100).toFixed(2);
+            if (!Object.keys(draft.paid).length && baseMinor > 0) draft.paid[draft.payer] = fmtInputNum(baseMinor, activeInputDec());
           } else draft.payers = new Set([draft.payer]);
           render();
           return;
@@ -1266,8 +1786,10 @@ function expenseForm(id) {
             });
           }
           if (draft.mode === 'exact') {
-            const eq = equalShares(total(), tr.members.filter(m => draft.included.has(m.id)).map(m => m.id));
-            for (const [k, v] of Object.entries(eq)) if (!draft.owed[k] && Number.isFinite(v)) draft.owed[k] = (v / 100).toFixed(2);
+            const baseMinor = (foreign() && draft.splitInBillCur) ? totalBillMinor() : totalTripCents();
+            const eq = equalShares(baseMinor, tr.members.filter(m => draft.included.has(m.id)).map(m => m.id));
+            const dec = activeInputDec();
+            for (const [k, v] of Object.entries(eq)) if (!draft.owed[k] && Number.isFinite(v)) draft.owed[k] = fmtInputNum(v, dec);
           }
           render();
         }
@@ -1286,11 +1808,15 @@ function expenseForm(id) {
       });
 
       root._shares = shares;
-      root._total = total;
+      root._total = totalTripCents;
+      root._paidMap = () => {
+        if (isSolo) return { [tr.members[0].id]: totalTripCents() };
+        if (!draft.multiple) return { [draft.payer]: totalTripCents() };
+        return convertInputsToTripCents([...draft.payers], draft.paid);
+      };
       root._fxDate = () => fxDate;
       root._fxManual = () => fxManual;
       window.initReceiptScan?.(root, tr);
-      render();
       onCurrency();
       if (!rawExp) billIn.focus();
     },
@@ -1300,16 +1826,16 @@ function expenseForm(id) {
       if (!Number.isFinite(T) || T <= 0) return sheetError(foreignRateMissing() ? 'Enter the exchange rate.' : 'Enter a positive amount.');
       const name = f.get('name').trim();
       if (!name) return sheetError('A name is required.');
-      const paid = draft.multiple ? Object.fromEntries([...draft.payers].map(mid => [mid, toCents(draft.paid[mid] || '0')])) : { [draft.payer]: T };
+      const paid = root._paidMap();
       const owed = root._shares();
-      if (draft.mode === 'percent') {
+      if (!isSolo && draft.mode === 'percent') {
         const ws = [...draft.included].reduce((n, mid) => n + (Number(draft.weights[mid]) || 0), 0);
         if (Math.abs(ws - 100) > 0.01) return sheetError('Percentages must add up to 100.');
       }
-      if ((draft.mode === 'percent' || draft.mode === 'shares') && Object.values(owed).some(v => !Number.isFinite(v))) {
+      if (!isSolo && (draft.mode === 'percent' || draft.mode === 'shares') && Object.values(owed).some(v => !Number.isFinite(v))) {
         return sheetError('Enter a value for at least one member.');
       }
-      if (!Object.keys(owed).length || !Object.keys(paid).length || !draft.payer) return sheetError('Select at least one member.');
+      if (!Object.keys(owed).length || !Object.keys(paid).length) return sheetError('Select at least one member.');
       for (const v of [paid, owed]) {
         if (Object.values(v).some(x => !Number.isFinite(x) || x < 0) || Object.values(v).reduce((n, x) => n + x, 0) !== T) {
           return sheetError('Member amounts must match the expense total.');
@@ -1319,18 +1845,18 @@ function expenseForm(id) {
       const cur = f.get('billCur');
       const rec = {
         amount: T,
-        category: f.get('category'),
+        category: normCat(f.get('category')),
         dayId: f.get('dayId'),
         note: String(f.get('note') || '').trim().slice(0, 200),
         spotId: String(f.get('spotId') || ''),
         paid,
         owed,
-        mode: draft.mode,
+        mode: isSolo ? 'equal' : draft.mode,
         updatedAt: Date.now()
       };
       if (cur !== tr.currency) rec.orig = { amount: parseFloat(f.get('billAmount')), cur, rate: parseFloat(f.get('fxRate')), date: root._fxDate(), manual: root._fxManual() };
       tr.lastBillCur = cur;
-      if (draft.mode === 'percent' || draft.mode === 'shares') {
+      if (!isSolo && (draft.mode === 'percent' || draft.mode === 'shares')) {
         rec.weights = Object.fromEntries(Object.keys(owed).map(mid => [mid, Number(draft.weights[mid] ?? 1)]));
       }
 
@@ -1338,13 +1864,14 @@ function expenseForm(id) {
       let savedExp;
 
       if (rawExp) {
-        // Non-owner editing an already-approved bill: protect approved balance via pendingPatch shadow diff!
         if (requireApproval && expApproved(rawExp)) {
           rawExp.status = 'pending_edit';
           rawExp.pendingPatch = { name, ...rec };
           if (window.__tpPendingReceiptId) {
             rawExp.receiptId = window.__tpPendingReceiptId;
             window.__tpPendingReceiptId = null;
+          } else if (draft.removeExistingReceipt) {
+            delete rawExp.receiptId;
           }
           rawExp.submittedBy = actor || rawExp.submittedBy || '';
           rawExp.updatedAt = Date.now();
@@ -1365,6 +1892,10 @@ function expenseForm(id) {
           if (window.__tpPendingReceiptId) {
             rawExp.receiptId = window.__tpPendingReceiptId;
             window.__tpPendingReceiptId = null;
+          } else if (draft.removeExistingReceipt) {
+            const oldRid = rawExp.receiptId;
+            delete rawExp.receiptId;
+            if (oldRid) window.__tpExpenseBridge?.deleteReceiptBlob?.(oldRid).catch(() => {});
           }
           savedExp = rawExp;
           if (typeof recordTripActivity === 'function') {
@@ -1405,7 +1936,7 @@ function expenseForm(id) {
   });
 }
 
-/* ---------- Gmail Members & Owner Capacity Governance Sheet ---------- */
+/* ---------- Compact iOS Members, Identity ("This is me"), PayMe/FPS & Capacity Sheet ---------- */
 function removalImpact(tr, mid) {
   const blockers = [], resplit = [];
   for (const e of tr.expenses) {
@@ -1418,64 +1949,83 @@ function removalImpact(tr, mid) {
   return { blockers, resplit };
 }
 
-function membersSheet() {
+function membersSheet(preserveScroll = false) {
   const tr = trip();
   if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
+  const prevScroll = preserveScroll ? ($('#sheet-body')?.scrollTop || 0) : 0;
   const zh = isZh();
   const ownerView = typeof isTripOwner === 'function' ? isTripOwner(tr) : true;
+  const viewer = typeof currentViewerMember === 'function' ? currentViewerMember(tr) : null;
   const capMax = tr.maxMembers || Math.max(6, tr.members.length);
 
   openSheet({
-    title: zh ? '成員名單、Gmail 綁定與人數上限' : 'Gmail Members & Capacity',
+    title: zh ? '成員、身份與人數上限' : 'Members & Identity',
     submit: null,
     body: `
-      <div class="split exp-gov-box">
-        <div class="exp-cap-row">
+      <div class="exp-ios-group">
+        <div class="exp-ios-row exp-cap-row">
           <div>
             <strong>${zh ? '旅程人數上限' : 'Member capacity'}</strong>
-            <small class="muted">${zh ? '同時計算 Gmail 成員及離線親友（上限 2–20）' : 'Counts Gmail members & offline guests (2–20)'}</small>
+            <small class="muted">${zh ? '含 Gmail 成員及離線親友（2–20）' : 'Gmail members & offline guests (2–20)'}</small>
           </div>
           <div class="exp-stepper">
             <button type="button" id="mem-cap-dec" ${!ownerView || capMax <= Math.max(2, tr.members.length) ? 'disabled' : ''}>−</button>
-            <b>${tr.members.length} / ${capMax}</b>
+            <b>${tr.members.length}/${capMax}</b>
             <button type="button" id="mem-cap-inc" ${!ownerView || capMax >= 20 ? 'disabled' : ''}>+</button>
           </div>
         </div>
         ${tr.shareId ? `
-          <label class="exp-toggle-row">
-            <span>${zh ? '鎖定邀請連結（暫停新成員加入）' : 'Lock new joins via invite link'}</span>
-            <input type="checkbox" id="mem-lock-join" ${tr.joinLocked ? 'checked' : ''} ${!ownerView ? 'disabled' : ''}>
+          <label class="exp-ios-row exp-switch-row">
+            <span>${zh ? '鎖定邀請連結（暫停加入）' : 'Lock new invite joins'}</span>
+            <span class="exp-switch"><input type="checkbox" id="mem-lock-join" ${tr.joinLocked ? 'checked' : ''} ${!ownerView ? 'disabled' : ''}><i></i></span>
           </label>
-          <label class="exp-toggle-row">
-            <span>${zh ? '僅限已預留 Gmail 白名單帳戶加入' : 'Restrict joins to whitelisted Gmail addresses only'}</span>
-            <input type="checkbox" id="mem-whitelist-only" ${tr.whitelistOnly ? 'checked' : ''} ${!ownerView ? 'disabled' : ''}>
+          <label class="exp-ios-row exp-switch-row">
+            <span>${zh ? '只限白名單 Gmail 加入' : 'Whitelist Gmail joins only'}</span>
+            <span class="exp-switch"><input type="checkbox" id="mem-whitelist-only" ${tr.whitelistOnly ? 'checked' : ''} ${!ownerView ? 'disabled' : ''}><i></i></span>
           </label>
         ` : ''}
       </div>
 
-      <ul class="exp-roster-list">
+      <ul class="exp-ios-group exp-roster-compact">
         ${tr.members.map(m => {
-          const roleBadge = m.role === 'owner'
+          const isMe = viewer?.id === m.id;
+          const isEdit = EXP_UI.editingMemberId === m.id;
+          const roleText = m.role === 'owner'
             ? (zh ? '建立者' : 'Owner')
-            : m.uid
-              ? (zh ? '已綁定 Gmail' : 'Gmail linked')
-              : m.email
-                ? (zh ? '已預留白名單' : 'Whitelisted Gmail')
-                : (zh ? '離線成員' : 'Offline guest');
+            : m.uid ? (zh ? '已綁定 Gmail' : 'Gmail linked')
+            : m.email ? (zh ? '白名單' : 'Whitelisted')
+            : (zh ? '離線成員' : 'Offline');
+          const sub = [roleText, m.email, m.payme ? 'PayMe' : '', m.fps ? `FPS ${m.fps}` : ''].filter(Boolean).join(' · ');
+          const canEditSelf = ownerView || (SYNC?.user && m.uid === SYNC.user.uid) || isMe;
+
           return `
-            <li class="exp-roster-item">
-              <div class="exp-roster-top">
+            <li class="exp-roster-row ${isEdit ? 'is-open' : ''}">
+              <div class="exp-roster-summary" data-toggle-member="${esc(m.id)}">
                 <b class="exp-ava">${esc((m.name.trim()[0] || '?').toUpperCase())}</b>
-                <div class="exp-roster-fields">
-                  <input data-member-name="${esc(m.id)}" value="${esc(m.name)}" maxlength="40" ${!ownerView && m.uid !== SYNC?.user?.uid ? 'disabled' : ''} aria-label="${esc(t('Member name'))}">
-                  <input data-member-email="${esc(m.id)}" type="email" value="${esc(m.email || '')}" maxlength="120" placeholder="${zh ? '選填：預留 friend@gmail.com' : 'Optional: friend@gmail.com'}" ${!ownerView || m.uid ? 'disabled' : ''}>
-                  <small class="exp-role-tag">${esc(roleBadge)}</small>
+                <div class="exp-roster-info">
+                  <strong class="user-text">${esc(m.name)}${isMe ? `<em class="exp-me-tag">${zh ? '你' : 'You'}</em>` : ''}</strong>
+                  <small>${esc(sub)}</small>
                 </div>
-                <div class="exp-roster-btns">
-                  <button type="button" class="text-btn" data-view-person="${esc(m.id)}">${zh ? '消費' : 'Spend'}</button>
-                  ${ownerView && m.role !== 'owner' ? `<button type="button" class="danger" data-remove-member="${esc(m.id)}" ${tr.members.length < 2 ? 'disabled' : ''}>${m.uid ? (zh ? '撤銷' : 'Kick') : t('Remove')}</button>` : ''}
+                <div class="exp-roster-quick">
+                  ${!isMe ? `<button type="button" class="exp-mini-btn" data-set-me="${esc(m.id)}">${zh ? '這是我' : 'Me'}</button>` : ''}
+                  <span class="exp-chev" aria-hidden="true">${isEdit ? '▴' : '▾'}</span>
                 </div>
               </div>
+              ${isEdit ? `
+                <div class="exp-roster-drawer">
+                  <div class="pair exp-keep-2col">
+                    <label><span>${zh ? '名稱' : 'Name'}</span><input data-member-name="${esc(m.id)}" value="${esc(m.name)}" maxlength="40" ${!canEditSelf ? 'disabled' : ''}></label>
+                    <label><span>Gmail</span><input data-member-email="${esc(m.id)}" type="email" value="${esc(m.email || '')}" maxlength="120" placeholder="friend@gmail.com" ${!ownerView || m.uid ? 'disabled' : ''}></label>
+                  </div>
+                  <div class="pair exp-keep-2col">
+                    <label><span>PayMe ${zh ? '連結' : 'link'}</span><input data-member-payme="${esc(m.id)}" type="url" value="${esc(m.payme || '')}" maxlength="200" placeholder="https://payme.hsbc/..." ${!canEditSelf ? 'disabled' : ''}></label>
+                    <label><span>FPS ${zh ? '轉數快' : 'ID / Phone'}</span><input data-member-fps="${esc(m.id)}" value="${esc(m.fps || '')}" maxlength="60" placeholder="${zh ? '電話或 FPS ID' : 'Phone or FPS ID'}" ${!canEditSelf ? 'disabled' : ''}></label>
+                  </div>
+                  <div class="exp-drawer-actions">
+                    <button type="button" class="text-btn" data-view-person="${esc(m.id)}">${zh ? '檢視個人消費' : 'View spend'}</button>
+                    ${ownerView && m.role !== 'owner' ? `<button type="button" class="danger" data-remove-member="${esc(m.id)}" ${tr.members.length < 2 ? 'disabled' : ''}>${m.uid ? (zh ? '撤銷權限' : 'Kick') : t('Remove')}</button>` : ''}
+                  </div>
+                </div>` : ''}
             </li>`;
         }).join('')}
       </ul>
@@ -1483,10 +2033,12 @@ function membersSheet() {
       ${ownerView ? `
         <div class="exp-add-slot-row">
           <input id="new-member" maxlength="120" placeholder="${zh ? '輸入名稱或 friend@gmail.com' : 'Name or friend@gmail.com'}" aria-label="${esc(t('New member'))}">
-          <button type="button" class="primary" id="add-member" ${tr.members.length >= capMax ? 'disabled' : ''}>${zh ? '新增名額' : t('Add member')}</button>
+          <button type="button" class="primary" id="add-member" ${tr.members.length >= capMax ? 'disabled' : ''}>${zh ? '新增' : 'Add'}</button>
         </div>` : ''}
       <p id="member-msg" class="hint"></p>`,
     onOpen: root => {
+      if (preserveScroll) root.scrollTop = prevScroll;
+
       const syncCapSettings = async patch => {
         if (tr.shareId && window.__tpShareAdmin?.setShareSettings) {
           try { await window.__tpShareAdmin.setShareSettings(tr.id, patch); } catch (err) { toast(err.message); }
@@ -1494,7 +2046,7 @@ function membersSheet() {
           Object.assign(tr, patch);
           saveDb();
         }
-        membersSheet();
+        membersSheet(true);
         renderExpensesTab();
       };
 
@@ -1506,18 +2058,18 @@ function membersSheet() {
       const add = () => {
         const raw = root.querySelector('#new-member').value.trim();
         if (!raw) return sheetError(zh ? '請輸入成員名稱或 Gmail 地址' : 'Enter a member name or @gmail.com address.');
-        if (tr.members.length >= (tr.maxMembers || 6)) return sheetError(zh ? `已達人數上限 (${tr.maxMembers})，請先調高上限。` : `Reached member cap (${tr.maxMembers}). Increase cap first.`);
+        if (tr.members.length >= capMax) return sheetError(zh ? `已達人數上限 (${capMax})，請先調高上限。` : `Reached member cap (${capMax}). Increase cap first.`);
         const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw);
         const email = isEmail ? raw.toLowerCase() : '';
         if (email && tr.members.some(x => x.email && x.email.toLowerCase() === email)) {
           return sheetError(zh ? '此 Gmail 已在名單中。' : 'That email is already in the member list.');
         }
         const name = isEmail ? raw.split('@')[0].slice(0, 40) : raw.slice(0, 40);
-        tr.members.push({ id: uid('m'), name, email, uid: '', role: isEmail ? 'member' : 'guest', updatedAt: Date.now() });
-        if (typeof recordTripActivity === 'function') recordTripActivity(tr, 'member-add', `Added member slot "${name}"${email ? ` (${email})` : ''}`, `新增成員名額「${name}」${email ? ` (${email})` : ''}`);
+        tr.members.push({ id: uid('m'), name, email, uid: '', payme: '', fps: '', role: isEmail ? 'member' : 'guest', updatedAt: Date.now() });
+        if (typeof recordTripActivity === 'function') recordTripActivity(tr, 'member-add', `Added member "${name}"${email ? ` (${email})` : ''}`, `新增成員「${name}」${email ? ` (${email})` : ''}`);
         saveDb();
         if (tr.shareId && window.__tpShareAdmin?.setShareSettings) window.__tpShareAdmin.setShareSettings(tr.id, {}).catch(() => {});
-        membersSheet();
+        membersSheet(true);
         renderExpensesTab();
       };
 
@@ -1525,31 +2077,44 @@ function membersSheet() {
       root.querySelector('#new-member')?.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); add(); } });
 
       root.onchange = ev => {
-        const nameId = ev.target.dataset.memberName;
-        const emailId = ev.target.dataset.memberEmail;
-        if (nameId) {
+        const ds = ev.target.dataset;
+        if (ds.memberName) {
           const v = ev.target.value.trim();
-          const m = tr.members.find(x => x.id === nameId);
+          const m = tr.members.find(x => x.id === ds.memberName);
           if (!v) { ev.target.value = m.name; return sheetError('Enter a member name (1–40 characters).'); }
-          m.name = v;
-          m.updatedAt = Date.now();
-          saveDb();
-          renderExpensesTab();
-          toast('Saved');
-        } else if (emailId && ownerView) {
+          m.name = v; m.updatedAt = Date.now();
+          saveDb(); renderExpensesTab(); toast('Saved');
+        } else if (ds.memberEmail && ownerView) {
           const v = ev.target.value.trim().toLowerCase();
-          const m = tr.members.find(x => x.id === emailId);
+          const m = tr.members.find(x => x.id === ds.memberEmail);
           if (v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return sheetError('Enter a valid Gmail / email address.');
-          m.email = v;
-          m.role = v ? 'member' : 'guest';
-          m.updatedAt = Date.now();
+          m.email = v; m.role = v ? 'member' : 'guest'; m.updatedAt = Date.now();
           saveDb();
           if (tr.shareId && window.__tpShareAdmin?.setShareSettings) window.__tpShareAdmin.setShareSettings(tr.id, {}).catch(() => {});
           toast('Saved');
+        } else if (ds.memberPayme) {
+          const m = tr.members.find(x => x.id === ds.memberPayme);
+          if (m) { m.payme = ev.target.value.trim().slice(0, 200); m.updatedAt = Date.now(); saveDb(); toast('Saved'); }
+        } else if (ds.memberFps) {
+          const m = tr.members.find(x => x.id === ds.memberFps);
+          if (m) { m.fps = ev.target.value.trim().slice(0, 60); m.updatedAt = Date.now(); saveDb(); toast('Saved'); }
         }
       };
 
       root.onclick = async ev => {
+        const setMe = ev.target.closest('[data-set-me]');
+        if (setMe) {
+          ev.stopPropagation();
+          if (typeof setViewerMember === 'function') {
+            const picked = setViewerMember(tr, setMe.dataset.setMe);
+            if (picked) {
+              toast(zh ? `已設定「${picked.name}」為你的身份` : `Set ${picked.name} as you`);
+              membersSheet(true);
+              renderExpensesTab();
+            }
+          }
+          return;
+        }
         const vp = ev.target.closest('[data-view-person]');
         if (vp) {
           EXP_UI.personLens = vp.dataset.viewPerson;
@@ -1558,54 +2123,61 @@ function membersSheet() {
           return;
         }
         const b = ev.target.closest('[data-remove-member]');
-        if (!b) return;
-        const mid = b.dataset.removeMember;
-        const m = tr.members.find(x => x.id === mid);
-        if (!m) return;
+        if (b) {
+          const mid = b.dataset.removeMember;
+          const m = tr.members.find(x => x.id === mid);
+          if (!m) return;
 
-        // Connected Gmail user kick (revokes live Firestore access while preserving financial history if needed)
-        if (m.uid && tr.shareId && window.__tpShareAdmin?.kickSharedMember) {
-          if (!confirm(zh ? `撤銷 ${m.name} (${m.email || ''}) 的即時存取權限？已有分帳紀錄會安全保留。` : `Revoke live trip access for ${m.name} (${m.email || ''})? Approved bill splits will be preserved.`)) return;
-          try {
-            await window.__tpShareAdmin.kickSharedMember(tr.id, mid);
-            membersSheet();
-            renderExpensesTab();
-            toast(zh ? '已撤銷連線權限' : 'Live access revoked');
-          } catch (err) { toast(err.message); }
+          if (m.uid && tr.shareId && window.__tpShareAdmin?.kickSharedMember) {
+            if (!confirm(zh ? `撤銷 ${m.name} (${m.email || ''}) 的即時存取權限？已有分帳紀錄會保留。` : `Revoke live trip access for ${m.name} (${m.email || ''})? Approved splits are preserved.`)) return;
+            try {
+              await window.__tpShareAdmin.kickSharedMember(tr.id, mid);
+              membersSheet(true); renderExpensesTab();
+              toast(zh ? '已撤銷連線權限' : 'Live access revoked');
+            } catch (err) { toast(err.message); }
+            return;
+          }
+
+          const { blockers, resplit } = removalImpact(tr, mid);
+          if (blockers.length) {
+            root.querySelector('#member-msg').innerHTML = `<b class="user-text">${esc(m.name)}</b> ${t('is a payer or has a fixed share in these expenses. Edit them first, then remove:')}<br>${blockers.map(x => `• <span class="user-text">${esc(L(x, 'name'))}</span> (${fmtCur(x.amount, tr.currency)})`).join('<br>')}`;
+            return;
+          }
+          if (!confirm(`${t('Remove')} ${m.name}?` + (resplit.length ? `\n${resplit.length} × ${t('Equal')} → ${t('recalculated')}` : ''))) return;
+          for (const x of resplit) {
+            const ids = Object.keys(x.owed).filter(k => k !== mid);
+            x.owed = equalShares(x.amount, tr.members.filter(mm => ids.includes(mm.id)).map(mm => mm.id));
+          }
+          for (const x of tr.expenses) if (x.paid) delete x.paid[mid];
+          tr.deletedIds = tr.deletedIds || {};
+          tr.deletedIds[mid] = Date.now();
+          tr.members = tr.members.filter(x => x.id !== mid);
+          if (EXP_UI.editingMemberId === mid) EXP_UI.editingMemberId = '';
+          saveDb();
+          membersSheet(true);
+          renderExpensesTab();
+          toast('Deleted');
           return;
         }
-
-        const { blockers, resplit } = removalImpact(tr, mid);
-        if (blockers.length) {
-          root.querySelector('#member-msg').innerHTML = `<b class="user-text">${esc(m.name)}</b> ${t('is a payer or has a fixed share in these expenses. Edit them first, then remove:')}<br>${blockers.map(x => `• <span class="user-text">${esc(L(x, 'name'))}</span> (${fmtCur(x.amount, tr.currency)})`).join('<br>')}`;
-          return;
+        const tog = ev.target.closest('[data-toggle-member]');
+        if (tog && !ev.target.closest('button, input')) {
+          const mid = tog.dataset.toggleMember;
+          EXP_UI.editingMemberId = EXP_UI.editingMemberId === mid ? '' : mid;
+          membersSheet(true);
         }
-        if (!confirm(`${t('Remove')} ${m.name}?` + (resplit.length ? `\n${resplit.length} × ${t('Equal')} → ${t('recalculated')}` : ''))) return;
-        for (const x of resplit) {
-          const ids = Object.keys(x.owed).filter(k => k !== mid);
-          x.owed = equalShares(x.amount, tr.members.filter(mm => ids.includes(mm.id)).map(mm => mm.id));
-        }
-        for (const x of tr.expenses) if (x.paid) delete x.paid[mid];
-        tr.deletedIds = tr.deletedIds || {};
-        tr.deletedIds[mid] = Date.now();
-        tr.members = tr.members.filter(x => x.id !== mid);
-        saveDb();
-        membersSheet();
-        renderExpensesTab();
-        toast('Deleted');
       };
     }
   });
 }
 
-/* ---------- Settle Up Sheet (Aligned Tabular Summary, Dual-Currency HKD, Partial Pay & PayMe/FPS/Gmail) ---------- */
+/* ---------- Settle Up Sheet (Precision Table, PayMe/FPS Quick Actions & Per-Person Statements) ---------- */
 const csvCell = v => { const x = String(v ?? ''); return /[",\n]/.test(x) || /^[=+\-@]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
 function exportCostsCsv() {
   const tr = trip(), dayIdx = id => tr.days.findIndex(d => d.id === id);
   const head = ['Date', 'Title', 'Status', 'Category', 'Amount', 'Currency', 'Original amount', 'Original currency', 'Rate', 'Split', ...tr.members.map(m => `Paid: ${m.name}`), ...tr.members.map(m => `Share: ${m.name}`)];
   const rows = [...tr.expenses].sort((a, b) => (a.created || 0) - (b.created || 0)).map(e => {
     const di = dayIdx(e.dayId);
-    return [di >= 0 ? tr.days[di].date : '', e.name, e.status || 'approved', e.category, (e.amount / 100).toFixed(2), tr.currency, e.orig ? e.orig.amount : '', e.orig ? e.orig.cur : '', e.orig ? e.orig.rate : '', e.mode || 'equal',
+    return [di >= 0 ? tr.days[di].date : '', e.name, e.status || 'approved', normCat(e.category), (e.amount / 100).toFixed(2), tr.currency, e.orig ? e.orig.amount : '', e.orig ? e.orig.cur : '', e.orig ? e.orig.rate : '', e.mode || 'equal',
       ...tr.members.map(m => ((e.paid?.[m.id] || 0) / 100).toFixed(2)), ...tr.members.map(m => ((e.owed?.[m.id] || 0) / 100).toFixed(2))];
   });
   for (const st of tr.settlements || []) {
@@ -1614,11 +2186,34 @@ function exportCostsCsv() {
   download(`${slug(tr.name)}-costs.csv`, '\ufeff' + [head, ...rows].map(r => r.map(csvCell).join(',')).join('\n'), 'text/csv');
 }
 
-function buildSettlementSummaryText(tr, sum, tx, hkdRate) {
+function buildSettlementSummaryText(tr, sum, tx, hkdRate, scopeMemberId = 'all') {
   const zh = isZh();
   const toHkdStr = cents => (tr.currency !== 'HKD' && hkdRate > 0)
     ? ` (≈ ${fmtCur(Math.round(cents * hkdRate), 'HKD')})`
     : '';
+
+  if (scopeMemberId && scopeMemberId !== 'all') {
+    const person = sum.find(r => r.id === scopeMemberId);
+    if (person) {
+      const pTx = tx.filter(x => x.from === person.id || x.to === person.id);
+      const lines = [
+        zh ? `【${L(tr, 'name')} — ${person.name} 個人結算明細】` : `[${L(tr, 'name')} — Personal Statement: ${person.name}]`,
+        `${zh ? '個人消費' : 'Consumed'}: ${fmtCur(person.share, tr.currency)}${toHkdStr(person.share)}`,
+        `${zh ? '已代墊' : 'Paid out'}: ${fmtCur(person.paid, tr.currency)}${toHkdStr(person.paid)}`,
+        `${person.net >= 0 ? (zh ? '淨應收' : 'Gets back') : (zh ? '淨應付' : 'Owes')}: ${fmtCur(Math.abs(person.net), tr.currency)}${toHkdStr(Math.abs(person.net))}`
+      ];
+      if (pTx.length) {
+        lines.push('', zh ? '轉帳指示：' : 'Transfers:');
+        pTx.forEach(x => {
+          const creditor = tr.members.find(m => m.id === x.to);
+          const extra = [creditor?.payme ? `PayMe: ${creditor.payme}` : '', creditor?.fps ? `FPS: ${creditor.fps}` : ''].filter(Boolean).join(' · ');
+          lines.push(`→ ${memberName(tr, x.from)} → ${memberName(tr, x.to)}: ${fmtCur(x.amount, tr.currency)}${toHkdStr(x.amount)}${extra ? ` (${extra})` : ''}`);
+        });
+      }
+      return lines.join('\n');
+    }
+  }
+
   const lines = [
     zh ? `【${L(tr, 'name')} — 開支結算明細】` : `[${L(tr, 'name')} — Expense Settlement Summary]`,
     `${zh ? '已批核總開支' : 'Approved total'}: ${fmtCur(tripTotal(tr), tr.currency)}${toHkdStr(tripTotal(tr))}`,
@@ -1637,17 +2232,19 @@ function buildSettlementSummaryText(tr, sum, tx, hkdRate) {
   return lines.join('\n');
 }
 
-function settleSheet() {
+function settleSheet(preserveScroll = false) {
   const tr = trip();
   if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
+  const prevScroll = preserveScroll ? ($('#sheet-body')?.scrollTop || 0) : 0;
   const zh = isZh();
   const ownerView = typeof isTripOwner === 'function' ? isTripOwner(tr) : true;
   const requireApproval = typeof needsExpenseApproval === 'function' && needsExpenseApproval(tr);
-  const viewer = typeof currentViewerMember === 'function' ? currentViewerMember(tr) : tr.members[0];
+  const viewer = typeof currentViewerMember === 'function' ? currentViewerMember(tr) : null;
   const net = balances(tr), tx = simplifyDebts(net), sum = memberSummary(tr), log = tr.settlements || [];
   const pendingLogs = log.filter(s => s.status === 'pending');
   const approvedLogs = log.filter(s => setApproved(s));
   const cachedHkd = tr.currency !== 'HKD' && typeof fxLast === 'function' ? fxLast(tr.currency, 'HKD')?.rate || 0 : 0;
+  const scopeId = (EXP_UI.settleScope !== 'all' && tr.members.some(m => m.id === EXP_UI.settleScope)) ? EXP_UI.settleScope : 'all';
 
   openSheet({
     title: t('Settle up'),
@@ -1659,7 +2256,7 @@ function settleSheet() {
           <ul class="exp-transfer-list">
             ${pendingLogs.map(s => {
               const canConfirm = ownerView || (viewer && viewer.id === s.to);
-              return `<li class="exp-transfer-card">
+              return `<li class="exp-transfer-row">
                 <div class="exp-tx-top">
                   <span class="user-text">${esc(memberName(tr, s.from))} → ${esc(memberName(tr, s.to))}${s.method ? ` · ${esc(s.method)}` : ''}</span>
                   <b>${fmtCur(s.amount, tr.currency)}</b>
@@ -1667,9 +2264,9 @@ function settleSheet() {
                 <div class="exp-tx-btns">
                   <small class="muted">${esc(s.submittedBy || (zh ? '等待確認' : 'Awaiting confirmation'))}</small>
                   ${canConfirm ? `
-                    <span>
+                    <span class="exp-tx-btn-pair">
                       <button type="button" class="danger" data-reject-pay="${esc(s.id)}">${zh ? '退回' : 'Decline'}</button>
-                      <button type="button" class="primary" data-confirm-pay="${esc(s.id)}">${zh ? '確認收妥' : 'Confirm received'}</button>
+                      <button type="button" class="primary" data-confirm-pay="${esc(s.id)}">${zh ? '確認收妥' : 'Confirm'}</button>
                     </span>` : ''}
                 </div>
               </li>`;
@@ -1677,14 +2274,14 @@ function settleSheet() {
           </ul>
         </div>` : ''}
 
-      <h3 class="exp-sec-h">${zh ? `每人實付 vs 個人消費 (${tr.currency})` : `Per-person balance sheet (${tr.currency})`}</h3>
+      <h3 class="exp-sec-h">${zh ? `每人實付與消費 (${tr.currency})` : `Balance sheet (${tr.currency})`}</h3>
       <div class="exp-table-wrap">
         <table class="sum-table">
           <thead>
             <tr>
               <th>${zh ? '成員' : 'Member'}</th>
               <th class="num">${t('Paid')}</th>
-              <th class="num">${zh ? '個人消費' : t('Share')}</th>
+              <th class="num">${zh ? '消費' : t('Share')}</th>
               <th class="num">${t('Balance')}</th>
             </tr>
           </thead>
@@ -1700,44 +2297,61 @@ function settleSheet() {
         </table>
       </div>
 
-      <h3 class="exp-sec-h">${zh ? '建議最少次數找數轉帳' : t('Transfers')}</h3>
-      ${tx.length ? `<ul class="exp-transfer-list">${tx.map((x, i) => {
+      <h3 class="exp-sec-h">${zh ? '建議轉帳' : t('Transfers')}</h3>
+      ${tx.length ? `<ul class="exp-ios-group exp-transfer-list">${tx.map((x, i) => {
         const hkdEcho = cachedHkd > 0 ? ` · ≈ ${fmtCur(Math.round(x.amount * cachedHkd), 'HKD')}` : '';
-        return `<li class="exp-transfer-card">
+        const creditor = tr.members.find(m => m.id === x.to);
+        const paymeUrl = creditor?.payme && /^https?:\/\//i.test(creditor.payme) ? creditor.payme : '';
+        return `<li class="exp-transfer-row">
           <div class="exp-tx-top">
-            <span class="user-text"><strong>${esc(memberName(tr, x.from))}</strong> → <strong>${esc(memberName(tr, x.to))}</strong></span>
+            <span class="user-text"><strong>${esc(memberName(tr, x.from))}</strong> <em class="exp-arrow">→</em> <strong>${esc(memberName(tr, x.to))}</strong></span>
             <b>${fmtCur(x.amount, tr.currency)}<small class="muted" data-hkd-echo="${x.amount}">${esc(hkdEcho)}</small></b>
           </div>
           <div class="exp-tx-btns">
-            <button type="button" data-wa-tx="${i}">WhatsApp / PayMe</button>
-            <button type="button" class="primary" data-pay="${i}">${requireApproval ? (zh ? '標記已付（待確認）' : 'Mark paid') : t('Mark paid')}</button>
+            <span class="exp-tx-btn-pair">
+              ${paymeUrl ? `<a class="btn exp-mini-btn" href="${esc(paymeUrl)}" target="_blank" rel="noopener">PayMe</a>` : ''}
+              ${creditor?.fps ? `<button type="button" class="exp-mini-btn" data-copy-fps="${esc(creditor.fps)}">FPS ${esc(creditor.fps)}</button>` : ''}
+              <button type="button" class="exp-mini-btn" data-wa-tx="${i}">WhatsApp</button>
+            </span>
+            <button type="button" class="primary exp-mini-btn" data-pay="${i}">${requireApproval ? (zh ? '已付（待確認）' : 'Mark paid') : t('Mark paid')}</button>
           </div>
         </li>`;
-      }).join('')}</ul>` : `<p class="muted">${t('All settled')}</p>`}
+      }).join('')}</ul>` : `<p class="muted exp-settled-note">✓ ${t('All settled')}</p>`}
+
+      <div class="exp-share-statement">
+        <div class="exp-stmt-head">
+          <h3 class="exp-sec-h">${zh ? '分享明細' : 'Share statement'}</h3>
+          <select id="settle-scope" class="exp-scope-sel" aria-label="${zh ? '明細對象' : 'Statement recipient'}">
+            <option value="all" ${scopeId === 'all' ? 'selected' : ''}>${zh ? '全團總明細' : 'Full group'}</option>
+            ${tr.members.map(m => `<option value="${esc(m.id)}" ${scopeId === m.id ? 'selected' : ''}>${esc(m.name)} ${zh ? '個人明細' : 'only'}</option>`).join('')}
+          </select>
+        </div>
+        <div class="pair exp-keep-2col">
+          <button type="button" id="settle-wa-all">${zh ? 'WhatsApp 傳送' : 'WhatsApp'}</button>
+          <button type="button" id="settle-gmail-all">${zh ? 'Gmail 傳送' : 'Gmail'}</button>
+        </div>
+      </div>
 
       ${tr.members.length >= 2 ? `
-        <section class="split exp-custom-pay">
-          <h3>${zh ? '記錄自訂／部份找數金額 (PayMe / FPS / 現金)' : 'Record custom / partial payment'}</h3>
-          <div class="pair exp-keep-2col">
-            <label>${zh ? '付款人' : 'From'}<select id="cp-from">${tr.members.map(m => `<option value="${esc(m.id)}" ${tx[0]?.from === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
-            <label>${zh ? '收款人' : 'To'}<select id="cp-to">${tr.members.map(m => `<option value="${esc(m.id)}" ${(tx[0]?.to || tr.members[0]?.id) === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
+        <details class="more exp-more-pay">
+          <summary>${zh ? '記錄自訂／部份找數 (PayMe / FPS / 現金)' : 'Record custom / partial payment'}</summary>
+          <div class="split exp-custom-pay">
+            <div class="pair exp-keep-2col">
+              <label><span>${zh ? '付款人' : 'From'}</span><select id="cp-from">${tr.members.map(m => `<option value="${esc(m.id)}" ${tx[0]?.from === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
+              <label><span>${zh ? '收款人' : 'To'}</span><select id="cp-to">${tr.members.map(m => `<option value="${esc(m.id)}" ${(tx[0]?.to || tr.members[0]?.id) === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
+            </div>
+            <div class="pair exp-keep-2col">
+              <label><span>${t('Amount')} (${esc(tr.currency)})</span><input id="cp-amt" class="exp-num-right" type="number" min="0" step="${curDecimals(tr.currency) === 0 ? '1' : '.01'}" inputmode="decimal" value="${tx[0] ? +(tx[0].amount / 100).toFixed(curDecimals(tr.currency)) : ''}"></label>
+              <label><span>${zh ? '方式' : 'Method'}</span><select id="cp-method"><option value="PayMe">PayMe</option><option value="FPS">FPS 轉數快</option><option value="Cash">${zh ? '現金 Cash' : 'Cash'}</option></select></label>
+            </div>
+            <button type="button" class="primary wide" id="cp-submit">${requireApproval ? (zh ? '提交找數紀錄（待確認）' : 'Submit for confirmation') : (zh ? '記錄找數款項' : 'Record payment')}</button>
           </div>
-          <div class="pair exp-keep-2col">
-            <label>${t('Amount')} (${esc(tr.currency)})<input id="cp-amt" class="exp-num-right" type="number" min="0" step="${curDecimals(tr.currency) === 0 ? '1' : '.01'}" inputmode="decimal" value="${tx[0] ? +(tx[0].amount / 100).toFixed(curDecimals(tr.currency)) : ''}"></label>
-            <label>${zh ? '方式' : 'Method'}<select id="cp-method"><option value="PayMe">PayMe</option><option value="FPS">FPS 轉數快</option><option value="Cash">${zh ? '現金 Cash' : 'Cash'}</option></select></label>
-          </div>
-          <button type="button" class="primary wide" id="cp-submit">${requireApproval ? (zh ? '提交找數紀錄（待確認）' : 'Submit payment for confirmation') : (zh ? '記錄找數款項' : 'Record payment')}</button>
-        </section>` : ''}
-
-      <div class="pair exp-keep-2col">
-        <button type="button" id="settle-wa-all">${zh ? 'WhatsApp 傳送總明細' : 'WhatsApp summary'}</button>
-        <button type="button" id="settle-gmail-all">${zh ? 'Gmail 傳送每人明細' : 'Gmail statement'}</button>
-      </div>
+        </details>` : ''}
 
       ${approvedLogs.length ? `
         <h3 class="exp-sec-h">${t('Payments')}</h3>
-        <ul class="exp-transfer-list">${[...approvedLogs].reverse().map(x => `
-          <li class="exp-transfer-card is-compact">
+        <ul class="exp-ios-group exp-transfer-list">${[...approvedLogs].reverse().map(x => `
+          <li class="exp-transfer-row is-compact">
             <div class="exp-tx-top">
               <span class="user-text">${esc(memberName(tr, x.from))} → ${esc(memberName(tr, x.to))}${x.method ? ` · ${esc(x.method)}` : ''} · ${esc(fmtDate(new Date(x.created).toISOString().slice(0, 10), { day: 'numeric', month: 'short' }))}</span>
               <span><b>${fmtCur(x.amount, tr.currency)}</b> ${ownerView ? `<button type="button" class="text-btn" data-undo="${esc(x.id)}">${t('Undo')}</button>` : ''}</span>
@@ -1746,6 +2360,9 @@ function settleSheet() {
 
       <button type="button" class="text-btn" id="csv" ${tr.expenses.length ? '' : 'disabled'}>${t('Export CSV')}</button>`,
     onOpen: root => {
+      if (preserveScroll) root.scrollTop = prevScroll;
+      window.__tpExpenseBridge?.applyYumeHeart?.();
+
       let liveHkdRate = cachedHkd;
       if (tr.currency !== 'HKD' && !liveHkdRate && typeof fxLive === 'function') {
         fxLive(tr.currency, 'HKD').then(r => {
@@ -1758,18 +2375,26 @@ function settleSheet() {
         });
       }
 
+      const scopeSel = root.querySelector('#settle-scope');
+      if (scopeSel) scopeSel.onchange = ev => { EXP_UI.settleScope = ev.target.value; };
+
       root.querySelector('#csv').onclick = exportCostsCsv;
       root.querySelector('#settle-wa-all').onclick = () => {
-        const text = buildSettlementSummaryText(tr, sum, tx, liveHkdRate);
+        const sc = scopeSel?.value || 'all';
+        const text = buildSettlementSummaryText(tr, sum, tx, liveHkdRate, sc);
         if (typeof composeExternalMessage === 'function') composeExternalMessage('whatsapp', { body: text });
       };
       root.querySelector('#settle-gmail-all').onclick = () => {
-        const text = buildSettlementSummaryText(tr, sum, tx, liveHkdRate);
-        const emails = tr.members.map(m => m.email).filter(Boolean).join(',');
+        const sc = scopeSel?.value || 'all';
+        const text = buildSettlementSummaryText(tr, sum, tx, liveHkdRate, sc);
+        const targetMember = sc !== 'all' ? tr.members.find(m => m.id === sc) : null;
+        const emails = targetMember ? (targetMember.email || '') : tr.members.map(m => m.email).filter(Boolean).join(',');
         if (typeof composeExternalMessage === 'function') {
           composeExternalMessage('gmail', {
             to: emails,
-            subject: zh ? `${L(tr, 'name')} — 開支結算明細` : `${L(tr, 'name')} — Expense Settlement`,
+            subject: targetMember
+              ? (zh ? `${L(tr, 'name')} — ${targetMember.name} 個人結算明細` : `${L(tr, 'name')} — ${targetMember.name} Settlement`)
+              : (zh ? `${L(tr, 'name')} — 開支結算明細` : `${L(tr, 'name')} — Expense Settlement`),
             body: text
           });
         }
@@ -1789,6 +2414,7 @@ function settleSheet() {
           amount: amt,
           method,
           status: requireApproval ? 'pending' : 'approved',
+          ...(!requireApproval ? { approvedByUid: (typeof SYNC !== 'undefined' && SYNC.user?.uid) || 'owner' } : {}),
           submittedBy: actorTag(),
           created: Date.now(),
           updatedAt: Date.now()
@@ -1797,27 +2423,39 @@ function settleSheet() {
           recordTripActivity(tr, 'settle-add', `${memberName(tr, from)} marked ${fmtCur(amt, tr.currency)} paid to ${memberName(tr, to)} (${method})`, `${memberName(tr, from)} 標記已向 ${memberName(tr, to)} 支付 ${fmtCur(amt, tr.currency)} (${method})`);
         }
         saveDb();
-        settleSheet();
+        settleSheet(true);
         renderExpensesTab();
         toast(requireApproval ? (zh ? '已提交找數紀錄，待確認' : 'Payment submitted for confirmation') : 'Saved');
       });
 
       root.onclick = ev => {
+        const fpsBtn = ev.target.closest('[data-copy-fps]');
+        if (fpsBtn) {
+          copyTextWithToast(fpsBtn.dataset.copyFps, zh ? `已複製 FPS：${fpsBtn.dataset.copyFps}` : `Copied FPS: ${fpsBtn.dataset.copyFps}`);
+          return;
+        }
         const waBtn = ev.target.closest('[data-wa-tx]');
         if (waBtn) {
           const x = tx[Number(waBtn.dataset.waTx)];
           if (!x) return;
           const hkdPart = liveHkdRate > 0 ? ` (≈ ${fmtCur(Math.round(x.amount * liveHkdRate), 'HKD')})` : '';
+          const creditor = tr.members.find(m => m.id === x.to);
+          const extra = [creditor?.payme ? `PayMe: ${creditor.payme}` : '', creditor?.fps ? `FPS: ${creditor.fps}` : ''].filter(Boolean).join(' · ');
           const msg = zh
-            ? `Hi ${memberName(tr, x.from)}，「${L(tr, 'name')}」開支結算：請透過 PayMe / FPS 轉帳 ${fmtCur(x.amount, tr.currency)}${hkdPart} 予 ${memberName(tr, x.to)}，謝謝！`
-            : `Hi ${memberName(tr, x.from)}, for "${L(tr, 'name')}": please settle ${fmtCur(x.amount, tr.currency)}${hkdPart} to ${memberName(tr, x.to)} via PayMe / FPS. Thanks!`;
+            ? `Hi ${memberName(tr, x.from)}，「${L(tr, 'name')}」開支結算：請轉帳 ${fmtCur(x.amount, tr.currency)}${hkdPart} 予 ${memberName(tr, x.to)}${extra ? `（${extra}）` : ''}，謝謝！`
+            : `Hi ${memberName(tr, x.from)}, for "${L(tr, 'name')}": please settle ${fmtCur(x.amount, tr.currency)}${hkdPart} to ${memberName(tr, x.to)}${extra ? ` (${extra})` : ''}. Thanks!`;
           if (typeof composeExternalMessage === 'function') composeExternalMessage('whatsapp', { body: msg });
           return;
         }
         const conf = ev.target.closest('[data-confirm-pay]');
         if (conf) {
           const s = (tr.settlements || []).find(x => x.id === conf.dataset.confirmPay);
-          if (s) { s.status = 'approved'; s.updatedAt = Date.now(); saveDb(); settleSheet(); renderExpensesTab(); toast('Saved'); }
+          if (s) {
+            s.status = 'approved';
+            s.approvedByUid = (typeof SYNC !== 'undefined' && SYNC.user?.uid) || 'owner';
+            s.updatedAt = Date.now();
+            saveDb(); settleSheet(true); renderExpensesTab(); toast('Saved');
+          }
           return;
         }
         const rejP = ev.target.closest('[data-reject-pay]');
@@ -1825,9 +2463,7 @@ function settleSheet() {
           tr.deletedIds = tr.deletedIds || {};
           tr.deletedIds[rejP.dataset.rejectPay] = Date.now();
           tr.settlements = (tr.settlements || []).filter(x => x.id !== rejP.dataset.rejectPay);
-          saveDb();
-          settleSheet();
-          renderExpensesTab();
+          saveDb(); settleSheet(true); renderExpensesTab();
           return;
         }
         const p = ev.target.closest('[data-pay]'), u = ev.target.closest('[data-undo]');
@@ -1840,6 +2476,7 @@ function settleSheet() {
             amount: x.amount,
             method: 'PayMe/FPS',
             status: requireApproval ? 'pending' : 'approved',
+            ...(!requireApproval ? { approvedByUid: (typeof SYNC !== 'undefined' && SYNC.user?.uid) || 'owner' } : {}),
             submittedBy: actorTag(),
             created: Date.now(),
             updatedAt: Date.now()
@@ -1850,7 +2487,7 @@ function settleSheet() {
           tr.settlements = (tr.settlements || []).filter(x => x.id !== u.dataset.undo);
         } else return;
         saveDb();
-        settleSheet();
+        settleSheet(true);
         renderExpensesTab();
         toast('Saved');
       };

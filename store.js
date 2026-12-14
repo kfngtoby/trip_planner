@@ -325,16 +325,78 @@ function sanitizeTrip(tr) {
     name: String(m.name || 'Member').trim().slice(0, 40) || 'Member',
     email: String(m.email || '').trim().toLowerCase().slice(0, 120),
     uid: String(m.uid || '').trim().slice(0, 128),
+    payme: safeUrl(m.payme) || String(m.payme || '').trim().slice(0, 200),
+    fps: String(m.fps || '').trim().slice(0, 60),
     role: m.role === 'owner' || (!m.role && idx === 0 && tr.shareOwnerUid && m.uid === tr.shareOwnerUid)
       ? 'owner'
       : (m.role === 'member' || m.uid || m.email ? 'member' : 'guest')
   }));
-  if (!tr.members.length) tr.members = [{ id: uid('m'), name: 'You', email: '', uid: '', role: 'owner' }];
+  if (!tr.members.length) tr.members = [{ id: uid('m'), name: 'You', email: '', uid: '', payme: '', fps: '', role: 'owner' }];
   const rawCap = Number(tr.maxMembers);
   tr.maxMembers = Number.isFinite(rawCap) ? Math.min(20, Math.max(2, Math.max(tr.members.length, Math.round(rawCap)))) : Math.min(20, Math.max(6, tr.members.length));
+  const rawBudget = Number(tr.budget);
+  tr.budget = Number.isFinite(rawBudget) && rawBudget > 0 ? Math.round(rawBudget) : 0;
   tr.joinLocked = Boolean(tr.joinLocked);
   tr.whitelistOnly = Boolean(tr.whitelistOnly);
-  if (!Array.isArray(tr.settlements)) tr.settlements = [];
+
+  const cleanCentsMap = obj => {
+    const out = {};
+    if (!obj || typeof obj !== 'object') return out;
+    for (const [k, v] of Object.entries(obj)) {
+      const n = Math.round(Number(v));
+      if (k && Number.isFinite(n) && n > 0) out[String(k).slice(0, 80)] = n;
+    }
+    return out;
+  };
+  const validStatuses = new Set(['approved', 'pending', 'pending_edit', 'pending_delete', 'rejected']);
+  const validModes = new Set(['equal', 'exact', 'percent', 'shares']);
+  tr.expenses = tr.expenses.filter(e => e && typeof e === 'object').map(e => {
+    const amt = Math.round(Number(e.amount));
+    if (!Number.isFinite(amt) || amt <= 0) return null;
+    const paid = cleanCentsMap(e.paid);
+    const owed = cleanCentsMap(e.owed);
+    const next = {
+      ...e,
+      id: String(e.id || uid('e')).slice(0, 80),
+      name: String(e.name || 'Expense').trim().slice(0, 160) || 'Expense',
+      amount: amt,
+      category: normExpenseCat(e.category),
+      dayId: String(e.dayId || '').slice(0, 80),
+      note: String(e.note || '').trim().slice(0, 200),
+      spotId: String(e.spotId || '').slice(0, 80),
+      mode: validModes.has(e.mode) ? e.mode : 'equal',
+      status: validStatuses.has(e.status) ? e.status : 'approved',
+      paid,
+      owed,
+      created: Number.isFinite(Number(e.created)) ? Number(e.created) : Date.now(),
+      updatedAt: Number.isFinite(Number(e.updatedAt)) ? Number(e.updatedAt) : Number(e.created) || Date.now()
+    };
+    if (e.orig && typeof e.orig === 'object') {
+      const oa = Number(e.orig.amount), or = Number(e.orig.rate);
+      if (Number.isFinite(oa) && oa > 0 && Number.isFinite(or) && or > 0 && e.orig.cur) {
+        next.orig = { amount: oa, cur: String(e.orig.cur).toUpperCase().slice(0, 5), rate: or, date: String(e.orig.date || '').slice(0, 20), manual: Boolean(e.orig.manual) };
+      } else delete next.orig;
+    }
+    return next;
+  }).filter(Boolean);
+
+  const validSetStatuses = new Set(['approved', 'pending']);
+  tr.settlements = (Array.isArray(tr.settlements) ? tr.settlements : []).filter(s => s && typeof s === 'object').map(s => {
+    const amt = Math.round(Number(s.amount));
+    if (!Number.isFinite(amt) || amt <= 0 || !s.from || !s.to) return null;
+    return {
+      ...s,
+      id: String(s.id || uid('s')).slice(0, 80),
+      from: String(s.from).slice(0, 80),
+      to: String(s.to).slice(0, 80),
+      amount: amt,
+      method: String(s.method || '').trim().slice(0, 40),
+      status: validSetStatuses.has(s.status) ? s.status : 'approved',
+      created: Number.isFinite(Number(s.created)) ? Number(s.created) : Date.now(),
+      updatedAt: Number.isFinite(Number(s.updatedAt)) ? Number(s.updatedAt) : Number(s.created) || Date.now()
+    };
+  }).filter(Boolean);
+
   if (!Array.isArray(tr.activity)) tr.activity = [];
   else if (tr.activity.length > 40) tr.activity = tr.activity.slice(0, 40);
   if (!tr.deletedIds || typeof tr.deletedIds !== 'object' || Array.isArray(tr.deletedIds)) tr.deletedIds = {};
@@ -506,6 +568,19 @@ function setL(o, f, val) {
 }
 const hasCoords = s => Number.isFinite(s.lat) && Number.isFinite(s.lon);
 const memberName = (trip, id) => trip.members.find(m => m.id === id)?.name || '(removed)';
+const normExpenseCat = cat => {
+  const s = String(cat || '').trim();
+  if (EXPENSE_CATS.includes(s)) return s;
+  const hit = EXPENSE_CATS.find(c => c.toLowerCase() === s.toLowerCase());
+  if (hit) return hit;
+  if (/hotel|stay|lodg|ryokan|hostel|airbnb/i.test(s)) return 'Accommodation';
+  if (/flight|air|plane/i.test(s)) return 'Flights';
+  if (/train|rail|bus|taxi|subway|metro|metro|transit|jr|uber/i.test(s)) return 'Transport';
+  if (/food|din|meal|ramen|cafe|coffee|drink|bar|sushi|izakaya|restaurant/i.test(s)) return 'Food';
+  if (/shop|souvenir|cloth|fashion|gift/i.test(s)) return 'Shopping';
+  if (/sight|ticket|museum|temple|shrine|park|tour|activit/i.test(s)) return 'Attractions';
+  return 'Other';
+};
 const isApprovedExpense = e => !e || !e.status || e.status === 'approved' || e.status === 'pending_edit' || e.status === 'pending_delete';
 const isApprovedSettlement = s => !s || !s.status || s.status === 'approved';
 const tripTotal = trip => trip.expenses.reduce((n, e) => isApprovedExpense(e) ? n + e.amount : n, 0);
@@ -523,8 +598,6 @@ function balances(tr) {
   }
   return net;
 }
-function renderExpensesTab() {}
-function expenseForm() {}
 
 /* ---------- Google Maps links ---------- */
 // Opens the place listing (reviews, hours, photos), not just a bare pin.

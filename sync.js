@@ -76,12 +76,35 @@ function extractShareCode(raw) {
 /* ---------- Roles, Gmail Identity & Activity Helpers ---------- */
 function isTripOwner(tr) {
   if (!tr) return false;
-  if (!tr.shareId || !tr.shareOwnerUid) return true;
+  if (!tr.shareId) return true;
+  if (!tr.shareOwnerUid) return false;
   return Boolean(SYNC.user && tr.shareOwnerUid === SYNC.user.uid);
 }
 
 const isReadOnlyViewer = tr => !!(tr && tr.shareId && tr.shareMode === 'view' && !isTripOwner(tr));
 const needsExpenseApproval = tr => !!(tr && tr.shareId && !isTripOwner(tr));
+
+const VIEWER_MEMBER_KEY = 'tp_viewer_member_v1';
+function getViewerChoiceMap() {
+  try { return JSON.parse(localStorage.getItem(VIEWER_MEMBER_KEY) || '{}'); } catch { return {}; }
+}
+function viewerChoiceKey(tripId) {
+  return `${SYNC.user?.uid || 'local'}:${tripId}`;
+}
+function getSavedViewerMemberId(tripId) {
+  if (!tripId) return '';
+  const map = getViewerChoiceMap();
+  return String(map[viewerChoiceKey(tripId)] || map[`local:${tripId}`] || '');
+}
+function memberMatchesDisplayName(memberNameStr, displayNameStr, emailStr) {
+  const mn = String(memberNameStr || '').trim().toLowerCase();
+  if (!mn) return false;
+  const dn = String(displayNameStr || '').trim().toLowerCase();
+  const handle = String(emailStr || '').split('@')[0].trim().toLowerCase();
+  if (dn && (mn === dn || dn.split(/\s+/)[0] === mn || mn.split(/\s+/)[0] === dn)) return true;
+  if (handle && mn === handle) return true;
+  return false;
+}
 
 function currentActorInfo() {
   if (SYNC.user) {
@@ -94,6 +117,9 @@ function currentActorInfo() {
 
 function currentViewerMember(tr) {
   if (!tr || !Array.isArray(tr.members) || !tr.members.length) return null;
+  // 1. Explicit per-trip saved user choice takes priority if user switched off a mis-bound slot
+  const savedId = getSavedViewerMemberId(tr.id);
+  const bySaved = savedId && tr.members.find(m => m.id === savedId);
   if (SYNC.user) {
     const email = String(SYNC.user.email || '').trim().toLowerCase();
     const byUid = tr.members.find(m => m.uid && m.uid === SYNC.user.uid);
@@ -102,27 +128,76 @@ function currentViewerMember(tr) {
       const byEmail = tr.members.find(m => m.email && m.email.toLowerCase() === email);
       if (byEmail) return byEmail;
     }
+    if (bySaved) return bySaved;
+    const byName = tr.members.find(m => !m.uid && memberMatchesDisplayName(m.name, SYNC.user.displayName, email));
+    if (byName) return byName;
+  } else if (bySaved) {
+    return bySaved;
   }
-  return tr.members.find(m => m.role === 'owner') || tr.members[0];
+  if (tr.members.length === 1) return tr.members[0];
+  const byPlaceholder = tr.members.find(m => /^(you|你|me|我)$/i.test(String(m.name || '').trim()));
+  if (byPlaceholder) return byPlaceholder;
+  const byOwner = tr.members.find(m => m.role === 'owner' && (!tr.shareId || !m.uid || (SYNC.user && m.uid === SYNC.user.uid)));
+  if (byOwner && tr.members.every(m => !m.uid) && tr.shareId && SYNC.user && tr.shareOwnerUid === SYNC.user.uid) return byOwner;
+  return null;
+}
+
+function setViewerMember(tr, memberId) {
+  if (!tr || !Array.isArray(tr.members)) return null;
+  const target = tr.members.find(m => m.id === memberId);
+  if (!target) return null;
+  try {
+    const map = getViewerChoiceMap();
+    map[viewerChoiceKey(tr.id)] = target.id;
+    map[`local:${tr.id}`] = target.id;
+    localStorage.setItem(VIEWER_MEMBER_KEY, JSON.stringify(map));
+  } catch {}
+  if (SYNC.user) {
+    const email = String(SYNC.user.email || '').trim().toLowerCase();
+    const owner = isTripOwner(tr);
+    // Cleanly release any previous slot that held this user's UID (repairs legacy slot-0 hijack)
+    const prev = tr.members.find(m => m.id !== target.id && m.uid && m.uid === SYNC.user.uid);
+    if (prev && (!target.uid || target.uid === SYNC.user.uid)) {
+      prev.uid = '';
+      if (prev.email && prev.email.toLowerCase() === email) prev.email = '';
+      if (prev.role === 'owner') prev.role = 'guest';
+      prev.updatedAt = Date.now();
+    }
+    if (!target.uid || target.uid === SYNC.user.uid) {
+      target.uid = SYNC.user.uid;
+      if (email) target.email = email;
+      if (owner) target.role = 'owner';
+      else if (target.role !== 'owner') target.role = 'member';
+      target.updatedAt = Date.now();
+      if (typeof saveDb === 'function') saveDb();
+    }
+  }
+  return target;
 }
 
 function bindOwnerGmailSlot(tr) {
   if (!tr || !SYNC.user || !isTripOwner(tr)) return;
   const email = String(SYNC.user.email || '').trim().toLowerCase();
   const disp = String(SYNC.user.displayName || email.split('@')[0] || '').trim().slice(0, 40);
-  let slot = tr.members.find(m => m.uid === SYNC.user.uid)
+  const savedId = getSavedViewerMemberId(tr.id);
+  const slot = tr.members.find(m => m.uid === SYNC.user.uid)
     || (email && tr.members.find(m => m.email && m.email.toLowerCase() === email))
-    || tr.members.find(m => m.role === 'owner')
-    || tr.members[0];
+    || (savedId && tr.members.find(m => m.id === savedId && (!m.uid || m.uid === SYNC.user.uid)))
+    || tr.members.find(m => m.role === 'owner' && (!m.uid || m.uid === SYNC.user.uid))
+    || tr.members.find(m => !m.uid && memberMatchesDisplayName(m.name, disp, email))
+    || tr.members.find(m => !m.uid && /^(you|你|owner|建立者)$/i.test(String(m.name || '').trim()))
+    || (tr.members.length === 1 && !tr.members[0].uid ? tr.members[0] : null);
   if (!slot) {
-    slot = { id: uid('m'), name: disp || 'Owner', email, uid: SYNC.user.uid, role: 'owner' };
-    tr.members.unshift(slot);
-  } else {
-    slot.uid = SYNC.user.uid;
-    if (email) slot.email = email;
-    slot.role = 'owner';
-    if (disp && /^(you|你|owner|建立者)$/i.test(slot.name.trim())) slot.name = disp;
+    // Do NOT hijack an unrelated named member (e.g. Kiko at index 0) — let the user pick "This is me".
+    if (!tr.members.length) {
+      tr.members.unshift({ id: uid('m'), name: disp || 'Owner', email, uid: SYNC.user.uid, role: 'owner' });
+    }
+    return;
   }
+  slot.uid = SYNC.user.uid;
+  if (email) slot.email = email;
+  slot.role = 'owner';
+  if (disp && /^(you|你|owner|建立者)$/i.test(slot.name.trim())) slot.name = disp;
 }
 
 const ACTIVITY_SEEN_KEY = 'tp_activity_seen_v1';
@@ -247,14 +322,21 @@ function mergeSharedTrip(local, remote, meta = {}) {
   const mergedSpots = mergeByIdList(local.spots, remote.spots, cleanTombs);
   const mergedMembers = mergeByIdList(local.members, remote.members, cleanTombs);
 
-  // Tamper protection: a non-owner remote write cannot self-approve a pending item without ownerUid stamp
+  // Tamper protection: non-owner remote writes cannot self-approve pending expenses/edits/settlements without ownerUid stamp
   const mergedExpenses = mergeByIdList(local.expenses, remote.expenses, cleanTombs, (lExp, rExp, rNewer) => {
-    if (lExp.status === 'pending' && rExp.status === 'approved' && ownerUid && rExp.approvedByUid && rExp.approvedByUid !== ownerUid) {
-      return lExp;
+    if (ownerUid) {
+      const lPending = lExp.status === 'pending' || lExp.status === 'pending_edit' || lExp.status === 'pending_delete';
+      const rApproved = !rExp.status || rExp.status === 'approved';
+      if (lPending && rApproved && rExp.approvedByUid !== ownerUid) return lExp;
     }
     return rNewer ? rExp : lExp;
   });
-  const mergedSettlements = mergeByIdList(local.settlements || [], remote.settlements || [], cleanTombs);
+  const mergedSettlements = mergeByIdList(local.settlements || [], remote.settlements || [], cleanTombs, (lSet, rSet, rNewer) => {
+    if (ownerUid && lSet.status === 'pending' && (!rSet.status || rSet.status === 'approved') && rSet.approvedByUid !== ownerUid) {
+      return lSet;
+    }
+    return rNewer ? rSet : lSet;
+  });
 
   const actMap = new Map();
   [...(remote.activity || []), ...(local.activity || [])].forEach(a => {
@@ -401,6 +483,7 @@ function listenSharedTrip(code) {
         SYNC.pushed['shared:' + code] = Math.max(r.updatedAt || 0, target.updatedAt || 0);
         try { localStorage.setItem(STORE_KEY, JSON.stringify(publicDbPayload())); } catch {}
         SYNC.applying = false;
+        if (typeof tabDirty !== 'undefined' && tabDirty) tabDirty.map = tabDirty.days = tabDirty.expenses = true;
         refreshHeaderActivityBadge();
         if (!document.getElementById('sheet')?.open) route();
       }
@@ -490,7 +573,10 @@ function syncApply(docs, first) {
     }
   }
   SYNC.applying = false;
-  if (changed) try { localStorage.setItem(STORE_KEY, JSON.stringify(publicDbPayload())); } catch {}
+  if (changed) {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(publicDbPayload())); } catch {}
+    if (typeof tabDirty !== 'undefined' && tabDirty) tabDirty.map = tabDirty.days = tabDirty.expenses = true;
+  }
   return changed;
 }
 

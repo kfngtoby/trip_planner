@@ -1330,7 +1330,7 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
       }
     } else if (current.tab === 'expenses') {
       if (!mountedTabs.expenses || tabDirty.expenses) {
-        renderExpensesTab();
+        window.renderExpensesTab?.();
         mountedTabs.expenses = true;
         tabDirty.expenses = false;
       }
@@ -1379,7 +1379,7 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
       mountedTabs.days = true;
       tabDirty.days = false;
     } else if (current.tab === 'expenses') {
-      renderExpensesTab();
+      window.renderExpensesTab?.();
       mountedTabs.expenses = true;
       tabDirty.expenses = false;
     }

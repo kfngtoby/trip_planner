@@ -204,7 +204,12 @@ Object.assign(ZH,{
   'Map tiles loading…':'正在載入地圖…','Switching to standard map tiles…':'正在切換至標準地圖…',
   'Location permission denied':'定位權限被拒絕','Location unavailable':'無法取得定位',
   'Import expenses':'匯入開支','expenses':'筆開支','No expenses found in the file.':'檔案中找不到開支。',
-  'Use this pin':'使用此圖釘','Clean unused places':'清理未使用的地點'
+  'Use this pin':'使用此圖釘','Clean unused places':'清理未使用的地點',
+  'members':'位成員','new expenses':'筆新開支','new members':'位新成員',
+  'Enter a valid Gmail / email address.':'請輸入有效的 Gmail／電郵地址。',
+  'An Excel file laid out like the Days template, with matching colours, dropdowns for Category, Who paid and How to split, and a dedicated Members & Info sheet.':'與行程範本格式一致的 Excel 檔，附分類、付款人及分帳方式下拉選單與成員設定頁。',
+  'shows filled-in sample expenses across categories and split types.':'會顯示涵蓋不同分類與分帳方式的示範開支。',
+  'Importing only adds; matching expenses already in the trip are skipped.':'匯入只會新增項目，旅程中已存在的相同開支會自動略過。'
 });
 
 rebuildEnMap();

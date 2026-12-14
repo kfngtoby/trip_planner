@@ -52,17 +52,23 @@ function formatHeartOweEl(amtEl) {
 
 function applyYumeHeartBalances() {
   ensureYumeHeartStyle();
-  const isYume = (el) => el && el.textContent.trim().toLowerCase() === 'yume';
+  const isYumeName = (txt) => /^yume(?:\s*\(|$|\s*·)/i.test(String(txt || '').trim());
 
-  document.querySelectorAll('.bal-list li, .exp-pbar-card, .exp-matrix-row, #sheet .sum-table tbody tr').forEach((row) => {
+  document.querySelectorAll('.exp-pbar-row, .exp-pbar-card, .exp-matrix-row, #sheet .sum-table tbody tr, .exp-settle-row').forEach((row) => {
     const nameEl = row.querySelector('.user-text');
-    if (!isYume(nameEl)) return;
+    if (!nameEl || !isYumeName(nameEl.textContent)) return;
     row.querySelectorAll('.negative').forEach(formatHeartOweEl);
   });
 
   const psHead = document.querySelector('.exp-personal-statement .exp-ps-head .user-text');
-  if (psHead && /^yume\b/i.test(psHead.textContent.trim())) {
-    document.querySelectorAll('.exp-personal-statement .exp-ps-grid .negative').forEach(formatHeartOweEl);
+  if (psHead && isYumeName(psHead.textContent)) {
+    document.querySelectorAll('.exp-personal-statement .negative').forEach(formatHeartOweEl);
+  }
+
+  const tr = typeof window.trip === 'function' ? window.trip() : null;
+  const viewer = tr && typeof window.currentViewerMember === 'function' ? window.currentViewerMember(tr) : null;
+  if (viewer && /^yume$/i.test(String(viewer.name || '').trim())) {
+    document.querySelectorAll('.spend .exp-my-net.negative').forEach(formatHeartOweEl);
   }
 }
 
@@ -283,6 +289,88 @@ async function handlePdfReceipt(file, setStatus) {
   return true;
 }
 
+async function processReceiptFiles(files) {
+  const file = files?.[0];
+  if (!file) return;
+  const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+  const isImg = file.type.startsWith('image/');
+  if (!isPdf && !isImg) return;
+
+  const zh = isZhLang();
+  const statusEl = document.getElementById('rc-status');
+  const setStatus = (txt) => { if (statusEl) statusEl.textContent = txt; };
+
+  const fallbackToLegacyOcr = () => {
+    if (typeof window.__tpRunLegacyReceiptOcr === 'function') {
+      window.__tpRunLegacyReceiptOcr(files);
+      return true;
+    }
+    return false;
+  };
+
+  try {
+    if (isPdf) {
+      await handlePdfReceipt(file, setStatus);
+      return;
+    }
+
+    setStatus(zh ? '正在移除 GPS 私隱資訊並壓縮收據…' : 'Stripping EXIF & compressing receipt…');
+    emitScanProgress('scanning', zh ? '正在壓縮收據…' : 'Compressing receipt…');
+    const { fullBlob, thumbBlob, hash } = await compressSafely(file);
+    const rid = `rc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    await saveReceiptBlob(rid, fullBlob, thumbBlob, { name: file.name, type: fullBlob.type });
+    window.__tpPendingReceiptId = rid;
+    window.__tpPendingReceiptBlob = fullBlob;
+
+    const cached = await getCachedCognition(hash);
+    if (cached) {
+      applyExtractedReceipt(cached);
+      setStatus(zh
+        ? `✓ 已辨識 · ${cached.currency} ${cached.amount}${cached.merchant ? ` · ${cached.merchant}` : ''}`
+        : `✓ Recognized · ${cached.currency} ${cached.amount}${cached.merchant ? ` · ${cached.merchant}` : ''}`);
+      emitScanProgress('done', `✓ ${cached.currency} ${cached.amount}`, 'success');
+      return;
+    }
+
+    const tr = typeof window.trip === 'function' ? window.trip() : null;
+    const nativeVision = await recognizeReceiptOnDevice(fullBlob, { defaultCurrency: tr?.currency || 'JPY' });
+    if (nativeVision.ok && nativeVision.receipt) {
+      await setCachedCognition(hash, nativeVision.receipt);
+      applyExtractedReceipt(nativeVision.receipt);
+      setStatus(zh
+        ? `✓ Apple Vision 辨識 · ${nativeVision.receipt.currency} ${nativeVision.receipt.amount}`
+        : `✓ Apple Vision · ${nativeVision.receipt.currency} ${nativeVision.receipt.amount}`);
+      emitScanProgress('done', `✓ ${nativeVision.receipt.currency} ${nativeVision.receipt.amount}`, 'success');
+      return;
+    }
+
+    if (!VISION_WORKER_URL || !navigator.onLine) {
+      if (fallbackToLegacyOcr()) return;
+    }
+
+    setStatus(zh ? '已附加收據 · 正在辨識金額…' : 'Receipt attached · Reading amount…');
+    emitScanProgress('scanning', zh ? '讀取收據中…' : 'Reading receipt…');
+    const res = await scanReceiptWithEdge(fullBlob, VISION_WORKER_URL);
+
+    if (res.ok && res.receipt) {
+      await setCachedCognition(hash, res.receipt);
+      applyExtractedReceipt(res.receipt);
+      setStatus(zh
+        ? `✓ 已掃描 ${res.receipt.currency} ${res.receipt.amount}${res.receipt.merchant ? ` · ${res.receipt.merchant}` : ''}`
+        : `✓ Scanned ${res.receipt.currency} ${res.receipt.amount}${res.receipt.merchant ? ` · ${res.receipt.merchant}` : ''}`);
+      emitScanProgress('done', `✓ ${res.receipt.currency} ${res.receipt.amount}`, 'success');
+    } else if (!fallbackToLegacyOcr()) {
+      setStatus(zh ? '✓ 收據相片已附加（儲存後同步至團隊預覽）' : '✓ Receipt photo attached (syncs proof on save).');
+      emitScanProgress('done', zh ? '收據已附加' : 'Receipt attached', 'info');
+    }
+  } catch {
+    if (!fallbackToLegacyOcr()) {
+      setStatus(zh ? '請手動確認收據金額。' : 'Please enter the receipt amount manually.');
+      emitScanProgress('error', zh ? '請手動輸入' : 'Manual entry', 'warn');
+    }
+  }
+}
+
 function attachEdgeScanInterceptor() {
   document.addEventListener('change', async (ev) => {
     const input = ev.target;
@@ -299,78 +387,8 @@ function attachEdgeScanInterceptor() {
     if (files.length > 1 && !hasAiChannel) return;
 
     ev.stopImmediatePropagation();
-    const zh = isZhLang();
-    const statusEl = document.getElementById('rc-status');
-    const setStatus = (txt) => { if (statusEl) statusEl.textContent = txt; };
-
-    const fallbackToLegacyOcr = () => {
-      if (typeof window.__tpRunLegacyReceiptOcr === 'function') {
-        window.__tpRunLegacyReceiptOcr(files);
-        return true;
-      }
-      return false;
-    };
-
     try {
-      if (isPdf) {
-        await handlePdfReceipt(file, setStatus);
-        return;
-      }
-
-      setStatus(zh ? '正在移除 GPS 私隱資訊並壓縮收據…' : 'Stripping EXIF & compressing receipt…');
-      emitScanProgress('scanning', zh ? '正在壓縮收據…' : 'Compressing receipt…');
-      const { fullBlob, thumbBlob, hash } = await compressSafely(file);
-      const rid = `rc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-      await saveReceiptBlob(rid, fullBlob, thumbBlob, { name: file.name, type: fullBlob.type });
-      window.__tpPendingReceiptId = rid;
-      window.__tpPendingReceiptBlob = fullBlob;
-
-      const cached = await getCachedCognition(hash);
-      if (cached) {
-        applyExtractedReceipt(cached);
-        setStatus(zh
-          ? `✓ 已辨識 · ${cached.currency} ${cached.amount}${cached.merchant ? ` · ${cached.merchant}` : ''}`
-          : `✓ Recognized · ${cached.currency} ${cached.amount}${cached.merchant ? ` · ${cached.merchant}` : ''}`);
-        emitScanProgress('done', `✓ ${cached.currency} ${cached.amount}`, 'success');
-        return;
-      }
-
-      const tr = typeof window.trip === 'function' ? window.trip() : null;
-      const nativeVision = await recognizeReceiptOnDevice(fullBlob, { defaultCurrency: tr?.currency || 'JPY' });
-      if (nativeVision.ok && nativeVision.receipt) {
-        await setCachedCognition(hash, nativeVision.receipt);
-        applyExtractedReceipt(nativeVision.receipt);
-        setStatus(zh
-          ? `✓ Apple Vision 辨識 · ${nativeVision.receipt.currency} ${nativeVision.receipt.amount}`
-          : `✓ Apple Vision · ${nativeVision.receipt.currency} ${nativeVision.receipt.amount}`);
-        emitScanProgress('done', `✓ ${nativeVision.receipt.currency} ${nativeVision.receipt.amount}`, 'success');
-        return;
-      }
-
-      if (!VISION_WORKER_URL || !navigator.onLine) {
-        if (fallbackToLegacyOcr()) return;
-      }
-
-      setStatus(zh ? '已附加收據 · 正在辨識金額…' : 'Receipt attached · Reading amount…');
-      emitScanProgress('scanning', zh ? '讀取收據中…' : 'Reading receipt…');
-      const res = await scanReceiptWithEdge(fullBlob, VISION_WORKER_URL);
-
-      if (res.ok && res.receipt) {
-        await setCachedCognition(hash, res.receipt);
-        applyExtractedReceipt(res.receipt);
-        setStatus(zh
-          ? `✓ 已掃描 ${res.receipt.currency} ${res.receipt.amount}${res.receipt.merchant ? ` · ${res.receipt.merchant}` : ''}`
-          : `✓ Scanned ${res.receipt.currency} ${res.receipt.amount}${res.receipt.merchant ? ` · ${res.receipt.merchant}` : ''}`);
-        emitScanProgress('done', `✓ ${res.receipt.currency} ${res.receipt.amount}`, 'success');
-      } else if (!fallbackToLegacyOcr()) {
-        setStatus(zh ? '✓ 收據相片已附加（儲存後同步至團隊預覽）' : '✓ Receipt photo attached (syncs proof on save).');
-        emitScanProgress('done', zh ? '收據已附加' : 'Receipt attached', 'info');
-      }
-    } catch {
-      if (!fallbackToLegacyOcr()) {
-        setStatus(zh ? '請手動確認收據金額。' : 'Please enter the receipt amount manually.');
-        emitScanProgress('error', zh ? '請手動輸入' : 'Manual entry', 'warn');
-      }
+      await processReceiptFiles(files);
     } finally {
       try { input.value = ''; } catch {}
     }
@@ -385,31 +403,15 @@ window.__tpOnExpenseSaved = (savedExp) => {
   }
 };
 
-function boot() {
-  requestPersistentStorage();
-  attachEdgeScanInterceptor();
+window.__tpExpenseBridge = {
+  enhanceList: enhanceExpensesList,
+  applyYumeHeart: applyYumeHeartBalances,
+  processFiles: processReceiptFiles,
+  mountReceiptThumb,
+  openReceiptLightbox,
+  deleteReceiptBlob
+};
 
-  if (typeof window.renderExpensesTab === 'function') {
-    const origRender = window.renderExpensesTab;
-    window.renderExpensesTab = function patchedRenderExpensesTab(...args) {
-      const out = origRender.apply(this, args);
-      enhanceExpensesList();
-      return out;
-    };
-  }
-  if (typeof window.openSheet === 'function') {
-    const origOpen = window.openSheet;
-    window.openSheet = function patchedOpenSheet(...args) {
-      const out = origOpen.apply(this, args);
-      applyYumeHeartBalances();
-      return out;
-    };
-  }
-  enhanceExpensesList();
-}
-
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', () => setTimeout(boot, 0));
-} else {
-  setTimeout(boot, 0);
-}
+requestPersistentStorage();
+attachEdgeScanInterceptor();
+enhanceExpensesList();

@@ -682,6 +682,59 @@ async function runNodePlaywrightE2E(baseUrl, chromePath) {
     assert.ok(uiExpenses.spendTop <= 135, `Expenses .spend must sit cleanly below single header <= 135px, got ${uiExpenses.spendTop}`);
     assert.ok(uiExpenses.overflowX <= 0, `Expenses overflowX must be <= 0, got ${uiExpenses.overflowX}`);
 
+    // Adversarial Expense checks: identity (no slot-0 hijack), Donut == Hero math, Yume ❤️ survives clicks, owner security
+    const expAdv = await page.evaluate(() => {
+      const tr = window.trip();
+      const snap = structuredClone({ members: tr.members, expenses: tr.expenses, settlements: tr.settlements, shareId: tr.shareId, shareOwnerUid: tr.shareOwnerUid });
+      const prevViewer = localStorage.getItem('tp_viewer_member_v1');
+      localStorage.removeItem('tp_viewer_member_v1');
+
+      // 1. Shared trip missing shareOwnerUid must NOT grant owner rights
+      const orphanOwner = window.isTripOwner({ ...tr, shareId: 'ABCDE12345', shareOwnerUid: '' });
+
+      // 2. Identity must NOT hijack members[0] (Kiko) when Toby is member[1]
+      tr.members = [
+        { id: 'm-kiko', name: 'Kiko', email: '', uid: '', role: 'guest' },
+        { id: 'm-toby', name: 'Toby', email: '', uid: '', role: 'guest' },
+        { id: 'm-yume', name: 'Yume', email: '', uid: '', role: 'guest' }
+      ];
+      tr.expenses = [
+        { id: 'e-adv-1', name: 'Legacy Hotel', amount: 300000, category: 'Hotel', dayId: '', paid: { 'm-toby': 300000 }, owed: { 'm-kiko': 100000, 'm-toby': 100000, 'm-yume': 100000 }, mode: 'equal', status: 'approved', created: 1000 }
+      ];
+      tr.settlements = [];
+      window.renderExpensesTab();
+      const whoAmIShown = Boolean(document.querySelector('.exp-whoami-card'));
+      const kikoHijacked = (document.querySelector('.exp-lens-rail')?.innerText || '').includes('Kiko · You');
+
+      // Claim Toby -> verify Toby is (You) and Yume gets ❤️
+      document.querySelector('[data-claim-me="m-toby"]')?.click();
+      document.querySelector('[data-chart-tab="person"]')?.click();
+      const tobyPicked = (document.querySelector('.exp-lens-rail')?.innerText || '').includes('Toby · You');
+      const yumeHeartAfterClick = document.querySelector('.exp-person-list .tp-heart-owe')?.textContent || '';
+
+      // Switch to Categories -> Donut total must match Hero total (¥3,000) even with legacy 'Hotel' category!
+      document.querySelector('[data-chart-tab="category"]')?.click();
+      const heroTxt = document.querySelector('.exp-hero-total')?.textContent || '';
+      const donutTxt = document.querySelector('.exp-donut-center strong')?.textContent || '';
+
+      // Switch to Daily -> unassigned expense must render Pre-trip bar
+      document.querySelector('[data-chart-tab="day"]')?.click();
+      const hasPreBar = Boolean(document.querySelector('[data-day-filter="__unsched__"]'));
+
+      // Restore clean demo state
+      Object.assign(tr, snap);
+      if (prevViewer === null) localStorage.removeItem('tp_viewer_member_v1');
+      else localStorage.setItem('tp_viewer_member_v1', prevViewer);
+      document.querySelector('[data-chart-tab="person"]')?.click();
+      window.renderExpensesTab();
+      return { orphanOwner, whoAmIShown, kikoHijacked, tobyPicked, yumeHeartAfterClick, heroTxt, donutTxt, hasPreBar };
+    });
+    assert.equal(expAdv.orphanOwner, false, `Shared trip missing shareOwnerUid must not be owner: ${JSON.stringify(expAdv)}`);
+    assert.ok(expAdv.whoAmIShown && !expAdv.kikoHijacked && expAdv.tobyPicked, `Identity picker failed: ${JSON.stringify(expAdv)}`);
+    assert.ok(expAdv.yumeHeartAfterClick.includes('❤️'), `Yume ❤️ balance did not survive click re-render: ${JSON.stringify(expAdv)}`);
+    assert.equal(expAdv.heroTxt, expAdv.donutTxt, `Donut total must equal Hero total: ${JSON.stringify(expAdv)}`);
+    assert.equal(expAdv.hasPreBar, true, `Daily Trend must include Pre-trip bar for unassigned expenses: ${JSON.stringify(expAdv)}`);
+
     await page.locator('.tabbar a[href$="/map"]').click();
     await page.waitForTimeout(400);
     const afterTabs = await readMap();
@@ -1118,11 +1171,53 @@ with sync_playwright() as p:
     page.wait_for_selector('.exp-donut-svg', timeout=3000)
     page.locator('[data-chart-tab="day"]').click()
     page.wait_for_selector('.exp-day-bars', timeout=3000)
-    page.locator('.exp-lens-strip [data-person-lens]:not([data-person-lens="all"])').first.click()
-    page.wait_for_selector('.exp-ps-grid', timeout=3000)
-    page.locator('.exp-lens-strip [data-person-lens="all"]').click()
+    page.locator('.exp-lens-rail [data-person-lens]:not([data-person-lens="all"])').first.click()
+    page.wait_for_selector('.exp-ps-kpis', timeout=3000)
+    page.locator('.exp-lens-rail [data-person-lens="all"]').click()
     page.locator('.exp-row[data-toggle-exp]').first.click()
     page.wait_for_selector('.exp-expand-panel .exp-split-matrix', timeout=3000)
+
+    # Adversarial Expense checks: no slot-0 hijack, Donut == Hero math, Yume ❤️ survives clicks, Pre-trip bar, owner security
+    exp_adv = page.evaluate("""() => {
+      const tr = window.trip();
+      const snap = structuredClone({ members: tr.members, expenses: tr.expenses, settlements: tr.settlements, shareId: tr.shareId, shareOwnerUid: tr.shareOwnerUid });
+      const prevViewer = localStorage.getItem('tp_viewer_member_v1');
+      localStorage.removeItem('tp_viewer_member_v1');
+      const orphanOwner = window.isTripOwner({ ...tr, shareId: 'ABCDE12345', shareOwnerUid: '' });
+      tr.members = [
+        { id: 'm-kiko', name: 'Kiko', email: '', uid: '', role: 'guest' },
+        { id: 'm-toby', name: 'Toby', email: '', uid: '', role: 'guest' },
+        { id: 'm-yume', name: 'Yume', email: '', uid: '', role: 'guest' }
+      ];
+      tr.expenses = [
+        { id: 'e-adv-1', name: 'Legacy Hotel', amount: 300000, category: 'Hotel', dayId: '', paid: { 'm-toby': 300000 }, owed: { 'm-kiko': 100000, 'm-toby': 100000, 'm-yume': 100000 }, mode: 'equal', status: 'approved', created: 1000 }
+      ];
+      tr.settlements = [];
+      window.renderExpensesTab();
+      const whoAmIShown = Boolean(document.querySelector('.exp-whoami-card'));
+      const kikoHijacked = (document.querySelector('.exp-lens-rail')?.innerText || '').includes('Kiko · You');
+      // Claim Toby -> verify Toby is (You) and Yume gets ❤️
+      document.querySelector('[data-claim-me="m-toby"]')?.click();
+      document.querySelector('[data-chart-tab="person"]')?.click();
+      const tobyPicked = (document.querySelector('.exp-lens-rail')?.innerText || '').includes('Toby · You');
+      const yumeHeartAfterClick = document.querySelector('.exp-person-list .tp-heart-owe')?.textContent || '';
+      document.querySelector('[data-chart-tab="category"]')?.click();
+      const heroTxt = document.querySelector('.exp-hero-total')?.textContent || '';
+      const donutTxt = document.querySelector('.exp-donut-center strong')?.textContent || '';
+      document.querySelector('[data-chart-tab="day"]')?.click();
+      const hasPreBar = Boolean(document.querySelector('[data-day-filter="__unsched__"]'));
+      Object.assign(tr, snap);
+      if (prevViewer === null) localStorage.removeItem('tp_viewer_member_v1');
+      else localStorage.setItem('tp_viewer_member_v1', prevViewer);
+      document.querySelector('[data-chart-tab="person"]')?.click();
+      window.renderExpensesTab();
+      return { orphanOwner, whoAmIShown, kikoHijacked, tobyPicked, yumeHeartAfterClick, heroTxt, donutTxt, hasPreBar };
+    }""")
+    assert exp_adv["orphanOwner"] is False, f"Shared trip missing shareOwnerUid must not be owner: {exp_adv}"
+    assert exp_adv["whoAmIShown"] and not exp_adv["kikoHijacked"] and exp_adv["tobyPicked"], f"Identity picker failed: {exp_adv}"
+    assert "❤️" in exp_adv["yumeHeartAfterClick"], f"Yume ❤️ did not survive click re-render: {exp_adv}"
+    assert exp_adv["heroTxt"] == exp_adv["donutTxt"], f"Donut total must match Hero total: {exp_adv}"
+    assert exp_adv["hasPreBar"], f"Daily Trend missing Pre-trip bar: {exp_adv}"
 
     page.locator('#add-expense').click()
     page.wait_for_selector('#sheet[open] .cur-search', timeout=5000)
