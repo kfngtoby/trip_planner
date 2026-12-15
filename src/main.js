@@ -67,9 +67,15 @@ if (typeof window !== 'undefined') {
     const mod = await import('./expenses/import-sheet.js');
     return mod.openSmartExpenseImportSheet(tr);
   };
+  window.__tpOpenSmartItineraryImport = async (tr) => {
+    if (typeof window.guardTripUnlocked === 'function' && !window.guardTripUnlocked(tr)) return;
+    await window.__tpEnsureLegacyIo();
+    const mod = await import('./itinerary/import-sheet.js');
+    return mod.openSmartItineraryImportSheet(tr);
+  };
   window.expImportSheet = (tr) => window.__tpOpenSmartExpenseImport(tr);
-  window.csvImportSheet = lazyIo('csvImportSheet', true);
-  window.tripXlsxImportSheet = lazyIo('tripXlsxImportSheet', true);
+  window.csvImportSheet = (tr) => window.__tpOpenSmartItineraryImport(tr);
+  window.tripXlsxImportSheet = (tr) => window.__tpOpenSmartItineraryImport(tr);
   window.xlsxExport = lazyIo('xlsxExport', false);
   window.xlsxTemplateDownload = lazyIo('xlsxTemplateDownload', false);
   window.expXlsxExport = lazyIo('expXlsxExport', false);

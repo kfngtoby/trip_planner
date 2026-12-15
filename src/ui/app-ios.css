@@ -5068,6 +5068,28 @@ dialog.tp-vault-dialog {
   color: var(--mute);
   cursor: pointer;
 }
+.imp-locate-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--r-md, 12px);
+  background: color-mix(in srgb, var(--accent) 9%, var(--bg));
+  font-size: 12px;
+  color: var(--ink);
+}
+.imp-locate-bar button {
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: var(--r-pill, 999px);
+  border: 1px solid var(--accent);
+  background: var(--card, #ffffff);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
 .imp-empty { text-align: center; padding: 18px 8px; color: var(--mute); font-size: 13px; }
 .imp-footer { padding-top: 4px; }
 .imp-apply-btn { width: 100%; }

@@ -394,6 +394,54 @@ async function runUnitTests() {
   assert.equal(pasted[1][2], '1500');
   assert.equal(pasted[1][3], 'JPY');
   console.log('PASS: import-engine.js (bilingual EN/ZH, per-person columns, auto-FX, _id diff, dup-ID guard, safe fuzzy, appNewer conflict, paste parser)');
+
+  // 2h. Itinerary Import, Smart Pin Extractor & 3-Tier Diff Engine unit tests
+  const itinMod = await import(new URL('../src/itinerary/import-engine.js', import.meta.url).href);
+  // Exact !3d!4d pin MUST win over @camera center!
+  const gPin = itinMod.extractPinCoords('https://www.google.com/maps/place/Senso-ji/@35.710000,139.790000,15z/data=!3m1!4b1!4m6!3m5!1s0x0:0x0!8m2!3d35.714765!4d139.796655');
+  assert.equal(gPin.lat, 35.714765);
+  assert.equal(gPin.lon, 139.796655);
+  assert.equal(gPin.approx, false);
+  const aPin = itinMod.extractPinCoords('https://maps.apple.com/?ll=35.658462,139.702247&q=Shibuya+Sky');
+  assert.equal(aPin.lat, 35.658462);
+  assert.equal(aPin.approx, false);
+  const vpPin = itinMod.extractPinCoords('https://www.google.com/maps/@35.68,139.76,15z');
+  assert.equal(vpPin.approx, true);
+
+  const itinTrip = {
+    days: [{ id: 'd1', date: '2026-12-15', items: [{ id: 'i_senso', time: '09:30', title: '淺草寺', note: '', spotId: 'p1', cat: 'sights', updatedAt: 1000 }] }],
+    spots: [{ id: 'p1', name: '淺草寺', lat: 35.714765, lon: 139.796655, cat: 'sights', days: ['d1'] }]
+  };
+  const itinGrid = [
+    ['日數', '日期', '時間', '行程', '地點', '地圖連結 (選填)', '類別', '備註', '地圖預覽', '_id'],
+    ['合計', '2 天', '', '3 個景點', '', '2 個連結', '', '', '', ''],
+    // 1. Tier-1 _id update: time changed 09:30 -> 10:00
+    ['1', '2026-12-15', '10:00', '淺草寺', '淺草寺', '', '景點', '早點去', '', 'i_senso'],
+    // 2. Duplicate-ID guard -> treated as NEW, plus short link resolved via async callback!
+    ['1', '2026-12-15', '17:00', 'Shibuya Sky', 'Shibuya Sky', 'https://maps.app.goo.gl/fake123', '景點', '', '', 'i_senso'],
+    // 3. Unpinned place name only (offline-safe, still importable!)
+    ['2', '2026-12-16', '12:00', '一蘭拉麵', '一蘭拉麵 澀谷', '', '餐飲', '', '', '']
+  ];
+  const iPlan = await itinMod.planItineraryImport(itinTrip, itinGrid, {
+    zh: true,
+    resolveShortLink: async () => ({ lat: 35.658462, lon: 139.702247 })
+  });
+  assert.equal(iPlan.rows.length, 3, 'Summary row must be skipped leaving 3 itinerary rows');
+  assert.equal(iPlan.rows[0].status, 'update');
+  assert.ok(iPlan.rows[0].changes.some(c => c.field === 'time'), 'Time edit must appear in diff');
+  assert.equal(iPlan.rows[1].status, 'new', 'Duplicate _id row must be treated as NEW');
+  assert.equal(iPlan.rows[1].pinStatus, 'resolved', 'Short link must resolve to coordinates');
+  assert.equal(iPlan.rows[1].record.coords.lat, 35.658462);
+  assert.equal(iPlan.rows[2].pinStatus, 'unpinned', 'Place without link must be marked unpinned without error');
+  assert.equal(iPlan.rows[2].record.cat, 'eat', 'Chinese category 餐飲 must map to eat');
+
+  const iApplied = itinMod.applyItineraryImportPlan(itinTrip, iPlan);
+  assert.equal(iApplied.updated, 1);
+  assert.equal(iApplied.added, 2);
+  assert.equal(iApplied.newDays, 1);
+  assert.equal(itinTrip.days[0].items.find(x => x.id === 'i_senso').time, '10:00');
+  assert.ok(itinTrip.spots.some(s => s.name === 'Shibuya Sky' && s.lat === 35.658462), 'Resolved spot must get real map pin');
+  console.log('PASS: itinerary/import-engine.js (!3d!4d pin priority, Apple ?ll=, short-link resolve, ZH/EN, _id diff, dup-ID guard, unpinned offline-safe)');
 }
 
 /* ==========================================================================

@@ -79,218 +79,232 @@ function xlsxHeadRow(ws, row, labels, firstCol = 1, fillOf = () => XL.green) {
 const VISIBLE_INPUT_COLS = new Set(['Day', 'Time', 'Stop', 'Location', 'Notes']);
 const REQUIRED_INPUT_COLS = new Set(['Day', 'Stop']);
 
-/* mode: 'export' (the trip's own stops), 'blank' (ready-made empty rows for each trip day) or 'sample' (a made-up trip using every type).
-   Merged 3-tab layout (Overview / Input / Lists) with 100% backward compatibility with older Itinerary sheets. */
+const ITIN_CAT_ZH_MAP = { sights: '景點', eat: '餐飲', shop: '購物', stay: '住宿', transit: '交通', relax: '放鬆' };
+const ITIN_CAT_EN_MAP = { sights: 'Sights', eat: 'Eat', shop: 'Shop', stay: 'Stay', transit: 'Transit', relax: 'Relax' };
+
+function xlsxItinRecords(tr, sample = false, blank = false) {
+  const zh = xlsxIsZh();
+  const catLbl = k => (zh ? (ITIN_CAT_ZH_MAP[k] || '景點') : (ITIN_CAT_EN_MAP[k] || 'Sights'));
+  if (sample) {
+    return [
+      { id: '', day: 1, time: '09:30', title: zh ? '淺草寺與仲見世通' : 'Senso-ji Temple', place: zh ? '淺草寺 東京' : 'Senso-ji Temple, Tokyo', gUrl: 'https://www.google.com/maps/place/Senso-ji/@35.714765,139.796655,17z/data=!3m1!4b1!4m6!3m5!1s0x0:0x0!8m2!3d35.714765!4d139.796655', cat: catLbl('sights'), note: zh ? '早點去避開人潮' : 'Go early to beat crowds' },
+      { id: '', day: 1, time: '12:30', title: zh ? '一蘭拉麵 淺草店' : 'Ichiran Ramen Asakusa', place: zh ? '一蘭拉麵 淺草' : 'Ichiran Asakusa', gUrl: '', cat: catLbl('eat'), note: zh ? '無需貼連結也可自動定位' : 'Auto-locates even without a link' },
+      { id: '', day: 1, time: '17:00', title: zh ? 'Shibuya Sky 展望台' : 'Shibuya Sky', place: 'Shibuya Sky', gUrl: 'https://maps.apple.com/?ll=35.658462,139.702247&q=Shibuya+Sky', cat: catLbl('sights'), note: zh ? '已預約日落時段' : 'Sunset slot booked' },
+      { id: '', day: 2, time: '10:00', title: zh ? '明治神宮' : 'Meiji Jingu Shrine', place: zh ? '明治神宮' : 'Meiji Jingu, Tokyo', gUrl: '', cat: catLbl('sights'), note: '' },
+      { id: '', day: 2, time: '14:00', title: zh ? '表參道逛街 & 咖啡' : 'Omotesando shopping & cafe', place: zh ? '表參道' : 'Omotesando', gUrl: '', cat: catLbl('shop'), note: '' }
+    ];
+  }
+  if (blank) {
+    const days = tr.days.length ? tr.days : [{ date: todayIso() }];
+    return days.flatMap((d, i) => Array.from({ length: 4 }, () => ({ id: '', day: i + 1, blank: true })));
+  }
+  const spotMap = new Map((tr.spots || []).map(s => [s.id, s]));
+  const out = [];
+  (tr.days || []).forEach((d, di) => {
+    (d.items || []).forEach(it => {
+      const sp = it.spotId ? spotMap.get(it.spotId) : null;
+      const hasLL = sp && Number.isFinite(sp.lat) && Number.isFinite(sp.lon);
+      const gUrl = sp?.gmaps || (hasLL ? `https://www.google.com/maps/search/?api=1&query=${sp.lat},${sp.lon}` : '');
+      out.push({
+        id: it.id || '',
+        day: di + 1,
+        time: it.time || '',
+        title: it.title || '',
+        place: sp?.name || '',
+        gUrl,
+        cat: catLbl(it.cat || sp?.cat || 'sights'),
+        note: it.note || ''
+      });
+    });
+  });
+  return out;
+}
+
+/* Google-Sheets-first 2-Tab Bilingual Workbook:
+   Tab 1: 行程 / Itinerary (Row 1 headers, Row 2 frozen totals, visible Map Link, auto Map Preview HYPERLINK, hidden _id, right-side Trip Setup/By Day/Categories)
+   Tab 2: 開支 / Expenses (same Google-Sheets-first layout via expXlsxPopulateSheet) */
 function xlsxBuild(ExcelJS, tr, now = new Date(), mode = 'export') {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Trips';
   wb.created = now;
+  wb.subject = `tp_exported_at:${now.getTime()}`;
 
-  const ov = wb.addWorksheet('Overview', {
-    properties: { tabColor: { argb: XL.dark } },
-    views: [{ state: 'frozen', ySplit: 1 }]
-  });
-  const inp = wb.addWorksheet('Input', {
-    properties: { tabColor: { argb: XL.green } },
-    views: [{ state: 'frozen', ySplit: XLSX_HEAD_ROW }]
-  });
-  const ls = wb.addWorksheet('Lists', {
-    properties: { tabColor: { argb: XL.lime } },
-    views: [{ state: 'frozen', ySplit: 3 }]
-  });
-
-  inp.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
-  const stamp = now.toISOString().slice(0, 10);
-  const n = XLSX_COLS.length;
-  const col = name => XLSX_COLS.indexOf(name) + 1;
+  const zh = xlsxIsZh();
   const sample = mode === 'sample', blank = mode === 'blank';
   const days = tr.days.length ? tr.days : [{ date: todayIso(), items: [] }];
-  const start = days[0].date, end = days[days.length - 1].date;
-  const consecutive = sample || days.every((d, i) => d.date === addDays(start, i));
+  const start = days[0].date || todayIso();
+  const recs = xlsxItinRecords(tr, sample, blank);
 
-  let recs;
-  if (sample) recs = csvSampleRecords();
-  else if (blank) recs = days.flatMap((d, i) => Array.from({ length: 5 }, () => ({ day: i + 1, blank: true })));
-  else recs = csvRecords(tr);
-  const serialOf = r => consecutive ? xlsxSerial(start) + r.day - 1 : xlsxSerial(r.date || days[r.day - 1]?.date || start);
-  const label = mode === 'export'
-    ? `Exported from Trips · ${stamp}`
-    : blank ? 'Blank template · fill Input tab, then Import in Trips' : 'Sample · edit Input tab and Import in Trips';
+  const ws = wb.addWorksheet(zh ? '行程' : 'Itinerary', {
+    properties: { tabColor: { argb: XL.green } },
+    views: [{ state: 'frozen', ySplit: 2 }]
+  });
+  ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
 
-  /* ================= 1. LISTS TAB ================= */
-  const times = [];
-  for (let h = 6; h <= 23; h++) for (const m of ['00', '30']) times.push(`${String(h).padStart(2, '0')}:${m}`);
-  const quick = CSV_TIME_TAGS.map(([, v]) => v);
-  const timeList = [...quick, ...times.filter(x => !quick.includes(x))];
-  const typeList = Object.keys(CATS).map(k => CATS[k].label);
-  const tagList = CSV_NOTE_TAGS.slice();
-  const places = [...new Set((sample ? [] : tr.spots).map(s => s.name).filter(Boolean))];
-  const dayNums = Array.from({ length: Math.min(90, Math.max(days.length + 7, 14)) }, (_, i) => i + 1);
-  const dates = days.map(d => d.date);
+  const C_DAY = 1, C_DATE = 2, C_TIME = 3, C_STOP = 4, C_LOC = 5, C_LINK = 6, C_CAT = 7, C_NOTE = 8, C_PREV = 9, C_ID = 10;
+  const C_HELP = 12; // 1 spacer col (11) before right-side helper panel
+  const hL0 = expXlsxColLetter(C_HELP), hL1 = expXlsxColLetter(C_HELP + 1);
 
-  const colLists = [
-    ['Categories', typeList, 22, false],
-    ['Saved places', places, 30, false],
-    ['Tags', tagList, 18, false],
-    ['Time', timeList, 10, true],
-    ['Day', dayNums, 8, true],
-    ['Trip dates', dates, 14, true]
+  const dataStart = 3;
+  const totalRows = Math.max(recs.length + (blank || sample ? 30 : 20), 40);
+  const last = dataStart + totalRows - 1;
+
+  [8, 13, 9, 26, 22, 26, 11, 28, 12, 10, 3, 15, 18].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+  ws.getColumn(C_ID).hidden = true;
+
+  // Row 1: Clean Bilingual Headers
+  const headers = [
+    zh ? '日數' : 'Day',
+    zh ? '日期' : 'Date',
+    zh ? '時間' : 'Time',
+    zh ? '行程' : 'Stop',
+    zh ? '地點' : 'Location',
+    zh ? '地圖連結 (選填)' : 'Map link (opt.)',
+    zh ? '類別' : 'Type',
+    zh ? '備註' : 'Notes',
+    zh ? '地圖預覽' : 'Map preview',
+    '_id'
   ];
-  xlsxTitleBar(ls, 3, 'Reference Lists (Dropdown Options)', 'Edit these to update Input dropdowns');
-  ls.getCell('A2').value = 'Add or rename items below to customize the dropdowns on the Input tab. Technical lists (Time, Day, Dates) are hidden to keep this clean.';
-  ls.getCell('A2').font = xlFont({ size: 9, color: { argb: XL.mute } });
-  xlsxHeadRow(ls, 3, colLists.map(c => c[0]), 1, () => XL.green);
-  ls.columns = colLists.map(c => ({ width: c[2], hidden: c[3] }));
-  colLists.forEach(([name, vals], ci) => vals.forEach((v, i) => {
-    const cell = ls.getCell(i + 4, ci + 1);
-    if (name === 'Trip dates') { cell.value = xlsxDate(v); cell.numFmt = 'yyyy-mm-dd'; }
-    else { cell.value = v; if (name !== 'Day') cell.numFmt = '@'; }
-    cell.font = xlFont();
+  ws.getRow(1).height = 24;
+  headers.forEach((lbl, i) => {
+    const ci = i + 1, cell = ws.getCell(1, ci);
+    const fill = [C_DAY, C_TIME, C_STOP, C_LOC, C_LINK].includes(ci) ? XL.green : (ci === C_DATE || ci === C_PREV) ? XL.auto : XL.dark;
+    cell.value = lbl;
+    cell.fill = xlFill(fill);
+    cell.font = xlFont({ bold: true, color: { argb: 'FFFFFFFF' } });
+    cell.alignment = { vertical: 'middle', horizontal: [C_DAY, C_TIME, C_PREV].includes(ci) ? 'center' : 'left' };
     cell.border = xlBorder();
-  }));
-  const listRef = (ci, len) => `Lists!$${String.fromCharCode(65 + ci)}$4:$${String.fromCharCode(65 + ci)}$${3 + Math.max(1, len)}`;
+  });
 
-  /* ================= 2. INPUT TAB ================= */
-  inp.columns = XLSX_COLS.map(c => ({ width: XLSX_W[c], hidden: !VISIBLE_INPUT_COLS.has(c) }));
-  xlsxTitleBar(inp, n, `${tr.name || 'Trip'} · Input${sample ? ' (sample)' : ''}`, label);
-  inp.getCell('A3').value = 'Itinerary Input (Minimal Mode)';
-  inp.getCell('A3').font = xlFont({ size: 14, bold: true });
-  inp.getCell('A4').value = 'Just fill the green columns: Day & Stop. Time, Location, and Notes are optional. Date, Type, and Google Maps links auto-fill in hidden columns.';
-  inp.getCell('A4').font = xlFont({ color: { argb: XL.mute } });
-  const inpHeaders = xlsxHeadLabels(XLSX_COLS, XLSX_COLS_ZH);
-  xlsxHeadRow(inp, XLSX_HEAD_ROW, inpHeaders, 1, (_, i) => { const k = XLSX_COLS[i]; return REQUIRED_INPUT_COLS.has(k) ? XL.green : k === 'Date' ? XL.auto : XL.dark; });
+  // Row 2: Frozen Top Summary Row
+  ws.getRow(2).height = 22;
+  for (let ci = 1; ci <= C_PREV; ci++) {
+    const cell = ws.getCell(2, ci);
+    cell.fill = xlFill('FFEAF3EC');
+    cell.font = xlFont({ bold: true, color: { argb: XL.dark } });
+    cell.border = xlBorder();
+  }
+  ws.getCell(2, C_DAY).value = zh ? '合計' : 'Total';
+  ws.getCell(2, C_DAY).alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getCell(2, C_DATE).value = { formula: `IF(MAX(A${dataStart}:A${last})>0,MAX(A${dataStart}:A${last})&"${zh ? ' 天' : ' days'}","")`, result: `${days.length}${zh ? ' 天' : ' days'}` };
+  ws.getCell(2, C_STOP).value = { formula: `COUNTA(D${dataStart}:D${last})&"${zh ? ' 個景點' : ' stops'}"`, result: `${recs.filter(r => r.title).length}${zh ? ' 個景點' : ' stops'}` };
+  ws.getCell(2, C_LINK).value = { formula: `COUNTIF(F${dataStart}:F${last},"http*")&"${zh ? ' 個連結' : ' links'}"`, result: '' };
 
-  const total = recs.length + (blank || sample ? XLSX_SPARE : 5);
-  const last = XLSX_HEAD_ROW + total;
-  let bandDay = 0;
-  for (let r = XLSX_HEAD_ROW + 1; r <= last; r++) {
-    const rec = recs[r - XLSX_HEAD_ROW - 1];
-    if (rec && rec.day) bandDay = rec.day;
-    const band = bandDay % 2 === 0 && bandDay > 0;
-    for (let c = 1; c <= n; c++) {
-      const cell = inp.getCell(r, c);
+  // === Right-Side Helper Box 1: Trip Info (Start Date drives all auto-dates!) ===
+  ws.getCell(1, C_HELP).value = zh ? '行程設定' : 'Trip Setup';
+  ws.getCell(1, C_HELP).fill = xlFill(XL.dark); ws.getCell(1, C_HELP).font = xlFont({ bold: true, color: { argb: 'FFFFFFFF' } });
+  ws.getCell(1, C_HELP + 1).value = zh ? '數值 (可修改)' : 'Value (Editable)';
+  ws.getCell(1, C_HELP + 1).fill = xlFill(XL.dark); ws.getCell(1, C_HELP + 1).font = xlFont({ bold: true, color: { argb: 'FFFFFFFF' } });
+
+  const infoRows = [
+    [zh ? '出發日期' : 'Start date', xlsxDate(start), 'yyyy-mm-dd'],
+    [zh ? '行程名稱' : 'Trip name', tr.name || '', null],
+    [zh ? '總天數' : 'Total days', { formula: `MAX(A${dataStart}:A${last})`, result: days.length }, '0'],
+    [zh ? '總景點' : 'Total stops', { formula: `COUNTA(D${dataStart}:D${last})`, result: recs.filter(r => r.title).length }, '0']
+  ];
+  infoRows.forEach(([lbl, val, fmt], i) => {
+    const rr = 2 + i;
+    const c0 = ws.getCell(rr, C_HELP), c1 = ws.getCell(rr, C_HELP + 1);
+    c0.value = lbl; c0.font = xlFont({ bold: true }); c0.border = xlBorder();
+    c1.value = val; c1.font = xlFont({ bold: i === 0 }); c1.border = xlBorder();
+    if (fmt) c1.numFmt = fmt;
+    if (i % 2) { c0.fill = xlFill(XL.band); c1.fill = xlFill(XL.band); }
+  });
+  const startDateRef = `$${hL1}$2`;
+
+  // === Right-Side Helper Box 2: Day Stop Counts ===
+  const dayHeadRow = 7;
+  ws.getCell(dayHeadRow, C_HELP).value = zh ? '每日統計' : 'By Day';
+  ws.getCell(dayHeadRow, C_HELP).fill = xlFill(XL.green); ws.getCell(dayHeadRow, C_HELP).font = xlFont({ bold: true, color: { argb: 'FFFFFFFF' } });
+  ws.getCell(dayHeadRow, C_HELP + 1).value = zh ? '景點數' : 'Stops';
+  ws.getCell(dayHeadRow, C_HELP + 1).fill = xlFill(XL.green); ws.getCell(dayHeadRow, C_HELP + 1).font = xlFont({ bold: true, color: { argb: 'FFFFFFFF' } });
+  const dayShow = Math.min(Math.max(days.length, 4), 10);
+  for (let i = 0; i < dayShow; i++) {
+    const rr = dayHeadRow + 1 + i, dNum = i + 1;
+    const c0 = ws.getCell(rr, C_HELP), c1 = ws.getCell(rr, C_HELP + 1);
+    c0.value = zh ? `第 ${dNum} 天` : `Day ${dNum}`; c0.font = xlFont(); c0.border = xlBorder();
+    c1.value = { formula: `COUNTIF($A$${dataStart}:$A$${last},${dNum})`, result: 0 }; c1.numFmt = '0'; c1.font = xlFont({ bold: true }); c1.border = xlBorder();
+    if (i % 2) { c0.fill = xlFill(XL.band); c1.fill = xlFill(XL.band); }
+  }
+
+  // === Right-Side Helper Box 3: Localized Category List (feeds Type dropdown) ===
+  const catHeadRow = dayHeadRow + dayShow + 2;
+  const catRow0 = catHeadRow + 1;
+  const catValues = Object.keys(ITIN_CAT_ZH_MAP).map(k => (zh ? ITIN_CAT_ZH_MAP[k] : ITIN_CAT_EN_MAP[k]));
+  ws.getCell(catHeadRow, C_HELP).value = zh ? '類別清單' : 'Categories';
+  ws.getCell(catHeadRow, C_HELP).fill = xlFill(XL.dark); ws.getCell(catHeadRow, C_HELP).font = xlFont({ bold: true, color: { argb: 'FFFFFFFF' } });
+  catValues.forEach((lbl, i) => {
+    const cell = ws.getCell(catRow0 + i, C_HELP);
+    cell.value = lbl; cell.font = xlFont(); cell.border = xlBorder();
+    if (i % 2) cell.fill = xlFill(XL.band);
+  });
+  const catLast = catRow0 + catValues.length - 1;
+
+  // Quick 3-line guide
+  const tipRow = catLast + 2;
+  const tips = zh ? [
+    '💡 填寫貼士：',
+    '• 貼上 Google Maps / Apple Maps 連結會自動擷取座標；留空亦可在匯入時一鍵自動搜尋定位。',
+    '• 修改「出發日期」會自動更新所有日期；點「地圖預覽」可直接開啟 Google Maps 核對。'
+  ] : [
+    '💡 Quick tips:',
+    '• Paste Google/Apple Maps links for instant pins — or leave blank and tap Auto-locate on import.',
+    '• Edit Start date to shift all dates; click Map preview to check any stop on Google Maps.'
+  ];
+  tips.forEach((txt, i) => {
+    const cell = ws.getCell(tipRow + i, C_HELP);
+    cell.value = txt;
+    cell.font = xlFont({ size: 9, bold: i === 0, color: { argb: i === 0 ? XL.dark : XL.mute } });
+  });
+
+  // === Populate Main Data Rows (3..last) ===
+  for (let r = dataStart; r <= last; r++) {
+    const idx = r - dataStart, rec = recs[idx], band = idx % 2 === 1;
+    for (let ci = 1; ci <= C_PREV; ci++) {
+      const cell = ws.getCell(r, ci);
       cell.font = xlFont();
       cell.border = xlBorder();
       if (band) cell.fill = xlFill(XL.band);
       cell.alignment = {
-        vertical: 'top',
-        wrapText: [col('Stop'), col('Location'), col('Notes')].includes(c),
-        horizontal: c === 1 ? 'center' : 'left'
+        vertical: 'middle',
+        wrapText: [C_STOP, C_LOC, C_NOTE].includes(ci),
+        horizontal: [C_DAY, C_TIME, C_PREV].includes(ci) ? 'center' : 'left'
       };
     }
-    inp.getCell(r, 1).numFmt = '0';
-    inp.getCell(r, col('Time')).numFmt = 'hh:mm';
-    inp.getCell(r, col('Date')).numFmt = 'ddd, mmm d';
-    const formula = consecutive
-      ? `IF($A${r}="","",Overview!$B$6+$A${r}-1)`
-      : `IF($A${r}="","",IFERROR(INDEX(${listRef(5, dates.length)},$A${r}),""))`;
-    inp.getCell(r, col('Date')).value = { formula, result: rec && rec.day ? serialOf(rec) : '' };
+    ws.getCell(r, C_DAY).numFmt = '0';
+    ws.getCell(r, C_DATE).numFmt = 'yyyy-mm-dd';
+    ws.getCell(r, C_TIME).numFmt = 'hh:mm';
+    ws.getCell(r, C_DATE).value = { formula: `IF(A${r}="","",${startDateRef}+A${r}-1)`, result: rec?.day ? xlsxDate(addDays(start, rec.day - 1)) : '' };
+
+    const mapPrevFormula = `IF(F${r}<>"",HYPERLINK(F${r},"${zh ? '🗺 開啟' : '🗺 Open'}"),IF(E${r}<>"",HYPERLINK("https://www.google.com/maps/search/?api=1&query="&ENCODEURL(E${r}),"${zh ? '🗺 搜尋' : '🗺 Map'}"),IF(D${r}<>"",HYPERLINK("https://www.google.com/maps/search/?api=1&query="&ENCODEURL(D${r}),"${zh ? '🗺 搜尋' : '🗺 Map'}"), "")))`;
+    ws.getCell(r, C_PREV).value = { formula: mapPrevFormula, result: rec?.title ? (zh ? '🗺 搜尋' : '🗺 Map') : '' };
+    ws.getCell(r, C_PREV).font = xlFont({ color: { argb: XL.link }, underline: true });
+
     if (!rec) continue;
-    if (rec.day) inp.getCell(r, 1).value = rec.day;
-    if (rec.blank || (rec.empty && !rec.title)) {
-      if (rec.dayTitle) inp.getCell(r, col('Day title')).value = rec.dayTitle;
-      if (rec.area) inp.getCell(r, col('Area')).value = rec.area;
-      if (rec.blank) continue;
+    if (rec.day) ws.getCell(r, C_DAY).value = rec.day;
+    if (rec.blank) continue;
+    if (rec.time) {
+      const tm = xlsxTime(rec.time);
+      ws.getCell(r, C_TIME).value = tm == null ? rec.time : tm;
     }
-    const tm = xlsxTime(rec.time);
-    if (rec.time) inp.getCell(r, col('Time')).value = tm == null ? rec.time : tm;
-    if (rec.cat) inp.getCell(r, col('Type')).value = CATS[rec.cat].label;
-    if (rec.title) inp.getCell(r, col('Stop')).value = rec.title;
-    if (rec.place) inp.getCell(r, col('Location')).value = rec.place;
-    const coords = rec.coords;
-    if (rec.place && (rec.gUrl || coords)) {
-      const g = rec.gUrl || `https://www.google.com/maps/search/?api=1&query=${coords.lat},${coords.lon}`;
-      const cell = inp.getCell(r, col('Location link'));
-      cell.value = { text: 'Open in Google Maps', hyperlink: g };
-      cell.font = xlFont({ color: { argb: XL.link }, underline: true });
+    if (rec.title) ws.getCell(r, C_STOP).value = rec.title;
+    if (rec.place) ws.getCell(r, C_LOC).value = rec.place;
+    if (rec.gUrl) {
+      ws.getCell(r, C_LINK).value = rec.gUrl;
+      ws.getCell(r, C_LINK).font = xlFont({ color: { argb: XL.link }, underline: true });
     }
-    if (coords) {
-      const cell = inp.getCell(r, col('Coordinates'));
-      cell.value = { text: `${coords.lat.toFixed(5)}, ${coords.lon.toFixed(5)}`, hyperlink: xlsxOsmUrl(coords) };
-      cell.font = xlFont({ color: { argb: XL.link }, underline: true });
-    }
-    const sp = rec.tags ? { tags: rec.tags, note: rec.note } : xlsxSplitTags(rec.note);
-    if (sp.note) inp.getCell(r, col('Notes')).value = sp.note;
-    sp.tags.forEach((tg, i) => { inp.getCell(r, col(XLSX_TAG_COLS[i])).value = tg; });
-    if (rec.dayTitle) inp.getCell(r, col('Day title')).value = rec.dayTitle;
-    if (rec.area) inp.getCell(r, col('Area')).value = rec.area;
-    if (rec.hours) inp.getCell(r, col('Hours')).value = rec.hours;
-    if (rec.link) inp.getCell(r, col('Website')).value = rec.link;
+    if (rec.cat) ws.getCell(r, C_CAT).value = rec.cat;
+    if (rec.note) ws.getCell(r, C_NOTE).value = rec.note;
+    if (rec.id) ws.getCell(r, C_ID).value = rec.id;
   }
 
-  const rng = name => `${String.fromCharCode(64 + col(name))}${XLSX_HEAD_ROW + 1}:${String.fromCharCode(64 + col(name))}${last}`;
-  const pick = (name, ci, len, prompt) => inp.dataValidations.add(rng(name), {
-    type: 'list', allowBlank: true, formulae: [listRef(ci, len)],
-    showErrorMessage: false, showInputMessage: true, promptTitle: name, prompt
+  // Same-sheet Category dropdown
+  ws.dataValidations.add(`G${dataStart}:G${last}`, {
+    type: 'list', allowBlank: true, formulae: [`$${hL0}$${catRow0}:$${hL0}$${catLast}`], showErrorMessage: false
   });
-  pick('Day', 4, dayNums.length, 'Day number (1 = first day). Leave blank to stay on the same day as the row above.');
-  pick('Time', 3, timeList.length, 'Pick a time or type your own (e.g. 09:00, 2:30pm, Late lunch).');
-  pick('Type', 0, typeList.length, 'Optional — leave empty and Trips will auto-guess from the Stop name.');
-  if (places.length) pick('Location', 1, places.length, 'Pick a saved place or type a new name.');
-  XLSX_TAG_COLS.forEach(tc => pick(tc, 2, tagList.length, 'Optional tag.'));
-  inp.autoFilter = { from: { row: XLSX_HEAD_ROW, column: 1 }, to: { row: last, column: n } };
+  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: last, column: C_PREV } };
 
-  /* ================= 3. OVERVIEW TAB ================= */
-  ov.columns = [{ width: 18 }, { width: 24 }, { width: 4 }, { width: 16 }, { width: 52 }];
-  xlsxTitleBar(ov, 5, `${tr.name || 'Trip'} · Overview & Tutorial`, label.replace(/ · fill.*$/, ''));
-  ov.getCell('A3').value = 'Trip Summary';
-  ov.getCell('A3').font = xlFont({ size: 13, bold: true });
-  ov.getCell('D3').value = 'How to Edit This Workbook (4 Easy Steps)';
-  ov.getCell('D3').font = xlFont({ size: 13, bold: true });
-
-  const endIso = sample ? addDays(start, 2) : end;
-  const span = xlsxSerial(endIso) - xlsxSerial(start);
-  const info = [
-    ['Destination', tr.name || '', null],
-    ['Start date', xlsxDate(start), 'yyyy-mm-dd'],
-    ['End date', { formula: `IF(MAX(Input!A6:A${last})>0,B6+MAX(Input!A6:A${last})-1,B6)`, result: xlsxDate(endIso) }, 'yyyy-mm-dd'],
-    ['Nights', { formula: 'B7-B6', result: span }, '0'],
-    ['Days', { formula: 'B7-B6+1', result: span + 1 }, '0'],
-    ['Travelers', Math.max(1, (tr.members || []).length), '0'],
-    ['Total stops', { formula: `COUNTA(Input!E6:E${last})`, result: recs.filter(r => r && r.title).length }, '0']
-  ];
-  info.forEach(([lab, value, fmt], i) => {
-    const r = 5 + i, a = ov.getCell(r, 1), b = ov.getCell(r, 2);
-    a.value = lab; a.font = xlFont({ bold: true });
-    b.value = value; b.font = xlFont({ bold: true });
-    b.border = xlBorder(); b.alignment = { horizontal: 'left' };
-    if (fmt) b.numFmt = fmt;
-    if (i >= 2) b.fill = xlFill(XL.band);
-  });
-
-  const steps = [
-    ['Step 1', 'Open the green Input tab at the bottom. Only 5 simple columns are shown.'],
-    ['Step 2', 'Fill in Day and Stop (green headers). Leave Day blank to stay on the same day as the row above.'],
-    ['Step 3', 'Time, Location, and Notes are optional. Date, Category/Type, and Map links auto-fill on import.'],
-    ['Step 4', 'Save as .xlsx (Google Sheets: File → Download → .xlsx), then tap Days → Import in Trips.']
-  ];
-  steps.forEach(([num, desc], i) => {
-    const r = 5 + i, d = ov.getCell(r, 4), e = ov.getCell(r, 5);
-    d.value = num; d.font = xlFont({ bold: true, color: { argb: 'FFFFFFFF' } }); d.fill = xlFill(XL.green); d.alignment = { horizontal: 'center', vertical: 'middle' }; d.border = xlBorder();
-    e.value = desc; e.font = xlFont(); e.alignment = { wrapText: true, vertical: 'middle' }; e.border = xlBorder();
-    if (i % 2) e.fill = xlFill(XL.band);
-    ov.getRow(r).height = 28;
-  });
-
-  ov.getCell('D10').value = 'Input Column Cheat Sheet';
-  ov.getCell('D10').font = xlFont({ size: 11, bold: true });
-  xlsxHeadRow(ov, 11, ['Column', 'What to enter (everything else is auto-filled)'], 4, () => XL.dark);
-  const cheat = [
-    ['Day (required)', 'Day number (1, 2, 3…). Leave blank to continue the same day.'],
-    ['Stop (required)', 'Activity or place name (e.g. "Senso-ji Temple", "Ramen lunch").'],
-    ['Time (optional)', 'Pick from dropdown or type 09:00, 2:30pm, or "Evening".'],
-    ['Location (optional)', 'Map pin name. Pick from Saved places or type a new spot.'],
-    ['Notes (optional)', 'Booking refs, tips, or reminders.'],
-    ['Hidden columns', 'Date, Type, Map link, Coordinates, Tags & Hours are hidden to keep Input clean. Unhide anytime if needed.']
-  ];
-  cheat.forEach(([cName, cDesc], i) => {
-    const r = 12 + i, d = ov.getCell(r, 4), e = ov.getCell(r, 5);
-    d.value = cName; d.font = xlFont({ bold: true }); d.border = xlBorder(); d.alignment = { vertical: 'top' };
-    e.value = cDesc; e.font = xlFont(); e.border = xlBorder(); e.alignment = { wrapText: true, vertical: 'top' };
-    if (i % 2) { d.fill = xlFill(XL.band); e.fill = xlFill(XL.band); }
-  });
-
-  /* ================= 4. EXPENSES TAB (COMBINED WORKBOOK — NEW GOOGLE-SHEETS-FIRST LAYOUT) ================= */
+  /* ================= TAB 2: EXPENSES (NEW GOOGLE-SHEETS-FIRST LAYOUT) ================= */
   expXlsxPopulateSheet(wb, tr, now, mode);
 
   return wb;
@@ -314,38 +328,61 @@ function xlsxCellText(v, kind) {
   }
   return String(v).trim();
 }
-/* .xlsx -> a grid of header labels + rows (prefers Input sheet, backward-compatible with older Itinerary sheets). */
+/* .xlsx -> { grid, exportedAt } (prefers 行程/Itinerary/Input sheet, 100% backward-compatible with older templates). */
 async function xlsxReadGrid(ExcelJS, buf) {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buf);
+  let exportedAt = 0;
+  const sm = /tp_exported_at:(\d+)/.exec(String(wb.subject || ''));
+  if (sm) exportedAt = Number(sm[1]) || 0;
+
   let pick = null;
-  const priority = ws => ws.name === 'Input' ? 2 : ws.name === 'Itinerary' ? 1 : 0;
+  const priority = ws => {
+    const n = String(ws.name || '').trim();
+    if (/^(?:行程|itinerary)$/i.test(n)) return 3;
+    if (n === 'Input') return 2;
+    if (/^(?:expenses|開支|开支)$/i.test(n)) return -1;
+    return 0;
+  };
   for (const ws of [...wb.worksheets].sort((a, b) => priority(b) - priority(a))) {
+    if (priority(ws) < 0) continue;
     for (let r = 1; r <= Math.min(15, ws.rowCount) && !pick; r++) {
-      const heads = [];
+      const rawRow = [];
+      let known = 0;
       ws.getRow(r).eachCell({ includeEmpty: false }, (c, ci) => {
-        const h = xlsxDayHeadOf(xlsxCellText(c.value));
-        if (h) heads[ci] = xlsxCellText(c.value).trim();
+        const txt = xlsxCellText(c.value).trim();
+        if (!txt) return;
+        rawRow[ci] = txt;
+        if (xlsxDayHeadOf(txt) || /^(?:_id|_tp_id|地圖連結|map\s*link|地圖預覽|map\s*preview)/i.test(txt)) known++;
       });
-      if (heads.filter(Boolean).length >= 3) pick = { ws, r, heads };
+      if (known >= 3) pick = { ws, r, rawRow };
     }
     if (pick) break;
   }
   if (!pick) throw Error('Header row not recognised. Use the template columns.');
-  const { ws, r: hr, heads } = pick;
-  const cols = heads.map((h, ci) => h ? ci : 0).filter(Boolean);
-  const grid = [cols.map(ci => heads[ci])];
+
+  const { ws, r: hr, rawRow } = pick;
+  const cols = [];
+  const maxC = Math.max(ws.columnCount || 0, rawRow.length);
+  for (let ci = 1; ci <= maxC; ci++) {
+    const h = rawRow[ci];
+    if (h && /^(?:行程設定|trip\s*setup)/i.test(h)) break;
+    if (h) cols.push(ci);
+  }
+
+  const grid = [cols.map(ci => rawRow[ci])];
   for (let r = hr + 1; r <= ws.rowCount; r++) {
     const row = ws.getRow(r);
     const vals = cols.map(ci => {
-      const h = xlsxDayHeadOf(heads[ci]), v = row.getCell(ci).value;
-      if (h === 'Gmaps' && v && typeof v === 'object' && v.hyperlink) return String(v.hyperlink);
+      const h = xlsxDayHeadOf(rawRow[ci]);
+      const v = row.getCell(ci).value;
+      if ((h === 'Gmaps' || /^(?:地圖連結|map\s*link)/i.test(rawRow[ci])) && v && typeof v === 'object' && v.hyperlink) return String(v.hyperlink);
       return xlsxCellText(v, h === 'Time' ? 'Time' : h === 'Date' ? 'Date' : '').trim();
     });
     if (vals.some(x => x)) grid.push(vals);
   }
   if (grid.length < 2) throw Error('The file has no rows.');
-  return grid;
+  return { grid, exportedAt };
 }
 
 /* ---------- UI ---------- */
@@ -894,6 +931,7 @@ async function expXlsxReadFile(f) {
 /* ---------- Combined Excel Import (Days + Expenses in one .xlsx) ---------- */
 function tripXlsxImportSheet(tr) {
   if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
+  if (typeof window.__tpOpenSmartItineraryImport === 'function') return window.__tpOpenSmartItineraryImport(tr);
   openSheet({
     title: `${t('Import / template')} (Excel)`, submit: null,
     body: `<div class="menu">

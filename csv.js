@@ -274,6 +274,7 @@ function csvPreviewHtml(res, fallback) {
 // Import sheet: download the Excel template (or the filled-in sample), fill it in, pick the file, review the preview, confirm.
 function csvImportSheet(tr) {
   if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
+  if (typeof window.__tpOpenSmartItineraryImport === 'function') return window.__tpOpenSmartItineraryImport(tr);
   let pending = null;
   openSheet({
     title: t('Import from file'), submit: null,
