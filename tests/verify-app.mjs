@@ -706,8 +706,11 @@ async function runNodePlaywrightE2E(baseUrl, chromePath) {
       const whoAmIShown = Boolean(document.querySelector('.exp-whoami-card'));
       const kikoHijacked = (document.querySelector('.exp-lens-rail')?.innerText || '').includes('Kiko · You');
 
-      // Claim Toby -> verify Toby is (You) and Yume gets ❤️
+      // Claim Toby -> switch to Insights -> verify Toby is (You) and Yume gets ❤️
+      const firstBillTop = document.querySelector('.exp-item-card')?.getBoundingClientRect().top ?? 999;
+      const floatingDockCount = document.querySelectorAll('.tp-thumb-dock').length;
       document.querySelector('[data-claim-me="m-toby"]')?.click();
+      document.querySelector('[data-exp-subview="insights"]')?.click();
       document.querySelector('[data-chart-tab="person"]')?.click();
       const tobyPicked = (document.querySelector('.exp-lens-rail')?.innerText || '').includes('Toby · You');
       const yumeHeartAfterClick = document.querySelector('.exp-person-list .tp-heart-owe')?.textContent || '';
@@ -726,10 +729,13 @@ async function runNodePlaywrightE2E(baseUrl, chromePath) {
       if (prevViewer === null) localStorage.removeItem('tp_viewer_member_v1');
       else localStorage.setItem('tp_viewer_member_v1', prevViewer);
       document.querySelector('[data-chart-tab="person"]')?.click();
+      document.querySelector('[data-exp-subview="ledger"]')?.click();
       window.renderExpensesTab();
-      return { orphanOwner, whoAmIShown, kikoHijacked, tobyPicked, yumeHeartAfterClick, heroTxt, donutTxt, hasPreBar };
+      return { orphanOwner, whoAmIShown, kikoHijacked, tobyPicked, yumeHeartAfterClick, heroTxt, donutTxt, hasPreBar, firstBillTop, floatingDockCount };
     });
     assert.equal(expAdv.orphanOwner, false, `Shared trip missing shareOwnerUid must not be owner: ${JSON.stringify(expAdv)}`);
+    assert.equal(expAdv.floatingDockCount, 0, `Floating bottom dock must be removed in Option 1: ${JSON.stringify(expAdv)}`);
+    assert.ok(expAdv.firstBillTop < 560, `First bill must be visible above the fold on mobile, got ${expAdv.firstBillTop}`);
     assert.ok(expAdv.whoAmIShown && !expAdv.kikoHijacked && expAdv.tobyPicked, `Identity picker failed: ${JSON.stringify(expAdv)}`);
     assert.ok(expAdv.yumeHeartAfterClick.includes('❤️'), `Yume ❤️ balance did not survive click re-render: ${JSON.stringify(expAdv)}`);
     assert.equal(expAdv.heroTxt, expAdv.donutTxt, `Donut total must equal Hero total: ${JSON.stringify(expAdv)}`);
@@ -1166,7 +1172,19 @@ with sync_playwright() as p:
     assert exp_cockpit["totalWhilePending"] == exp_cockpit["baseTotal"] and exp_cockpit["hasApprovalBanner"], f"Pending expense leaked into approved total before Owner approval: {exp_cockpit}"
     assert exp_cockpit["totalAfterApprove"] == exp_cockpit["baseTotal"] + 5000, f"Owner Approve All failed to update total: {exp_cockpit}"
 
-    # Switch interactive charts (Per Person -> Category Ring -> Daily Trend), Person Lens & Expandable Item
+    # Verify Option 1 Ledger-First (bills visible on screen 1, zero floating bottom dock), then switch to Insights for graphs
+    first_fold = page.evaluate("""() => ({
+      firstBillTop: document.querySelector('.exp-item-card')?.getBoundingClientRect().top ?? 999,
+      floatingDockCount: document.querySelectorAll('.tp-thumb-dock').length
+    })""")
+    assert first_fold["floatingDockCount"] == 0, f"Floating bottom dock must be removed in Option 1: {first_fold}"
+    assert first_fold["firstBillTop"] < 560, f"First bill must be visible above the fold on mobile: {first_fold}"
+
+    page.locator('.exp-row[data-toggle-exp]').first.click()
+    page.wait_for_selector('.exp-expand-panel .exp-split-matrix', timeout=3000)
+
+    # Switch to Insights subview -> Category Ring -> Daily Trend -> Person Lens
+    page.locator('[data-exp-subview="insights"]').click()
     page.locator('[data-chart-tab="category"]').click()
     page.wait_for_selector('.exp-donut-svg', timeout=3000)
     page.locator('[data-chart-tab="day"]').click()
@@ -1174,8 +1192,6 @@ with sync_playwright() as p:
     page.locator('.exp-lens-rail [data-person-lens]:not([data-person-lens="all"])').first.click()
     page.wait_for_selector('.exp-ps-kpis', timeout=3000)
     page.locator('.exp-lens-rail [data-person-lens="all"]').click()
-    page.locator('.exp-row[data-toggle-exp]').first.click()
-    page.wait_for_selector('.exp-expand-panel .exp-split-matrix', timeout=3000)
 
     # Adversarial Expense checks: no slot-0 hijack, Donut == Hero math, Yume ❤️ survives clicks, Pre-trip bar, owner security
     exp_adv = page.evaluate("""() => {
@@ -1196,8 +1212,9 @@ with sync_playwright() as p:
       window.renderExpensesTab();
       const whoAmIShown = Boolean(document.querySelector('.exp-whoami-card'));
       const kikoHijacked = (document.querySelector('.exp-lens-rail')?.innerText || '').includes('Kiko · You');
-      // Claim Toby -> verify Toby is (You) and Yume gets ❤️
+      // Claim Toby -> switch to Insights -> verify Toby is (You) and Yume gets ❤️
       document.querySelector('[data-claim-me="m-toby"]')?.click();
+      document.querySelector('[data-exp-subview="insights"]')?.click();
       document.querySelector('[data-chart-tab="person"]')?.click();
       const tobyPicked = (document.querySelector('.exp-lens-rail')?.innerText || '').includes('Toby · You');
       const yumeHeartAfterClick = document.querySelector('.exp-person-list .tp-heart-owe')?.textContent || '';
@@ -1210,6 +1227,7 @@ with sync_playwright() as p:
       if (prevViewer === null) localStorage.removeItem('tp_viewer_member_v1');
       else localStorage.setItem('tp_viewer_member_v1', prevViewer);
       document.querySelector('[data-chart-tab="person"]')?.click();
+      document.querySelector('[data-exp-subview="ledger"]')?.click();
       window.renderExpensesTab();
       return { orphanOwner, whoAmIShown, kikoHijacked, tobyPicked, yumeHeartAfterClick, heroTxt, donutTxt, hasPreBar };
     }""")

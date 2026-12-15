@@ -118,6 +118,8 @@ function memberSummary(tr) {
 /* ---------- Interactive Expense Cockpit State ---------- */
 const EXP_UI = {
   tripId: '',
+  subView: 'ledger',      // 'ledger' | 'insights' (mobile tab; desktop shows both side-by-side)
+  searchOpen: false,
   personLens: 'all',
   chartTab: 'person',     // 'person' | 'category' | 'day'
   personMetric: 'share',  // 'share' | 'paid'
@@ -134,6 +136,8 @@ const EXP_UI = {
 function ensureExpUiTrip(tr) {
   if (EXP_UI.tripId !== tr.id) {
     EXP_UI.tripId = tr.id;
+    EXP_UI.subView = 'ledger';
+    EXP_UI.searchOpen = false;
     EXP_UI.personLens = 'all';
     EXP_UI.catFilter = '';
     EXP_UI.dayFilter = '';
@@ -939,16 +943,16 @@ function renderExpensesTab() {
   const linkedCount = tr.members.filter(m => m.email || m.uid).length;
   const hasAnyLedger = tr.expenses.length > 0 || (tr.settlements || []).length > 0;
 
-  // Budget progress bar (when set)
+  // Slim 3px budget accent inside Hero (only when budget is set)
   const budgetPct = tr.budget > 0 ? Math.round((totalApproved / tr.budget) * 100) : 0;
   const budgetRem = tr.budget > 0 ? tr.budget - totalApproved : 0;
-  const budgetBarHtml = tr.budget > 0 && !activePerson ? `
-    <button type="button" class="exp-budget-bar" id="exp-budget-btn">
-      <div class="exp-budget-top">
+  const budgetLineHtml = tr.budget > 0 ? `
+    <button type="button" class="exp-budget-slim" id="exp-budget-btn">
+      <div class="exp-budget-track"><i style="width:${Math.min(100, budgetPct)}%" class="${budgetPct > 100 ? 'is-over' : budgetPct > 85 ? 'is-warn' : ''}"></i></div>
+      <div class="exp-budget-slim-meta">
         <span>${zh ? `預算 ${fmtCur(tr.budget, tr.currency)}` : `Budget ${fmtCur(tr.budget, tr.currency)}`}</span>
         <b class="${budgetRem < 0 ? 'is-over' : ''}">${budgetRem >= 0 ? `${zh ? '餘 ' : ''}${fmtCur(budgetRem, tr.currency)} (${budgetPct}%)` : `${zh ? '超支 ' : 'Over '}${fmtCur(-budgetRem, tr.currency)} (${budgetPct}%)`}</b>
       </div>
-      <div class="exp-budget-track"><i style="width:${Math.min(100, budgetPct)}%" class="${budgetPct > 100 ? 'is-over' : budgetPct > 85 ? 'is-warn' : ''}"></i></div>
     </button>` : '';
 
   // Explicit "Who are you?" prompt when multi-member trip has no matched identity (NEVER hijacks slot 0!)
@@ -956,14 +960,77 @@ function renderExpensesTab() {
     <section class="exp-whoami-card" role="region" aria-label="${zh ? '選擇你的身份' : 'Choose your member profile'}">
       <div class="exp-whoami-head">
         <strong>${zh ? '你是哪一位成員？' : 'Which member are you?'}</strong>
-        <small>${zh ? '選擇後即可顯示你的個人結餘與代墊明細' : 'Select yourself to personalize balances & default payer'}</small>
+        <small>${zh ? '選擇後即可顯示你的個人結餘與預設付款人' : 'Select yourself to personalize balances & default payer'}</small>
       </div>
       <div class="exp-whoami-pills">
         ${tr.members.map(m => `<button type="button" class="exp-whoami-btn" data-claim-me="${esc(m.id)}"><b class="exp-ava xs">${esc((m.name.trim()[0] || '?').toUpperCase())}</b><span class="user-text">${esc(m.name)}</span></button>`).join('')}
       </div>
     </section>` : '';
 
-  // Clean light-surface Person Lens rail (outside dark card)
+  // Slim Revolut Hero: 2 numbers + overflow ⋯ + 3-button Action Row (+ Add, Scan, Settle)
+  const activeDayCount = Math.max(1, tr.days.length);
+  const heroRightHtml = isSolo
+    ? `<small>${zh ? `日均 (${activeDayCount} 天)` : `Daily (${activeDayCount}d)`}</small>
+       <strong class="exp-my-net">${fmtCur(Math.round(totalApproved / activeDayCount), tr.currency)}</strong>`
+    : mySummary
+      ? `<small class="${mySummary.net > 0 ? 'positive' : mySummary.net < 0 ? 'negative' : ''}">
+           ${mySummary.net > 0 ? (zh ? '你應收回' : 'You get back') : mySummary.net < 0 ? (zh ? '你應支付' : 'You owe') : (zh ? '你已平帳' : 'All settled')}
+         </small>
+         <strong class="exp-my-net ${mySummary.net > 0 ? 'positive' : mySummary.net < 0 ? 'negative' : ''}">${signedCur(mySummary.net, tr.currency)}</strong>`
+      : `<small>${zh ? '待確認身份' : 'Identity unset'}</small>`;
+
+  const heroSubHtml = isSolo
+    ? (foreignEcho || `${tr.expenses.filter(expApproved).length} ${zh ? '筆開支' : 'bills'}`)
+    : mySummary
+      ? `${zh ? '你個人消費 ' : 'Your share '}<strong>${fmtCur(mySummary.share, tr.currency)}</strong>${foreignEcho ? ` · ${esc(foreignEcho)}` : ''}`
+      : (foreignEcho || `${tr.expenses.filter(expApproved).length} ${zh ? '筆開支' : 'bills'}`);
+
+  const heroCardHtml = `
+    <section class="spend ${isSolo ? 'is-solo' : ''}">
+      <div class="spend-top">
+        <div class="exp-hero-left">
+          <small>${isSolo ? (zh ? '總開支' : t('Spent')) : (zh ? '全團開支' : t('Spent'))}</small>
+          <b class="exp-hero-total">${fmtCur(totalApproved, tr.currency)}</b>
+          <small class="exp-hero-sub">${heroSubHtml}</small>
+        </div>
+        <div class="exp-hero-right">
+          <div class="exp-hero-right-top">
+            <div class="exp-hero-net-box">${heroRightHtml}</div>
+            <button type="button" class="exp-hero-more" id="exp-tools-btn" aria-label="${zh ? '開支工具與設定' : 'Expense tools & settings'}" title="${zh ? '成員、預算、分享與 Excel' : 'Members, Budget, Share & Excel'}">⋯</button>
+          </div>
+        </div>
+      </div>
+      ${budgetLineHtml}
+      <div class="exp-hero-actions">
+        <button type="button" class="exp-hero-act is-primary" id="add-expense">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span>${zh ? '記帳' : 'Add'}</span>
+        </button>
+        <label class="exp-hero-act" id="tp-quick-scan">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M4 16v2a2 2 0 0 0 2 2h2M16 20h2a2 2 0 0 0 2-2v-2"/><path d="M7 12h10"/></svg>
+          <span>${zh ? '掃描' : 'Scan'}</span>
+          <input type="file" id="tp-quick-scan-input" accept="image/*,application/pdf,.pdf" multiple class="sr-only">
+        </label>
+        ${!isSolo ? `
+          <button type="button" class="exp-hero-act" id="settle" ${hasAnyLedger ? '' : 'disabled'}>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
+            <span>${zh ? '結算' : 'Settle'}</span>
+          </button>` : `
+          <button type="button" class="exp-hero-act" id="members">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" x2="19" y1="8" y2="14"/><line x1="22" x2="16" y1="11" y2="11"/></svg>
+            <span>${zh ? '加成員' : 'Members'}</span>
+          </button>`}
+      </div>
+    </section>`;
+
+  // Mobile 2-tab switch: Ledger-first by default; Insights on demand (desktop shows both side-by-side)
+  const subViewTabsHtml = `
+    <div class="segment exp-subview-tabs" role="tablist" aria-label="${zh ? '開支檢視模式' : 'Expense view'}">
+      <button type="button" data-exp-subview="ledger" aria-pressed="${EXP_UI.subView === 'ledger'}">${zh ? `帳單 (${tr.expenses.length})` : `Bills (${tr.expenses.length})`}</button>
+      <button type="button" data-exp-subview="insights" aria-pressed="${EXP_UI.subView === 'insights'}">${isSolo ? (zh ? '分析圖表' : 'Insights') : (zh ? '分析與成員' : 'Insights')}</button>
+    </div>`;
+
+  // Insights pane: Person Lens rail + Personal Statement (when a person is selected) + Analytics card
   const lensRailHtml = !isSolo ? `
     <div class="exp-lens-rail" role="tablist" aria-label="${zh ? '檢視視角' : 'Person lens'}">
       <button type="button" class="exp-lens-chip" data-person-lens="all" aria-pressed="${EXP_UI.personLens === 'all'}">
@@ -976,79 +1043,31 @@ function renderExpensesTab() {
         </button>`).join('')}
     </div>` : '';
 
-  // Slim architectural summary card
-  let heroMainHtml = '';
-  if (isSolo) {
-    const activeDayCount = Math.max(1, tr.days.length);
-    heroMainHtml = `
-      <div class="spend-top">
-        <div class="exp-hero-left">
-          <small>${zh ? '總開支' : t('Spent')}</small>
-          <b class="exp-hero-total">${fmtCur(totalApproved, tr.currency)}</b>
-          ${foreignEcho ? `<small class="exp-hero-sub">${esc(foreignEcho)}</small>` : ''}
+  const personalCardHtml = activePerson ? `
+    <section class="exp-personal-card exp-personal-statement">
+      <div class="exp-ps-head">
+        <div>
+          <strong class="user-text">${esc(activePerson.name)}${activePerson.id === viewerId ? (zh ? ' (你)' : ' (You)') : ''}</strong>
+          <small>${esc(activePerson.email || (activePerson.role === 'owner' ? (zh ? '旅程建立者' : 'Trip owner') : (zh ? '同行成員' : 'Companion')))}</small>
         </div>
-        <div class="exp-hero-right">
-          <small>${zh ? `日均 (${activeDayCount} 天)` : `Daily avg (${activeDayCount}d)`}</small>
-          <strong class="exp-my-net">${fmtCur(Math.round(totalApproved / activeDayCount), tr.currency)}</strong>
-          <button type="button" id="members" class="exp-hero-cta">${zh ? '+ 同行成員' : '+ Add member'}</button>
+        <div class="exp-ps-head-btns">
+          ${activePerson.id !== viewerId ? `<button type="button" class="exp-ghost-btn is-light" data-claim-me="${esc(activePerson.id)}">${zh ? '這是我' : 'This is me'}</button>` : ''}
+          <button type="button" class="exp-ghost-btn is-light" data-exp-subview="ledger">${zh ? '檢視帳單 →' : 'View bills →'}</button>
         </div>
-      </div>`;
-  } else if (!activePerson) {
-    heroMainHtml = `
-      <div class="spend-top">
-        <div class="exp-hero-left">
-          <small>${zh ? '全團已批核開支' : t('Spent')}</small>
-          <b class="exp-hero-total">${fmtCur(totalApproved, tr.currency)}</b>
-          <small class="exp-hero-sub">${mySummary ? `${zh ? '你個人消費 ' : 'Your share '}<strong>${fmtCur(mySummary.share, tr.currency)}</strong>${foreignEcho ? ` · ${esc(foreignEcho)}` : ''}` : (foreignEcho || `${tr.expenses.filter(expApproved).length} ${zh ? '筆開支' : 'expenses'}`)}</small>
-        </div>
-        <div class="exp-hero-right">
-          ${mySummary ? `
-            <small class="${mySummary.net > 0 ? 'positive' : mySummary.net < 0 ? 'negative' : ''}">
-              ${mySummary.net > 0 ? (zh ? '你應收回' : 'You get back') : mySummary.net < 0 ? (zh ? '你應支付' : 'You owe') : (zh ? '你已平帳' : 'All settled')}
-            </small>
-            <strong class="exp-my-net ${mySummary.net > 0 ? 'positive' : mySummary.net < 0 ? 'negative' : ''}">${fmtCur(mySummary.net, tr.currency)}</strong>
-          ` : `<small>${zh ? '待確認身份' : 'Identity unset'}</small>`}
-          <button type="button" id="settle" class="exp-hero-cta" ${hasAnyLedger ? '' : 'disabled'}>${t('Settle up')}</button>
-        </div>
-      </div>`;
-  } else {
-    heroMainHtml = `
-      <div class="exp-personal-statement">
-        <div class="exp-ps-head">
-          <div>
-            <strong class="user-text">${esc(activePerson.name)}${activePerson.id === viewerId ? (zh ? ' (你)' : ' (You)') : ''}</strong>
-            <small>${esc(activePerson.email || (activePerson.role === 'owner' ? (zh ? '旅程建立者' : 'Trip owner') : (zh ? '同行成員' : 'Companion')))}</small>
-          </div>
-          <div class="exp-ps-head-btns">
-            ${activePerson.id !== viewerId ? `<button type="button" class="exp-ghost-btn" data-claim-me="${esc(activePerson.id)}">${zh ? '這是我' : 'This is me'}</button>` : ''}
-            <button type="button" id="settle" class="exp-hero-cta" ${hasAnyLedger ? '' : 'disabled'}>${t('Settle up')}</button>
-          </div>
-        </div>
-        <div class="exp-ps-kpis">
-          <div><small>${zh ? '個人消費' : 'Consumed'}</small><b>${fmtCur(activePerson.share, tr.currency)}</b></div>
-          <div><small>${zh ? '已代墊' : 'Paid out'}</small><b>${fmtCur(activePerson.paid, tr.currency)}</b></div>
-          <div><small>${activePerson.net >= 0 ? (zh ? '淨應收' : 'Gets back') : (zh ? '淨應付' : 'Owes')}</small><b class="${activePerson.net > 0 ? 'positive' : activePerson.net < 0 ? 'negative' : ''}">${fmtCur(activePerson.net, tr.currency)}</b></div>
-        </div>
-        ${personTx.length ? `
-          <div class="exp-ps-pairwise">
-            ${personTx.map(x => {
-              const incoming = x.to === activePerson.id;
-              return `<span class="exp-ps-pair"><span>${incoming ? `${esc(memberName(tr, x.from))} ${zh ? '應付' : 'owes'}` : `${zh ? '應付給' : 'Owes'} ${esc(memberName(tr, x.to))}`}</span><b class="${incoming ? 'positive' : 'negative'}">${fmtCur(x.amount, tr.currency)}</b></span>`;
-            }).join('')}
-          </div>` : ''}
-      </div>`;
-  }
-
-  const heroFootHtml = `
-    <div class="exp-hero-foot">
-      ${!isSolo ? `<button type="button" id="members" class="exp-foot-link">${zh ? `成員 ${tr.members.length}/${capMax}` : `Members ${tr.members.length}/${capMax}`}${linkedCount ? ` · ${linkedCount} Gmail` : ''}</button>` : '<span></span>'}
-      <div class="exp-foot-right">
-        <button type="button" class="exp-foot-link" id="exp-budget-open">${tr.budget > 0 ? (zh ? '調整預算' : 'Budget') : (zh ? '+ 預算' : '+ Budget')}</button>
-        ${!tr._vaultId && typeof syncEnabled === 'function' && syncEnabled() ? `
-          <button type="button" id="exp-share-btn" class="exp-foot-link exp-foot-code">${tr.shareId ? formatShareCode(tr.shareId) : t('Share trip')}</button>
-        ` : ''}
       </div>
-    </div>`;
+      <div class="exp-ps-kpis">
+        <div><small>${zh ? '個人消費' : 'Consumed'}</small><b>${fmtCur(activePerson.share, tr.currency)}</b></div>
+        <div><small>${zh ? '已代墊' : 'Paid out'}</small><b>${fmtCur(activePerson.paid, tr.currency)}</b></div>
+        <div><small>${activePerson.net >= 0 ? (zh ? '淨應收' : 'Gets back') : (zh ? '淨應付' : 'Owes')}</small><b class="${activePerson.net > 0 ? 'positive' : activePerson.net < 0 ? 'negative' : ''}">${fmtCur(activePerson.net, tr.currency)}</b></div>
+      </div>
+      ${personTx.length ? `
+        <div class="exp-ps-pairwise">
+          ${personTx.map(x => {
+            const incoming = x.to === activePerson.id;
+            return `<span class="exp-ps-pair"><span>${incoming ? `${esc(memberName(tr, x.from))} ${zh ? '應付' : 'owes'}` : `${zh ? '應付給' : 'Owes'} ${esc(memberName(tr, x.to))}`}</span><b class="${incoming ? 'positive' : 'negative'}">${fmtCur(x.amount, tr.currency)}</b></span>`;
+          }).join('')}
+        </div>` : ''}
+    </section>` : '';
 
   const analyticsHtml = tr.expenses.length ? `
     <section class="exp-analytics-card">
@@ -1062,14 +1081,17 @@ function renderExpensesTab() {
         : EXP_UI.chartTab === 'category'
           ? buildCategoryDonutHtml(tr, summaries, zh)
           : buildDailyBarGraphHtml(tr, zh)}
-    </section>` : '';
+    </section>` : `
+    <section class="exp-analytics-card exp-insights-empty">
+      <p class="hint">${zh ? '新增第一筆開支後，這裡會顯示成員消費、分類佔比與每日走勢。' : 'Add your first expense to see per-person, category, and daily insights.'}</p>
+    </section>`;
 
   const approvalBannerHtml = totalPendingCount > 0 ? `
     <section class="exp-approval-box">
       <div class="exp-approval-head">
         <strong>${ownerView
-          ? (zh ? `${totalPendingCount} 項等待你批核` : `${totalPendingCount} item(s) awaiting approval`)
-          : (zh ? `${totalPendingCount} 項等待建立者批核` : `${totalPendingCount} pending Owner review`)}</strong>
+          ? (zh ? `${totalPendingCount} 項等待你批核` : `${totalPendingCount} awaiting approval`)
+          : (zh ? `${totalPendingCount} 項等待建立者批核` : `${totalPendingCount} pending review`)}</strong>
         <div class="exp-approval-btns">
           <button type="button" data-status-filter="${EXP_UI.statusFilter === 'pending' ? 'all' : 'pending'}">${EXP_UI.statusFilter === 'pending' ? (zh ? '全部' : 'All') : (zh ? '檢視' : 'View')}</button>
           ${ownerView ? `<button type="button" class="primary" id="exp-approve-all">${zh ? '全部批核' : 'Approve all'}</button>` : ''}
@@ -1077,61 +1099,58 @@ function renderExpensesTab() {
       </div>
     </section>` : '';
 
+  const showSearchRow = EXP_UI.searchOpen || Boolean(EXP_UI.searchQuery.trim()) || EXP_UI.sortBy !== 'day-desc';
   const utilityBarHtml = tr.expenses.length ? `
     <div class="exp-controls">
-      <div class="exp-search-row">
-        <div class="exp-search-wrap">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-          <input type="search" id="exp-search" placeholder="${zh ? '搜尋項目、付款人、備註…' : 'Search bills, payer, note…'}" value="${esc(EXP_UI.searchQuery)}" aria-label="${zh ? '搜尋開支' : 'Search expenses'}">
+      <div class="exp-filter-bar">
+        <div class="exp-filter-pills">
+          ${[
+            ['all', zh ? '全部' : 'All'],
+            ...(!isSolo && viewerId ? [['mine', zh ? '與我有關' : 'My stake']] : []),
+            ...(totalPendingCount > 0 || EXP_UI.statusFilter === 'pending' ? [['pending', zh ? `待批核 (${totalPendingCount})` : `Pending (${totalPendingCount})`]] : []),
+            ['receipt', zh ? '附收據' : 'Receipts']
+          ].map(([k, lbl]) => `
+            <button type="button" class="exp-fchip" data-status-filter="${k}" aria-pressed="${EXP_UI.statusFilter === k && (!echoChips.length || k !== 'all')}">${esc(lbl)}</button>
+          `).join('')}
+          ${echoChips.map(([type, lbl]) => `
+            <button type="button" class="exp-fchip is-active-echo" data-clear-echo="${type}">${esc(lbl)} ✕</button>
+          `).join('')}
         </div>
-        <select id="exp-sort" class="exp-sort-sel" aria-label="${zh ? '排序方式' : 'Sort expenses'}">
-          <option value="day-desc" ${EXP_UI.sortBy === 'day-desc' ? 'selected' : ''}>${zh ? '最新日期' : 'Newest day'}</option>
-          <option value="day-asc" ${EXP_UI.sortBy === 'day-asc' ? 'selected' : ''}>${zh ? '行程順序' : 'Day 1 → N'}</option>
-          <option value="amt-desc" ${EXP_UI.sortBy === 'amt-desc' ? 'selected' : ''}>${zh ? '金額由高至低' : 'Highest amount'}</option>
-        </select>
-        <button type="button" class="exp-io-btn" id="exp-io-open" title="${zh ? 'Excel / CSV 匯入與匯出' : 'Excel / CSV'}">Excel</button>
+        <button type="button" class="exp-search-toggle" id="exp-search-toggle" aria-pressed="${showSearchRow}" aria-label="${zh ? '搜尋與排序' : 'Search & sort'}" title="${zh ? '搜尋與排序' : 'Search & sort'}">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        </button>
       </div>
-      <div class="exp-filter-pills">
-        ${[
-          ['all', zh ? '全部' : 'All'],
-          ...(!isSolo && viewerId ? [['mine', zh ? '與我有關' : 'My stake']] : []),
-          ...(totalPendingCount > 0 || EXP_UI.statusFilter === 'pending' ? [['pending', zh ? `待批核 (${totalPendingCount})` : `Pending (${totalPendingCount})`]] : []),
-          ['receipt', zh ? '附收據' : 'Receipts']
-        ].map(([k, lbl]) => `
-          <button type="button" class="exp-fchip" data-status-filter="${k}" aria-pressed="${EXP_UI.statusFilter === k && (!echoChips.length || k !== 'all')}">${esc(lbl)}</button>
-        `).join('')}
-        ${echoChips.map(([type, lbl]) => `
-          <button type="button" class="exp-fchip is-active-echo" data-clear-echo="${type}">${esc(lbl)} ✕</button>
-        `).join('')}
-      </div>
+      ${showSearchRow ? `
+        <div class="exp-search-row">
+          <div class="exp-search-wrap">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input type="search" id="exp-search" placeholder="${zh ? '搜尋項目、付款人、備註…' : 'Search bills, payer, note…'}" value="${esc(EXP_UI.searchQuery)}" aria-label="${zh ? '搜尋開支' : 'Search expenses'}">
+          </div>
+          <select id="exp-sort" class="exp-sort-sel" aria-label="${zh ? '排序方式' : 'Sort expenses'}">
+            <option value="day-desc" ${EXP_UI.sortBy === 'day-desc' ? 'selected' : ''}>${zh ? '最新日期' : 'Newest day'}</option>
+            <option value="day-asc" ${EXP_UI.sortBy === 'day-asc' ? 'selected' : ''}>${zh ? '行程順序' : 'Day 1 → N'}</option>
+            <option value="amt-desc" ${EXP_UI.sortBy === 'amt-desc' ? 'selected' : ''}>${zh ? '金額由高至低' : 'Highest amount'}</option>
+          </select>
+        </div>` : ''}
     </div>` : '';
 
   viewEl.innerHTML = `
-    <div class="exp-shell">
+    <div class="exp-shell is-view-${EXP_UI.subView}">
       <div class="exp-rail">
-        <section class="spend ${isSolo ? 'is-solo' : ''}">
-          ${heroMainHtml}
-          ${budgetBarHtml}
-          ${heroFootHtml}
-        </section>
+        ${heroCardHtml}
         ${identityBannerHtml}
-        ${lensRailHtml}
-        ${analyticsHtml}
+        ${subViewTabsHtml}
+        <div class="exp-insights-pane">
+          ${lensRailHtml}
+          ${personalCardHtml}
+          ${analyticsHtml}
+        </div>
       </div>
       <div class="exp-main">
         ${approvalBannerHtml}
         ${utilityBarHtml}
         <div id="exp-ledger-host">${buildLedgerGroupsHtml(tr, activePerson, viewerId, ownerView, zh)}</div>
       </div>
-    </div>
-
-    <div class="bottom-action above-tabs tp-thumb-dock">
-      <label class="tp-scan-pill" id="tp-quick-scan">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M4 16v2a2 2 0 0 0 2 2h2M16 20h2a2 2 0 0 0 2-2v-2"/><path d="M7 12h10"/></svg>
-        <span>${zh ? '掃描' : 'Scan'}</span>
-        <input type="file" id="tp-quick-scan-input" accept="image/*,application/pdf,.pdf" multiple class="sr-only">
-      </label>
-      <button type="button" class="primary wide" id="add-expense">${t('Add expense')}</button>
     </div>`;
 
   // Restore scroll position so taps never violently jump the page
@@ -1155,11 +1174,14 @@ function renderExpensesTab() {
 
   $('#members')?.addEventListener('click', () => membersSheet());
   $('#settle')?.addEventListener('click', () => settleSheet());
-  $('#exp-share-btn')?.addEventListener('click', () => { if (typeof shareTripSheet === 'function') shareTripSheet(tr.id); });
-  $('#exp-budget-open')?.addEventListener('click', () => budgetSheet(tr));
+  $('#exp-tools-btn')?.addEventListener('click', () => expToolsSheet(tr, viewerMember, capMax, linkedCount, totalApproved));
   $('#exp-budget-btn')?.addEventListener('click', () => budgetSheet(tr));
   $('#exp-approve-all')?.addEventListener('click', () => approveAllPending(tr));
-  $('#exp-io-open')?.addEventListener('click', () => expIoMenuSheet(tr));
+  $('#exp-search-toggle')?.addEventListener('click', () => {
+    EXP_UI.searchOpen = !showSearchRow;
+    renderExpensesTab();
+    if (EXP_UI.searchOpen) setTimeout(() => $('#exp-search')?.focus(), 40);
+  });
 
   const searchIn = $('#exp-search');
   if (searchIn) {
@@ -1191,6 +1213,12 @@ function renderExpensesTab() {
   };
 
   viewEl.onclick = ev => {
+    const subBtn = ev.target.closest('[data-exp-subview]');
+    if (subBtn) {
+      EXP_UI.subView = subBtn.dataset.expSubview === 'insights' ? 'insights' : 'ledger';
+      renderExpensesTab();
+      return;
+    }
     const claimMe = ev.target.closest('[data-claim-me]');
     if (claimMe) {
       const mid = claimMe.dataset.claimMe;
@@ -1228,6 +1256,7 @@ function renderExpensesTab() {
     if (catF) {
       const c = catF.dataset.catFilter;
       EXP_UI.catFilter = EXP_UI.catFilter === c ? '' : c;
+      if (EXP_UI.catFilter && window.innerWidth < 900) EXP_UI.subView = 'ledger';
       renderExpensesTab();
       return;
     }
@@ -1235,6 +1264,7 @@ function renderExpensesTab() {
     if (dayF) {
       const d = dayF.dataset.dayFilter;
       EXP_UI.dayFilter = EXP_UI.dayFilter === d ? '' : d;
+      if (EXP_UI.dayFilter && window.innerWidth < 900) EXP_UI.subView = 'ledger';
       renderExpensesTab();
       return;
     }
@@ -1298,6 +1328,65 @@ function renderExpensesTab() {
 
   // Guaranteed post-render enhancement (receipt thumbs, swipe gestures, Yume ❤️ balances) on EVERY render!
   window.__tpExpenseBridge?.enhanceList?.();
+}
+
+function expToolsSheet(tr, viewerMember, capMax, linkedCount, totalApproved) {
+  const zh = isZh();
+  const canShare = !tr._vaultId && typeof syncEnabled === 'function' && syncEnabled();
+  const budgetSub = tr.budget > 0
+    ? `${fmtCur(tr.budget, tr.currency)} · ${zh ? '已用 ' : ''}${Math.round((totalApproved / tr.budget) * 100)}%`
+    : (zh ? '尚未設定旅程上限' : 'No trip limit set');
+  const memberSub = viewerMember
+    ? (zh ? `目前身份：${viewerMember.name}${linkedCount ? ` · ${linkedCount} 位已綁定 Gmail` : ''}` : `Viewing as ${viewerMember.name}${linkedCount ? ` · ${linkedCount} Gmail` : ''}`)
+    : (zh ? `共 ${tr.members.length} 位 · 尚未選擇你的身份` : `${tr.members.length} members · identity unset`);
+
+  openSheet({
+    title: zh ? '開支工具與設定' : 'Expense tools & settings',
+    submit: null,
+    body: `
+      <div class="exp-tools-list">
+        <button type="button" class="exp-tool-row" data-etool="members">
+          <div>
+            <strong>${zh ? `同行成員與身份 (${tr.members.length}/${capMax})` : `Members & identity (${tr.members.length}/${capMax})`}</strong>
+            <small>${esc(memberSub)}</small>
+          </div>
+          <span class="exp-tool-chev" aria-hidden="true">›</span>
+        </button>
+        <button type="button" class="exp-tool-row" data-etool="budget">
+          <div>
+            <strong>${zh ? '旅程預算' : 'Trip budget'}</strong>
+            <small>${esc(budgetSub)}</small>
+          </div>
+          <span class="exp-tool-chev" aria-hidden="true">›</span>
+        </button>
+        ${canShare ? `
+          <button type="button" class="exp-tool-row" data-etool="share">
+            <div>
+              <strong>${zh ? '共用旅程代碼' : 'Share trip & sync'}</strong>
+              <small>${tr.shareId ? esc(formatShareCode(tr.shareId)) : (zh ? '建立多人即時同步代碼' : 'Create live collaborative code')}</small>
+            </div>
+            <span class="exp-tool-chev" aria-hidden="true">›</span>
+          </button>` : ''}
+        <button type="button" class="exp-tool-row" data-etool="io">
+          <div>
+            <strong>${zh ? '匯入 / 匯出 Excel & CSV' : 'Import / Export Excel & CSV'}</strong>
+            <small>${zh ? '匯入帳單範本或下載完整報表' : 'Import spreadsheet or export report'}</small>
+          </div>
+          <span class="exp-tool-chev" aria-hidden="true">›</span>
+        </button>
+      </div>`,
+    onOpen: root => {
+      root.onclick = ev => {
+        const act = ev.target.closest('[data-etool]')?.dataset.etool;
+        if (!act) return;
+        closeSheet();
+        if (act === 'members') membersSheet();
+        else if (act === 'budget') budgetSheet(tr);
+        else if (act === 'share') { if (typeof shareTripSheet === 'function') shareTripSheet(tr.id); }
+        else if (act === 'io') expIoMenuSheet(tr);
+      };
+    }
+  });
 }
 
 function expIoMenuSheet(tr) {

@@ -200,7 +200,10 @@ export function rankCandidates(candidates, context = {}) {
       const userProx = Number.isFinite(distUser) ? Math.exp(-distUser / 4.0) : 0;
       const prevProx = Number.isFinite(distPrev) ? Math.exp(-distPrev / 5.5) : 0;
       const anchorProx = Number.isFinite(distAnchor) ? Math.exp(-distAnchor / 18.0) : 0;
-      const metaBonus = (c.address ? 0.05 : 0) + (c.hours ? 0.03 : 0) + (preferredCat && c.cat === preferredCat ? 0.07 : 0);
+      const ratingBonus = Number.isFinite(c.rating) && c.rating >= 3.8
+        ? Math.min(0.14, ((c.rating - 3.5) / 1.5) * 0.1 + (c.reviewCount >= 50 ? 0.04 : 0))
+        : 0;
+      const metaBonus = (c.address ? 0.05 : 0) + (c.hours ? 0.03 : 0) + (preferredCat && c.cat === preferredCat ? 0.07 : 0) + ratingBonus;
 
       let rawScore;
       if (query.trim()) {
@@ -1024,8 +1027,11 @@ export async function findNearby(lat, lon, opts = {}) {
         radius: String(clampedR),
         category: String(category || 'any'),
         lang: isZhLang(lang) ? 'zh' : 'en',
-        limit: String(Math.max(1, Math.min(25, limit)))
+        limit: String(Math.max(1, Math.min(20, limit)))
       });
+      if (opts.query && String(opts.query).trim()) qs.set('q', String(opts.query).trim().slice(0, 80));
+      if (opts.openNow) qs.set('openNow', '1');
+      if (opts.rank === 'distance' || opts.rank === 'popularity') qs.set('rank', opts.rank);
       const res = await fetch(`${workerBase}/api/geo/nearby?${qs.toString()}`, { signal: bSig });
       if (res.ok) {
         const j = await res.json();

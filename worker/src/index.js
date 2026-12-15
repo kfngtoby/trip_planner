@@ -675,6 +675,64 @@ async function handleGeoSearch(request, env, origin, allowedList, ipHash) {
   return new Response(bodyText, { status: 200, headers: { ...cacheHeaders, 'Content-Type': 'application/json', 'X-Edge-Cache': 'MISS' } });
 }
 
+function mapGoogleTypeToCat(types = [], primaryType = '', fallbackCat = 'sights') {
+  const all = [primaryType, ...(Array.isArray(types) ? types : [])].map((x) => String(x || '').toLowerCase());
+  if (all.some((t) => /restaurant|cafe|coffee|bakery|food|ramen|sushi|bar|pub|ice_cream|meal|dessert/.test(t))) return 'food';
+  if (all.some((t) => /clothing|fashion|shoe|thrift|book_store|gift_shop/.test(t))) return 'fashion';
+  if (all.some((t) => /shop|store|mall|market|pharmacy|drugstore|department/.test(t))) return 'shopping';
+  if (all.some((t) => /museum|park|attraction|landmark|gallery|temple|shrine|zoo|aquarium|theater/.test(t))) return 'sights';
+  return fallbackCat === 'food' ? 'food' : (fallbackCat === 'shopping' || fallbackCat === 'pharmacy' ? 'shopping' : 'sights');
+}
+
+function normalizeGooglePlacesEdge(json, limit, fallbackCat) {
+  const places = Array.isArray(json?.places) ? json.places : [];
+  const out = [];
+  const seen = new Set();
+  for (const p of places) {
+    if (p?.businessStatus && p.businessStatus !== 'OPERATIONAL') continue;
+    const lat = Number(p?.location?.latitude);
+    const lon = Number(p?.location?.longitude);
+    const name = String(p?.displayName?.text || '').trim();
+    if (!name || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    const key = `${p.id || name.toLowerCase()}@${lat.toFixed(4)},${lon.toFixed(4)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    const rating = Number.isFinite(Number(p.rating)) ? Number(Number(p.rating).toFixed(1)) : null;
+    const reviewCount = Number.isFinite(Number(p.userRatingCount)) ? Math.round(Number(p.userRatingCount)) : 0;
+    const priceLevel = Object.prototype.hasOwnProperty.call(GOOGLE_PRICE_NUM, p.priceLevel)
+      ? GOOGLE_PRICE_NUM[p.priceLevel]
+      : null;
+    const openNow = typeof p?.currentOpeningHours?.openNow === 'boolean' ? p.currentOpeningHours.openNow : null;
+    const weekday = Array.isArray(p?.regularOpeningHours?.weekdayDescriptions) ? p.regularOpeningHours.weekdayDescriptions : [];
+    const todayIdx = (new Date().getDay() + 6) % 7;
+    const hours = String(weekday[todayIdx] || weekday[0] || '').trim();
+
+    out.push({
+      id: `gpl:${p.id || out.length}`,
+      placeId: String(p.id || ''),
+      name,
+      address: String(p.formattedAddress || '').trim(),
+      label: String(p.formattedAddress || name).trim(),
+      lat,
+      lon,
+      cat: mapGoogleTypeToCat(p.types, p.primaryType, fallbackCat),
+      categoryLabel: String(p?.primaryTypeDisplayName?.text || '').trim(),
+      rawType: String(p.primaryType || '').trim(),
+      rating,
+      reviewCount,
+      priceLevel,
+      openNow,
+      hours,
+      gmaps: String(p.googleMapsUri || '').trim(),
+      link: String(p.websiteUri || '').trim(),
+      source: 'google-places'
+    });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
 async function handleGeoNearby(request, env, origin, allowedList, ipHash) {
   const cacheHeaders = securityHeaders(origin, allowedList, 'GET, OPTIONS', 'public, max-age=1800, s-maxage=43200');
   const url = new URL(request.url);
@@ -688,11 +746,14 @@ async function handleGeoNearby(request, env, origin, allowedList, ipHash) {
   const radiusRaw = Number(url.searchParams.get('radius') || 2000);
   const radius = Number.isFinite(radiusRaw) ? Math.max(100, Math.min(15000, Math.round(radiusRaw))) : 2000;
   const limitRaw = Number(url.searchParams.get('limit') || 20);
-  const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(25, Math.round(limitRaw))) : 20;
+  const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(20, Math.round(limitRaw))) : 20;
   const catRaw = String(url.searchParams.get('category') || 'any').toLowerCase().trim();
   const category = Object.prototype.hasOwnProperty.call(OVERPASS_CATEGORY_TAGS, catRaw) ? catRaw : 'any';
   const langParam = String(url.searchParams.get('lang') || 'en').toLowerCase();
   const lang = ALLOWED_GEO_LANGS.has(langParam) ? langParam : 'en';
+  const queryText = String(url.searchParams.get('q') || '').trim().slice(0, 80);
+  const openNowOnly = url.searchParams.get('openNow') === '1';
+  const rankPref = url.searchParams.get('rank') === 'distance' ? 'DISTANCE' : 'POPULARITY';
 
   const rl = await checkRateLimitKV(env, 'geo', ipHash, Number(env.GEO_DAILY_LIMIT || 120), 0);
   if (!rl.allowed) {
@@ -702,7 +763,7 @@ async function handleGeoNearby(request, env, origin, allowedList, ipHash) {
   // Round to 3 decimals (~110m grid) for location privacy & Cloudflare Cache API reuse
   const rLat = Math.round(lat * 1000) / 1000;
   const rLon = Math.round(lon * 1000) / 1000;
-  const cacheKeyUrl = `https://edge-cache.internal/api/geo/nearby?lat=${rLat}&lon=${rLon}&radius=${radius}&category=${category}&limit=${limit}&lang=${lang}`;
+  const cacheKeyUrl = `https://edge-cache.internal/api/geo/nearby?v=2&lat=${rLat}&lon=${rLon}&radius=${radius}&category=${category}&limit=${limit}&lang=${lang}&q=${encodeURIComponent(queryText.toLowerCase())}&open=${openNowOnly ? 1 : 0}&rank=${rankPref}`;
   const cache = typeof caches !== 'undefined' ? caches.default : null;
   if (cache) {
     const cached = await cache.match(cacheKeyUrl);
@@ -716,26 +777,101 @@ async function handleGeoNearby(request, env, origin, allowedList, ipHash) {
 
   let results = [];
   let source = 'arcgis-edge';
-  try {
-    const arcCat = ARCGIS_CATEGORY_MAP[category] || ARCGIS_CATEGORY_MAP.any;
-    const arcParams = new URLSearchParams({
-      f: 'json',
-      category: arcCat,
-      location: `${rLon},${rLat}`,
-      maxLocations: String(limit),
-      outFields: 'PlaceName,Place_addr,City,Subregion,Region,Type,URL',
-      langCode: lang === 'zh' ? 'zh-HK' : lang
-    });
-    const arcRes = await fetch(`${ARCGIS_GEOCODE_ENDPOINT}?${arcParams.toString()}`, {
-      headers: { Accept: 'application/json', 'User-Agent': 'TripCompanionEdge/2.0' },
-      signal: AbortSignal.timeout(4500)
-    });
-    if (arcRes.ok) {
-      const arcJson = await arcRes.json();
-      results = normalizeArcgisEdge(arcJson, limit, true);
-    }
-  } catch {}
 
+  // Tier 1: Google Places API (New) — strict monthly $0 free-tier hard cap (default 850/mo < 1,000 Enterprise free cap)
+  const googleKey = String(env.GOOGLE_PLACES_API_KEY || '').trim();
+  if (googleKey) {
+    const gQuota = await checkRateLimitKV(
+      env,
+      'gplaces-global',
+      'all',
+      Number(env.GOOGLE_PLACES_DAILY_CAP || 150),
+      Number(env.GOOGLE_PLACES_MONTHLY_CAP || 850)
+    );
+    if (gQuota.allowed) {
+      try {
+        const gLang = lang === 'zh' ? 'zh-HK' : lang;
+        const isText = Boolean(queryText);
+        const endpoint = isText ? GOOGLE_PLACES_TEXT_ENDPOINT : GOOGLE_PLACES_NEARBY_ENDPOINT;
+        const payload = isText
+          ? {
+              textQuery: queryText,
+              maxResultCount: limit,
+              languageCode: gLang,
+              openNow: openNowOnly || undefined,
+              rankPreference: rankPref === 'DISTANCE' ? 'DISTANCE' : 'RELEVANCE',
+              locationBias: {
+                circle: {
+                  center: { latitude: rLat, longitude: rLon },
+                  radius
+                }
+              }
+            }
+          : {
+              includedTypes: GOOGLE_PLACES_TYPES[category] || GOOGLE_PLACES_TYPES.any,
+              maxResultCount: limit,
+              languageCode: gLang,
+              rankPreference: rankPref,
+              locationRestriction: {
+                circle: {
+                  center: { latitude: rLat, longitude: rLon },
+                  radius
+                }
+              }
+            };
+        const gRes = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Goog-Api-Key': googleKey,
+            'X-Goog-FieldMask': GOOGLE_PLACES_FIELD_MASK
+          },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(5000)
+        });
+        if (gRes.ok) {
+          const gJson = await gRes.json();
+          let gRows = normalizeGooglePlacesEdge(gJson, limit, category);
+          if (openNowOnly && !isText) {
+            gRows = gRows.filter((r) => r.openNow !== false);
+          }
+          if (gRows.length) {
+            results = gRows;
+            source = isText ? 'google-places-text' : 'google-places-nearby';
+          }
+        }
+      } catch {
+        // Fall through seamlessly to free ArcGIS/Overpass tiers
+      }
+    }
+  }
+
+  // Tier 2: ArcGIS World GeocodeServer (free fallback)
+  if (!results.length) {
+    try {
+      const arcCat = ARCGIS_CATEGORY_MAP[category] || ARCGIS_CATEGORY_MAP.any;
+      const arcParams = new URLSearchParams({
+        f: 'json',
+        category: arcCat,
+        location: `${rLon},${rLat}`,
+        maxLocations: String(limit),
+        outFields: 'PlaceName,Place_addr,City,Subregion,Region,Type,URL',
+        langCode: lang === 'zh' ? 'zh-HK' : lang
+      });
+      if (queryText) arcParams.set('singleLine', queryText);
+      const arcRes = await fetch(`${ARCGIS_GEOCODE_ENDPOINT}?${arcParams.toString()}`, {
+        headers: { Accept: 'application/json', 'User-Agent': 'TripCompanionEdge/2.0' },
+        signal: AbortSignal.timeout(4500)
+      });
+      if (arcRes.ok) {
+        const arcJson = await arcRes.json();
+        results = normalizeArcgisEdge(arcJson, limit, true);
+        source = 'arcgis-edge';
+      }
+    } catch {}
+  }
+
+  // Tier 3: Overpass OSM fallback
   if (!results.length) {
     const selectors = OVERPASS_CATEGORY_TAGS[category];
     const ql = `[out:json][timeout:8];(${selectors.map((sel) => `nwr${sel}(around:${radius},${rLat},${rLon});`).join('')});out center ${Math.min(80, limit * 3)};`;
@@ -1026,6 +1162,7 @@ export default {
           vision: Boolean(env.AI),
           kvQuota: Boolean(env.QUOTA_KV),
           geoProxy: true,
+          googlePlaces: Boolean(env.GOOGLE_PLACES_API_KEY),
           linkResolver: true,
           entitlements: Boolean(env.ENTITLEMENT_SECRET)
         }

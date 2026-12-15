@@ -23,10 +23,15 @@ const RASTER_FALLBACK = {
 const CHIPS = [
   { id: 'all', cat: 'any', en: 'All', zh: '全部', mapCat: 'sights' },
   { id: 'food', cat: 'food', en: 'Food & Café', zh: '美食咖啡', mapCat: 'food' },
+  { id: 'ramen', cat: 'ramen', en: 'Ramen', zh: '拉麵', mapCat: 'food' },
+  { id: 'sushi', cat: 'sushi', en: 'Sushi', zh: '壽司', mapCat: 'food' },
+  { id: 'dessert', cat: 'dessert', en: 'Café & Dessert', zh: '甜品咖啡', mapCat: 'food' },
+  { id: 'yakiniku', cat: 'yakiniku', en: 'Yakiniku', zh: '燒肉', mapCat: 'food' },
   { id: 'sights', cat: 'sights', en: 'Sights', zh: '景點', mapCat: 'sights' },
   { id: 'shopping', cat: 'shopping', en: 'Shopping', zh: '購物', mapCat: 'shopping' },
   { id: 'pharmacy', cat: 'pharmacy', en: 'Drugstore', zh: '藥妝便利', mapCat: 'shopping' },
-  { id: 'hobby', cat: 'hobby', en: 'Vintage & Hobby', zh: '古著選物', mapCat: 'fashion' }
+  { id: 'thrift', cat: 'thrift', en: 'Vintage', zh: '古著', mapCat: 'fashion' },
+  { id: 'tcg', cat: 'tcg', en: 'TCG & Hobby', zh: '模型選物', mapCat: 'fashion' }
 ];
 
 const JP_HUBS = [
@@ -53,10 +58,15 @@ const HK_HUBS = [
 const CHIP_CAT_MATCH = {
   all: () => true,
   food: (c) => c === 'food',
+  ramen: (c) => c === 'food',
+  sushi: (c) => c === 'food',
+  dessert: (c) => c === 'food',
+  yakiniku: (c) => c === 'food',
   sights: (c) => c === 'sights' || c === 'activity',
   shopping: (c) => c === 'shopping' || c === 'fashion',
   pharmacy: (c) => c === 'shopping',
-  hobby: (c) => c === 'fashion' || c === 'pokemon' || c === 'slowpoke' || c === 'hobby'
+  thrift: (c) => c === 'fashion' || c === 'shopping',
+  tcg: (c) => c === 'fashion' || c === 'pokemon' || c === 'slowpoke' || c === 'hobby'
 };
 
 function isZh() {
@@ -247,27 +257,46 @@ export function openFindNearby(tr, dayId, initialMode = 'shop') {
   let activeDayId = days.some((d) => d.id === dayId) ? dayId : (days[0]?.id || '');
   let activeChip = initialMode === 'food' ? 'food' : 'all';
   let anchor = computeInitialAnchor(tr, activeDayId, geo);
+  let radiusM = 1500;
+  let openNowOnly = false;
+  let cravingQuery = '';
   let selectedId = null;
   let currentItems = [];
   let liveController = null;
   let areaController = null;
   let dmap = null;
   let markers = [];
+  let dayStopMarkers = [];
   let anchorMarker = null;
   let bigMap = false;
   let cleanupZoom = null;
   let styleFallbackTimer = 0;
   let suggestTimer = 0;
+  let kwTimer = 0;
   let darkMql = null;
   let onSchemeChange = null;
   let closed = false;
+  let programmaticMove = false;
   const dismissed = new Set();
 
   const chipMeta = () => CHIPS.find((c) => c.id === activeChip) || CHIPS[0];
+  const activeDayIdx = () => Math.max(0, days.findIndex((d) => d.id === activeDayId));
+
+  const formatWalkTime = (km) => {
+    if (!Number.isFinite(km)) return '';
+    const mins = Math.max(1, Math.round((km * 1.25 / 4.5) * 60));
+    if (mins <= 25) return isZh() ? `步行約 ${mins} 分鐘` : `~${mins} min walk`;
+    return geo?.formatDistance ? geo.formatDistance(km) : `${km.toFixed(1)} km`;
+  };
+  const formatPriceTier = (lvl) => {
+    if (!Number.isFinite(lvl) || lvl <= 0) return '';
+    const sym = isJapanBounds(anchor) ? '¥' : '$';
+    return sym.repeat(Math.min(4, Math.max(1, Math.round(lvl))));
+  };
 
   const daysStripHtml = days.length
     ? `<div class="fn-day-strip" role="group" aria-label="${escHtml(z('Target day', '加入日子'))}">${days.map((d, i) =>
-        `<button type="button" class="fn-day-pill" data-fn-day="${escHtml(d.id)}" aria-pressed="${d.id === activeDayId}">${isZh() ? `D${i + 1}` : `D${i + 1}`}</button>`
+        `<button type="button" class="fn-day-pill" data-fn-day="${escHtml(d.id)}" aria-pressed="${d.id === activeDayId}">D${i + 1}</button>`
       ).join('')}</div>`
     : '';
 
@@ -284,14 +313,24 @@ export function openFindNearby(tr, dayId, initialMode = 'shop') {
         <div class="fn-search-bar">
           <button type="button" id="fn-gps" class="fn-gps-btn" title="${escHtml(z('Use my GPS location', '使用目前 GPS 位置'))}" aria-label="${escHtml(z('Use my GPS location', '使用目前 GPS 位置'))}">📍</button>
           <div class="fn-input-wrap">
-            <input type="search" id="fn-area" autocomplete="off" spellcheck="false" value="${escHtml(anchor.name || '')}" placeholder="${escHtml(z('Search area, station or place…', '搜尋地區、車站或景點…'))}" aria-label="${escHtml(z('Search area', '搜尋地區'))}">
+            <input type="search" id="fn-area" autocomplete="off" spellcheck="false" value="${escHtml(anchor.name || '')}" placeholder="${escHtml(z('Area, station or hotel…', '地區、車站或酒店…'))}" aria-label="${escHtml(z('Search area', '搜尋地區'))}">
             <ul id="fn-suggest" class="cur-dropdown" hidden></ul>
           </div>
-          <button type="button" id="fn-go" class="primary fn-go-btn">${escHtml(z('Go', '搜尋'))}</button>
+          <button type="button" id="fn-go" class="primary fn-go-btn">${escHtml(z('Go', '定位'))}</button>
+        </div>
+        <div class="fn-craving-row">
+          <input type="search" id="fn-kw" class="fn-kw-input" autocomplete="off" placeholder="${escHtml(z('Craving? e.g. ramen, matcha, izakaya…', '想搵咩？如拉麵、抹茶、居酒屋…'))}" aria-label="${escHtml(z('Filter by keyword', '關鍵字搜尋'))}">
+          <select id="fn-radius" class="fn-radius-sel" aria-label="${escHtml(z('Search radius', '搜尋半徑'))}">
+            <option value="600">600m</option>
+            <option value="1500" selected>1.5km</option>
+            <option value="3000">3km</option>
+          </select>
+          <button type="button" id="fn-open-now" class="fn-open-pill" aria-pressed="false">${escHtml(z('Open now', '營業中'))}</button>
         </div>
         <div class="disc-chips" id="fn-chips" role="group" aria-label="${escHtml(trHelper('Categories'))}">${chipsHtml}</div>
         <div class="disc-map" id="disc-map-wrap">
           <div id="disc-map" style="width:100%;height:100%"></div>
+          <button type="button" class="fn-search-area-btn" id="fn-search-area" hidden>${escHtml(z('Search this area', '搜尋此區域'))}</button>
           <button type="button" class="disc-map-toggle" id="fn-map-toggle">${escHtml(trHelper('Expand'))}</button>
         </div>
         <p id="fn-status" class="hint fn-status" role="status" aria-live="polite"></p>
@@ -303,6 +342,10 @@ export function openFindNearby(tr, dayId, initialMode = 'shop') {
       const areaInput = root.querySelector('#fn-area');
       const suggestList = root.querySelector('#fn-suggest');
       const goBtn = root.querySelector('#fn-go');
+      const kwInput = root.querySelector('#fn-kw');
+      const radiusSel = root.querySelector('#fn-radius');
+      const openNowBtn = root.querySelector('#fn-open-now');
+      const searchAreaBtn = root.querySelector('#fn-search-area');
       const chipsRow = root.querySelector('#fn-chips');
       const dayStrip = root.querySelector('.fn-day-strip');
       const mapWrap = root.querySelector('#disc-map-wrap');
@@ -315,6 +358,7 @@ export function openFindNearby(tr, dayId, initialMode = 'shop') {
         if (closed) return;
         closed = true;
         if (suggestTimer) { clearTimeout(suggestTimer); suggestTimer = 0; }
+        if (kwTimer) { clearTimeout(kwTimer); kwTimer = 0; }
         if (liveController) { try { liveController.abort(); } catch {} liveController = null; }
         if (areaController) { try { areaController.abort(); } catch {} areaController = null; }
         if (styleFallbackTimer) { clearTimeout(styleFallbackTimer); styleFallbackTimer = 0; }
@@ -326,6 +370,8 @@ export function openFindNearby(tr, dayId, initialMode = 'shop') {
         if (cleanupZoom) { try { cleanupZoom(); } catch {} cleanupZoom = null; }
         markers.forEach((m) => { try { m.remove(); } catch {} });
         markers = [];
+        dayStopMarkers.forEach((m) => { try { m.remove(); } catch {} });
+        dayStopMarkers = [];
         if (anchorMarker) { try { anchorMarker.remove(); } catch {} anchorMarker = null; }
         if (dmap) { try { dmap.remove(); } catch {} dmap = null; }
         sheetEl?.removeEventListener('close', cleanup);
@@ -363,6 +409,14 @@ export function openFindNearby(tr, dayId, initialMode = 'shop') {
           dmap.on('style.load', collapseAttr);
           dmap.once('load', collapseAttr);
 
+          // Show "Search this area" pill when user pans map > 250m from current anchor
+          dmap.on('moveend', () => {
+            if (closed || programmaticMove || !searchAreaBtn) return;
+            const c = dmap.getCenter();
+            const distKm = geo?.haversineKm ? geo.haversineKm(anchor, { lat: c.lat, lon: c.lng }) : 0;
+            searchAreaBtn.hidden = !(Number.isFinite(distKm) && distKm > 0.25);
+          });
+
           darkMql = window.matchMedia?.('(prefers-color-scheme: dark)') || null;
           if (darkMql && typeof darkMql.addEventListener === 'function') {
             onSchemeChange = (ev) => {
@@ -383,13 +437,28 @@ export function openFindNearby(tr, dayId, initialMode = 'shop') {
         }
       };
 
-      const visibleItems = () => currentItems.filter((it) => !dismissed.has(it.id));
+      const visibleItems = () => currentItems.filter((it) => !dismissed.has(it.id) && (!openNowOnly || it.openNow !== false));
 
       const syncMapMarkers = (refit = false) => {
         if (!dmap || typeof window.maplibregl === 'undefined') return;
         markers.forEach((m) => { try { m.remove(); } catch {} });
         markers = [];
+        dayStopMarkers.forEach((m) => { try { m.remove(); } catch {} });
+        dayStopMarkers = [];
         if (anchorMarker) { try { anchorMarker.remove(); } catch {} anchorMarker = null; }
+
+        // Draw existing itinerary stops for the active day so user sees route context
+        const activeDay = days.find((d) => d.id === activeDayId);
+        if (activeDay && Array.isArray(activeDay.items)) {
+          activeDay.items.forEach((it) => {
+            const sp = (tr.spots || []).find((s) => s.id === it.spotId);
+            if (!sp || !Number.isFinite(sp.lat) || !Number.isFinite(sp.lon)) return;
+            const el = document.createElement('div');
+            el.className = 'disc-gl-stop';
+            el.title = (typeof window.L === 'function' ? window.L(sp, 'name') : sp.name) || sp.name;
+            dayStopMarkers.push(new window.maplibregl.Marker({ element: el }).setLngLat([sp.lon, sp.lat]).addTo(dmap));
+          });
+        }
 
         const aEl = document.createElement('div');
         aEl.className = 'disc-gl-anchor';
@@ -420,6 +489,8 @@ export function openFindNearby(tr, dayId, initialMode = 'shop') {
         });
 
         if (refit) {
+          programmaticMove = true;
+          if (searchAreaBtn) searchAreaBtn.hidden = true;
           try {
             if (items.length) {
               dmap.fitBounds(bounds, { padding: 44, maxZoom: 15.2, duration: 320 });
@@ -427,6 +498,7 @@ export function openFindNearby(tr, dayId, initialMode = 'shop') {
               dmap.easeTo({ center: [anchor.lon, anchor.lat], zoom: 14.2, duration: 280 });
             }
           } catch {}
+          setTimeout(() => { programmaticMove = false; }, 420);
         }
       };
 
@@ -441,7 +513,9 @@ export function openFindNearby(tr, dayId, initialMode = 'shop') {
         });
         const item = currentItems.find((x) => x.id === id);
         if (item && dmap && Number.isFinite(item.lat) && Number.isFinite(item.lon)) {
+          programmaticMove = true;
           try { dmap.easeTo({ center: [item.lon, item.lat], zoom: Math.max(dmap.getZoom(), 15), duration: 260 }); } catch {}
+          setTimeout(() => { programmaticMove = false; }, 340);
         }
       };
 
@@ -451,35 +525,53 @@ export function openFindNearby(tr, dayId, initialMode = 'shop') {
           return Boolean(d?.items?.some((it) => it.spotId === item.spotId));
         }
         return (tr.spots || []).some((s) =>
-          (s.name || '').toLowerCase() === item.name.toLowerCase()
-          || (Number.isFinite(s.lat) && geo?.haversineKm && geo.haversineKm(s, item) < 0.03)
+          !s.backup && (
+            (s.name || '').toLowerCase() === item.name.toLowerCase()
+            || (Number.isFinite(s.lat) && geo?.haversineKm && geo.haversineKm(s, item) < 0.03)
+          )
         );
       };
+      const isAlreadyBackup = (item) => (tr.spots || []).some((s) =>
+        s.backup && ((s.name || '').toLowerCase() === item.name.toLowerCase()
+          || (Number.isFinite(s.lat) && geo?.haversineKm && geo.haversineKm(s, item) < 0.03))
+      );
 
       const renderCards = () => {
-        const visible = currentItems.filter((it) => !dismissed.has(it.id));
+        const visible = visibleItems();
         if (!visible.length) {
-          resultsEl.innerHTML = `<p class="hint fn-empty">${escHtml(z('No nearby spots matched yet. Try another category or area.', '附近暫無相符結果，試試其他分類或搜尋地區。'))}</p>`;
+          resultsEl.innerHTML = `<p class="hint fn-empty">${escHtml(z('No nearby spots matched yet. Try another category, wider radius, or area.', '附近暫無相符結果，試試其他分類、擴大半徑或搜尋地區。'))}</p>`;
           syncMapMarkers(false);
           return;
         }
+        const dayNum = activeDayIdx() + 1;
         resultsEl.innerHTML = visible.map((it, idx) => {
-          const distStr = Number.isFinite(it.distanceKm)
-            ? (geo?.formatDistance ? geo.formatDistance(it.distanceKm) : `${it.distanceKm.toFixed(1)} km`)
-            : '';
+          const walkStr = formatWalkTime(it.distanceKm);
           const added = isAlreadyAdded(it);
+          const backedUp = isAlreadyBackup(it);
+          const priceStr = formatPriceTier(it.priceLevel);
+          const ratingHtml = Number.isFinite(it.rating)
+            ? `<span class="fn-rating">★ ${it.rating.toFixed(1)}${it.reviewCount ? ` <em>(${it.reviewCount.toLocaleString()})</em>` : ''}</span>`
+            : '';
+          const openHtml = it.openNow === true
+            ? `<span class="fn-open-tag is-open">${escHtml(z('Open', '營業中'))}</span>`
+            : it.openNow === false
+              ? `<span class="fn-open-tag is-closed">${escHtml(z('Closed', '休息中'))}</span>`
+              : '';
           const mapsUrl = safeHref(it.gmaps || (typeof window.gmapsPlaceUrl === 'function' ? window.gmapsPlaceUrl(it) : `https://www.google.com/maps/search/?api=1&query=${it.lat},${it.lon}`));
+          const subBits = [it.categoryLabel, priceStr, walkStr, it.address ? it.address.split(',')[0] : ''].filter(Boolean);
           return `<article class="fn-card${it.id === selectedId ? ' disc-on' : ''}" data-fn-id="${escHtml(it.id)}">
             <div class="fn-card-head">
               <span class="fn-num">${idx + 1}</span>
               <div class="fn-card-title">
                 <strong class="user-text">${escHtml(it.name)}</strong>
-                <small>${[it.categoryLabel, distStr, it.reason && !it.reason.includes(distStr) && it.reason !== it.categoryLabel ? it.reason : '', it.hours ? `${trHelper('Hours')}: ${it.hours}` : ''].filter(Boolean).map(escHtml).join(' · ')}</small>
+                ${ratingHtml || openHtml ? `<div class="fn-badges">${ratingHtml}${openHtml}</div>` : ''}
+                <small>${subBits.map(escHtml).join(' · ')}</small>
               </div>
               <button type="button" class="fn-dismiss" data-fn-dismiss="${escHtml(it.id)}" aria-label="${escHtml(z('Dismiss', '略過'))}">✕</button>
             </div>
             <div class="fn-card-actions">
-              <button type="button" class="${added ? '' : 'primary'}" data-fn-add="${escHtml(it.id)}" ${added ? 'disabled' : ''}>${added ? escHtml(z('Added ✓', '已加入 ✓')) : escHtml(z('+ Add to day', '+ 加入行程'))}</button>
+              <button type="button" class="${added ? '' : 'primary'}" data-fn-add="${escHtml(it.id)}" ${added ? 'disabled' : ''}>${added ? escHtml(z('Added ✓', '已加入 ✓')) : escHtml(z(`+ Add to D${dayNum}`, `+ 加入 D${dayNum}`))}</button>
+              <button type="button" data-fn-backup="${escHtml(it.id)}" ${backedUp ? 'disabled' : ''}>${backedUp ? escHtml(z('Saved', '已收藏')) : escHtml(z('Backup', '備用'))}</button>
               ${mapsUrl ? `<a class="btn" target="_blank" rel="noopener noreferrer" href="${escHtml(mapsUrl)}">${escHtml(z('Maps', '地圖'))}</a>` : ''}
             </div>
           </article>`;
@@ -500,6 +592,7 @@ export function openFindNearby(tr, dayId, initialMode = 'shop') {
         const anchorCtx = geo?.computeAnchorContext ? geo.computeAnchorContext(tr, activeDayId) : {};
         if (geo?.rankCandidates) {
           return geo.rankCandidates(deduped, {
+            query: cravingQuery,
             userPos: anchor.kind === 'gps' ? anchor : geo.getLastUserLocation?.(),
             prevStop: anchorCtx.prevStop || anchor,
             dayCentroid: anchorCtx.dayCentroid || anchor,
@@ -516,7 +609,7 @@ export function openFindNearby(tr, dayId, initialMode = 'shop') {
         const ctl = new AbortController();
         liveController = ctl;
         const meta = chipMeta();
-        const local = getLocalTripCandidates(tr, anchor, meta.id, geo);
+        const local = getLocalTripCandidates(tr, anchor, meta.id, geo, Math.max(2, radiusM / 1000));
         currentItems = mergeAndRank(local);
         renderCards();
 
@@ -525,7 +618,9 @@ export function openFindNearby(tr, dayId, initialMode = 'shop') {
           const live = geo?.findNearby
             ? await geo.findNearby(anchor.lat, anchor.lon, {
                 category: meta.cat,
-                radiusM: 2000,
+                query: cravingQuery,
+                openNow: openNowOnly,
+                radiusM,
                 limit: 18,
                 signal: ctl.signal,
                 trip: tr,
@@ -536,10 +631,11 @@ export function openFindNearby(tr, dayId, initialMode = 'shop') {
             : [];
           if (closed || liveController !== ctl) return;
           currentItems = mergeAndRank([...local, ...live]);
-          const count = currentItems.filter((it) => !dismissed.has(it.id)).length;
+          const count = visibleItems().length;
+          const hasGoogle = live.some((r) => r.source === 'google-places');
           statusEl.textContent = count
-            ? z(`${count} nearby places · ${anchor.name || ''}`, `找到 ${count} 個附近地點 · ${anchor.name || ''}`)
-            : z('No live results for this spot — try searching a district or switching chip.', '此範圍暫無結果，可切換分類或搜尋其他區域名稱。');
+            ? z(`${count} nearby places · ${anchor.name || ''}${hasGoogle ? ' · Google Places' : ''}`, `找到 ${count} 個附近地點 · ${anchor.name || ''}${hasGoogle ? ' · Google Places' : ''}`)
+            : z('No live results for this spot — try searching a district or widening radius.', '此範圍暫無結果，可切換分類、擴大半徑或搜尋其他區域。');
           renderCards();
         } catch (err) {
           if (err?.name === 'AbortError' || closed) return;
@@ -658,6 +754,42 @@ export function openFindNearby(tr, dayId, initialMode = 'shop') {
       });
       goBtn.addEventListener('click', submitAreaSearch);
 
+      kwInput?.addEventListener('input', () => {
+        clearTimeout(kwTimer);
+        kwTimer = setTimeout(() => {
+          cravingQuery = kwInput.value.trim();
+          runNearby();
+        }, 420);
+      });
+      kwInput?.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          clearTimeout(kwTimer);
+          cravingQuery = kwInput.value.trim();
+          runNearby();
+        }
+      });
+
+      radiusSel?.addEventListener('change', () => {
+        radiusM = Number(radiusSel.value) || 1500;
+        runNearby();
+      });
+
+      openNowBtn?.addEventListener('click', () => {
+        openNowOnly = !openNowOnly;
+        openNowBtn.setAttribute('aria-pressed', String(openNowOnly));
+        runNearby();
+      });
+
+      searchAreaBtn?.addEventListener('click', () => {
+        if (!dmap) return;
+        const c = dmap.getCenter();
+        anchor = { lat: c.lat, lon: c.lng, name: z('Map area', '地圖範圍'), kind: 'map' };
+        areaInput.value = anchor.name;
+        searchAreaBtn.hidden = true;
+        runNearby();
+      });
+
       gpsBtn.addEventListener('click', async () => {
         gpsBtn.disabled = true;
         statusEl.textContent = z('Getting GPS location…', '正在取得 GPS 定位…');
@@ -686,6 +818,7 @@ export function openFindNearby(tr, dayId, initialMode = 'shop') {
         runNearby();
       });
 
+      // Re-anchor cleanly to the selected day's stops when user switches D1/D2/D3
       dayStrip?.addEventListener('click', (ev) => {
         const btn = ev.target.closest('[data-fn-day]');
         if (!btn) return;
@@ -693,7 +826,14 @@ export function openFindNearby(tr, dayId, initialMode = 'shop') {
         dayStrip.querySelectorAll('[data-fn-day]').forEach((b) => {
           b.setAttribute('aria-pressed', String(b.dataset.fnDay === activeDayId));
         });
-        renderCards();
+        const nextAnchor = computeInitialAnchor(tr, activeDayId, geo);
+        if (nextAnchor && (nextAnchor.kind === 'stop' || nextAnchor.kind === 'day')) {
+          anchor = nextAnchor;
+          areaInput.value = anchor.name;
+          runNearby();
+        } else {
+          renderCards();
+        }
       });
 
       mapToggle.addEventListener('click', () => {
@@ -703,12 +843,52 @@ export function openFindNearby(tr, dayId, initialMode = 'shop') {
         setTimeout(() => dmap?.resize(), 220);
       });
 
+      const ensureSpot = (item, asBackup) => {
+        let spot = item.spotId ? tr.spots.find((s) => s.id === item.spotId) : null;
+        if (!spot) {
+          const cat = (item.cat && window.CATS?.[item.cat]) ? item.cat : (chipMeta().mapCat || 'sights');
+          spot = {
+            id: typeof window.uid === 'function' ? window.uid('p') : `p_${Date.now()}`,
+            name: item.name,
+            jp: item.jp || '',
+            city: item.city || '',
+            cat,
+            lat: item.lat,
+            lon: item.lon,
+            note: item.address || item.reason || '',
+            hours: item.hours || '',
+            link: safeHref(item.link || ''),
+            gmaps: safeHref(item.gmaps || (typeof window.gmapsPlaceUrl === 'function' ? window.gmapsPlaceUrl(item) : '')),
+            days: asBackup ? [] : (activeDayId ? [activeDayId] : []),
+            backup: Boolean(asBackup)
+          };
+          tr.spots.push(spot);
+        } else if (!asBackup) {
+          spot.backup = false;
+        }
+        return spot;
+      };
+
       resultsEl.addEventListener('click', (ev) => {
         const dis = ev.target.closest('[data-fn-dismiss]');
         if (dis) {
           ev.stopPropagation();
           dismissed.add(dis.dataset.fnDismiss);
           renderCards();
+          return;
+        }
+        const bkBtn = ev.target.closest('[data-fn-backup]');
+        if (bkBtn) {
+          ev.stopPropagation();
+          if (typeof window.guardTripUnlocked === 'function' && !window.guardTripUnlocked(tr)) return;
+          const item = currentItems.find((x) => x.id === bkBtn.dataset.fnBackup);
+          if (!item) return;
+          const spot = ensureSpot(item, true);
+          window.saveDb?.();
+          window.refreshPlaces?.(false);
+          bkBtn.disabled = true;
+          bkBtn.textContent = z('Saved', '已收藏');
+          window.toast?.(z(`Saved “${spot.name}” to Backup`, `已收藏「${spot.name}」到備用地點`));
           return;
         }
         const addBtn = ev.target.closest('[data-fn-add]');
@@ -719,28 +899,7 @@ export function openFindNearby(tr, dayId, initialMode = 'shop') {
           if (!item) return;
 
           const day = days.find((d) => d.id === activeDayId);
-          let spot = item.spotId ? tr.spots.find((s) => s.id === item.spotId) : null;
-          if (!spot) {
-            const cat = (item.cat && window.CATS?.[item.cat]) ? item.cat : (chipMeta().mapCat || 'sights');
-            spot = {
-              id: typeof window.uid === 'function' ? window.uid('p') : `p_${Date.now()}`,
-              name: item.name,
-              jp: item.jp || '',
-              city: item.city || '',
-              cat,
-              lat: item.lat,
-              lon: item.lon,
-              note: item.address || item.reason || '',
-              hours: item.hours || '',
-              link: safeHref(item.link || ''),
-              gmaps: safeHref(item.gmaps || (typeof window.gmapsPlaceUrl === 'function' ? window.gmapsPlaceUrl(item) : '')),
-              days: activeDayId ? [activeDayId] : []
-            };
-            tr.spots.push(spot);
-          } else {
-            spot.backup = false;
-          }
-
+          const spot = ensureSpot(item, false);
           if (day && !day.items.some((it) => it.spotId === spot.id)) {
             day.items.push({
               id: typeof window.uid === 'function' ? window.uid('i') : `i_${Date.now()}`,
