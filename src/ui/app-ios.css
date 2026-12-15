@@ -2461,17 +2461,16 @@ li.has-visit-chk > .place-row {
 .spend-top {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 8px;
 }
 .exp-hero-left { display: grid; gap: 2px; min-width: 0; }
 .spend-top small { color: rgba(248, 250, 252, 0.72); font-size: 12px; }
 .exp-hero-total {
-  font-size: clamp(22px, 6.2vw, 28px);
+  font-size: clamp(26px, 7.2vw, 32px);
   font-weight: 700;
   letter-spacing: -0.03em;
-  line-height: 1.1;
+  line-height: 1.08;
   font-variant-numeric: tabular-nums;
   color: #ffffff;
   white-space: nowrap;
@@ -2480,24 +2479,65 @@ li.has-visit-chk > .place-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 8px;
+  gap: 6px;
+  margin-top: -2px;
   color: rgba(248, 250, 252, 0.8);
   font-size: var(--t-sm);
-  line-height: 1.35;
+  line-height: 1.3;
 }
 .exp-hero-sub-row strong { color: #ffffff; font-weight: 700; }
 .exp-hero-fx-chip {
   display: inline-flex;
   align-items: center;
-  padding: 1px 8px;
+  padding: 2px 9px;
   border-radius: var(--r-pill);
   background: rgba(255, 255, 255, 0.13);
-  color: rgba(248, 250, 252, 0.94);
+  color: rgba(248, 250, 252, 0.92);
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
+.exp-hero-kpis {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 10px 0 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+.exp-hero-kpi {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.exp-hero-kpi.is-right {
+  padding-left: 12px;
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+}
+.exp-hero-kpi small {
+  color: rgba(248, 250, 252, 0.72);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+.exp-hero-kpi small.positive { color: #86efac; }
+.exp-hero-kpi small.negative { color: #fca5a5; }
+.exp-kpi-val {
+  color: #ffffff;
+  font-size: clamp(16px, 4.4vw, 18px);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.exp-kpi-val.is-muted {
+  color: rgba(248, 250, 252, 0.55);
+  font-weight: 600;
+}
+.exp-my-net.positive { color: #4ade80; }
+.exp-my-net.negative { color: #f87171; }
 
 .exp-hero-right {
   display: grid;
@@ -2508,7 +2548,7 @@ li.has-visit-chk > .place-row {
   flex: none;
 }
 .exp-my-net {
-  font-size: clamp(15px, 4.2vw, 17px);
+  font-size: clamp(16px, 4.4vw, 18px);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

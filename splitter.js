@@ -936,11 +936,15 @@ function renderExpensesTab() {
   const allTx = !isSolo ? simplifyDebts(balances(tr)) : [];
   const personTx = activePerson ? allTx.filter(x => x.from === activePerson.id || x.to === activePerson.id) : [];
 
-  // Foreign local-currency subtotal echo
+  // Foreign local-currency subtotal echo (track whether home-currency bills also exist so label is mathematically honest)
   const foreignMap = new Map();
+  let hasHomeBills = false;
   for (const e of tr.expenses) {
-    if (expApproved(e) && e.orig?.cur && e.orig.cur !== tr.currency && Number.isFinite(e.orig.amount)) {
+    if (!expApproved(e)) continue;
+    if (e.orig?.cur && e.orig.cur !== tr.currency && Number.isFinite(e.orig.amount)) {
       foreignMap.set(e.orig.cur, (foreignMap.get(e.orig.cur) || 0) + e.orig.amount);
+    } else {
+      hasHomeBills = true;
     }
   }
   const foreignEcho = [...foreignMap.entries()].slice(0, 2).map(([c, amt]) => typeof fmtOrigAmount === 'function' ? fmtOrigAmount(amt, c) : `${c} ${Math.round(amt).toLocaleString()}`).join(' + ');
@@ -987,26 +991,35 @@ function renderExpensesTab() {
       </div>
     </section>` : '';
 
-  // Clean Revolut Hero: Row 1 (label + ⋯), Row 2 (2 balanced numbers), Row 3 (full-width personal share + foreign currency chips, zero truncation), Row 4 (budget), Row 5 (3-action row)
+  // Clean 2-Tier Finance Hero:
+  // Tier 1: Full-width Group Total + honest foreign-currency subset directly below it (never mixed with personal share)
+  // Tier 2: Crisp 2-column KPI strip (Your Share | Your Balance) aligned on the exact same baseline
   const activeDayCount = Math.max(1, tr.days.length);
-  const heroRightHtml = isSolo
+  const approvedCount = tr.expenses.filter(expApproved).length;
+  const heroKpiLeftHtml = isSolo
+    ? `<small>${zh ? '帳單數' : 'Bills'}</small>
+       <strong class="exp-kpi-val">${approvedCount} ${zh ? '筆' : ''}</strong>`
+    : mySummary
+      ? `<small>${zh ? '你個人消費' : 'Your share'}</small>
+         <strong class="exp-kpi-val">${fmtCur(mySummary.share, tr.currency)}</strong>`
+      : `<small>${zh ? '帳單數' : 'Bills'}</small>
+         <strong class="exp-kpi-val">${approvedCount} ${zh ? '筆' : ''}</strong>`;
+
+  const heroKpiRightHtml = isSolo
     ? `<small>${zh ? `日均 (${activeDayCount} 天)` : `Daily (${activeDayCount}d)`}</small>
-       <strong class="exp-my-net">${fmtCur(Math.round(totalApproved / activeDayCount), tr.currency)}</strong>`
+       <strong class="exp-kpi-val">${fmtCur(Math.round(totalApproved / activeDayCount), tr.currency)}</strong>`
     : mySummary
       ? `<small class="${mySummary.net > 0 ? 'positive' : mySummary.net < 0 ? 'negative' : ''}">
            ${mySummary.net > 0 ? (zh ? '你應收回' : 'You get back') : mySummary.net < 0 ? (zh ? '你應支付' : 'You owe') : (zh ? '你已平帳' : 'All settled')}
          </small>
-         <strong class="exp-my-net ${mySummary.net > 0 ? 'positive' : mySummary.net < 0 ? 'negative' : ''}">${signedCur(mySummary.net, tr.currency)}</strong>`
-      : `<small>${zh ? '待確認身份' : 'Identity unset'}</small>`;
+         <strong class="exp-kpi-val exp-my-net ${mySummary.net > 0 ? 'positive' : mySummary.net < 0 ? 'negative' : ''}">${signedCur(mySummary.net, tr.currency)}</strong>`
+      : `<small>${zh ? '個人結餘' : 'Your balance'}</small>
+         <strong class="exp-kpi-val is-muted">${zh ? '未選成員' : 'Unset'}</strong>`;
 
+  const fxPrefix = hasHomeBills ? (zh ? '含外幣 ' : 'incl. ') : (zh ? '原幣 ' : 'Billed ');
   const foreignChipsHtml = [...foreignMap.entries()].slice(0, 3)
-    .map(([c, amt]) => `<span class="exp-hero-fx-chip">${zh ? '原幣 ' : 'Billed '}${esc(typeof fmtOrigAmount === 'function' ? fmtOrigAmount(amt, c) : `${c} ${Math.round(amt).toLocaleString()}`)}</span>`)
+    .map(([c, amt]) => `<span class="exp-hero-fx-chip">${fxPrefix}${esc(typeof fmtOrigAmount === 'function' ? fmtOrigAmount(amt, c) : `${c} ${Math.round(amt).toLocaleString()}`)}</span>`)
     .join('');
-  const heroSubLeftHtml = isSolo
-    ? `<span>${tr.expenses.filter(expApproved).length} ${zh ? '筆開支' : 'bills'}</span>`
-    : mySummary
-      ? `<span>${zh ? '你個人消費 ' : 'Your share '}<strong>${fmtCur(mySummary.share, tr.currency)}</strong></span>`
-      : `<span>${tr.expenses.filter(expApproved).length} ${zh ? '筆開支' : 'bills'}</span>`;
 
   const heroCardHtml = `
     <section class="spend ${isSolo ? 'is-solo' : ''}">
@@ -1015,16 +1028,12 @@ function renderExpensesTab() {
         <button type="button" class="exp-hero-more" id="exp-tools-btn" aria-label="${zh ? '開支工具與設定' : 'Expense tools & settings'}" title="${zh ? '成員、預算、分享與 Excel' : 'Members, Budget, Share & Excel'}">⋯</button>
       </div>
       <div class="spend-top">
-        <div class="exp-hero-left">
-          <b class="exp-hero-total">${fmtCur(totalApproved, tr.currency)}</b>
-        </div>
-        <div class="exp-hero-right">
-          <div class="exp-hero-net-box">${heroRightHtml}</div>
-        </div>
+        <b class="exp-hero-total">${fmtCur(totalApproved, tr.currency)}</b>
       </div>
-      <div class="exp-hero-sub-row">
-        ${heroSubLeftHtml}
-        ${foreignChipsHtml}
+      ${foreignChipsHtml ? `<div class="exp-hero-sub-row">${foreignChipsHtml}</div>` : ''}
+      <div class="exp-hero-kpis">
+        <div class="exp-hero-kpi">${heroKpiLeftHtml}</div>
+        <div class="exp-hero-kpi is-right">${heroKpiRightHtml}</div>
       </div>
       ${budgetLineHtml}
       <div class="exp-hero-actions">
