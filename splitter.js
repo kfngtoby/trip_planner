@@ -54,6 +54,13 @@ const setApproved = s => typeof isApprovedSettlement === 'function'
   : (!s || !s.status || s.status === 'approved');
 const fmtCur = (cents, cur) => typeof fmtMoney === 'function' ? fmtMoney(cents, cur) : `${cur} ${money(Math.abs(cents))}`;
 const signedCur = (cents, cur) => `${cents > 0 ? '+' : cents < 0 ? '−' : ''}${fmtCur(Math.abs(cents), cur)}`;
+const fmtCompactCur = (cents, cur) => {
+  const major = Math.abs(Number(cents) || 0) / 100;
+  const sym = typeof curSymbol === 'function' ? curSymbol(cur) : `${cur} `;
+  if (major >= 1e6) return `${sym}${(major / 1e6).toFixed(1)}M`;
+  if (major >= 1e4) return `${sym}${(major / 1e3).toFixed(major >= 1e5 ? 0 : 1)}k`;
+  return `${sym}${Math.round(major).toLocaleString('en-HK')}`;
+};
 const isZh = () => (typeof window !== 'undefined' && typeof window.language === 'string')
   ? window.language === 'zh'
   : (typeof language !== 'undefined' && language === 'zh');
@@ -589,7 +596,7 @@ function buildDailyBarGraphHtml(tr, zh) {
           const pendPct = c.total > 0 ? Math.round((c.pendingAmt / c.total) * 100) : 0;
           return `
             <button type="button" class="exp-dbar-col ${active ? 'is-selected' : ''} ${dimmed ? 'is-dimmed' : ''}" data-day-filter="${esc(c.id)}" title="${esc(c.label)} · ${fmtCur(c.total, tr.currency)}">
-              <small class="exp-dbar-val">${c.total > 0 ? money(c.total, tr.currency) : '—'}</small>
+              <small class="exp-dbar-val">${c.total > 0 ? fmtCompactCur(c.total, tr.currency) : '—'}</small>
               <div class="exp-dbar-well">
                 <div class="exp-dbar-stack" style="height:${hPct}%">
                   ${pendPct > 0 ? `<i style="height:${pendPct}%;background:var(--warn)"></i>` : ''}
@@ -967,7 +974,7 @@ function renderExpensesTab() {
       </div>
     </section>` : '';
 
-  // Slim Revolut Hero: 2 numbers + overflow ⋯ + 3-button Action Row (+ Add, Scan, Settle)
+  // Clean Revolut Hero: Row 1 (label + ⋯), Row 2 (2 balanced numbers), Row 3 (full-width personal share + foreign currency chips, zero truncation), Row 4 (budget), Row 5 (3-action row)
   const activeDayCount = Math.max(1, tr.days.length);
   const heroRightHtml = isSolo
     ? `<small>${zh ? `日均 (${activeDayCount} 天)` : `Daily (${activeDayCount}d)`}</small>
@@ -979,26 +986,32 @@ function renderExpensesTab() {
          <strong class="exp-my-net ${mySummary.net > 0 ? 'positive' : mySummary.net < 0 ? 'negative' : ''}">${signedCur(mySummary.net, tr.currency)}</strong>`
       : `<small>${zh ? '待確認身份' : 'Identity unset'}</small>`;
 
-  const heroSubHtml = isSolo
-    ? (foreignEcho || `${tr.expenses.filter(expApproved).length} ${zh ? '筆開支' : 'bills'}`)
+  const foreignChipsHtml = [...foreignMap.entries()].slice(0, 3)
+    .map(([c, amt]) => `<span class="exp-hero-fx-chip">${esc(typeof fmtOrigAmount === 'function' ? fmtOrigAmount(amt, c) : `${c} ${Math.round(amt).toLocaleString()}`)}</span>`)
+    .join('');
+  const heroSubLeftHtml = isSolo
+    ? `<span>${tr.expenses.filter(expApproved).length} ${zh ? '筆開支' : 'bills'}</span>`
     : mySummary
-      ? `${zh ? '你個人消費 ' : 'Your share '}<strong>${fmtCur(mySummary.share, tr.currency)}</strong>${foreignEcho ? ` · ${esc(foreignEcho)}` : ''}`
-      : (foreignEcho || `${tr.expenses.filter(expApproved).length} ${zh ? '筆開支' : 'bills'}`);
+      ? `<span>${zh ? '你個人消費 ' : 'Your share '}<strong>${fmtCur(mySummary.share, tr.currency)}</strong></span>`
+      : `<span>${tr.expenses.filter(expApproved).length} ${zh ? '筆開支' : 'bills'}</span>`;
 
   const heroCardHtml = `
     <section class="spend ${isSolo ? 'is-solo' : ''}">
+      <div class="spend-head-row">
+        <small>${isSolo ? (zh ? '總開支' : t('Spent')) : (zh ? '全團開支' : t('Spent'))}</small>
+        <button type="button" class="exp-hero-more" id="exp-tools-btn" aria-label="${zh ? '開支工具與設定' : 'Expense tools & settings'}" title="${zh ? '成員、預算、分享與 Excel' : 'Members, Budget, Share & Excel'}">⋯</button>
+      </div>
       <div class="spend-top">
         <div class="exp-hero-left">
-          <small>${isSolo ? (zh ? '總開支' : t('Spent')) : (zh ? '全團開支' : t('Spent'))}</small>
           <b class="exp-hero-total">${fmtCur(totalApproved, tr.currency)}</b>
-          <small class="exp-hero-sub">${heroSubHtml}</small>
         </div>
         <div class="exp-hero-right">
-          <div class="exp-hero-right-top">
-            <div class="exp-hero-net-box">${heroRightHtml}</div>
-            <button type="button" class="exp-hero-more" id="exp-tools-btn" aria-label="${zh ? '開支工具與設定' : 'Expense tools & settings'}" title="${zh ? '成員、預算、分享與 Excel' : 'Members, Budget, Share & Excel'}">⋯</button>
-          </div>
+          <div class="exp-hero-net-box">${heroRightHtml}</div>
         </div>
+      </div>
+      <div class="exp-hero-sub-row">
+        ${heroSubLeftHtml}
+        ${foreignChipsHtml}
       </div>
       ${budgetLineHtml}
       <div class="exp-hero-actions">
@@ -1030,8 +1043,9 @@ function renderExpensesTab() {
       <button type="button" data-exp-subview="insights" aria-pressed="${EXP_UI.subView === 'insights'}">${isSolo ? (zh ? '分析圖表' : 'Insights') : (zh ? '分析與成員' : 'Insights')}</button>
     </div>`;
 
-  // Insights pane: Person Lens rail + Personal Statement (when a person is selected) + Analytics card
-  const lensRailHtml = !isSolo ? `
+  // Show Person Lens rail only when needed (when a person is selected OR on Categories/Daily tab) — never duplicates the People bar list
+  const showLensRail = !isSolo && (Boolean(activePerson) || EXP_UI.chartTab !== 'person');
+  const lensRailHtml = showLensRail ? `
     <div class="exp-lens-rail" role="tablist" aria-label="${zh ? '檢視視角' : 'Person lens'}">
       <button type="button" class="exp-lens-chip" data-person-lens="all" aria-pressed="${EXP_UI.personLens === 'all'}">
         ${zh ? `全團 (${tr.members.length})` : `All (${tr.members.length})`}
@@ -1107,11 +1121,12 @@ function renderExpensesTab() {
           ${[
             ['all', zh ? '全部' : 'All'],
             ...(!isSolo && viewerId ? [['mine', zh ? '與我有關' : 'My stake']] : []),
-            ...(totalPendingCount > 0 || EXP_UI.statusFilter === 'pending' ? [['pending', zh ? `待批核 (${totalPendingCount})` : `Pending (${totalPendingCount})`]] : []),
+            ...(EXP_UI.statusFilter === 'pending' && totalPendingCount === 0 ? [['pending', zh ? '待批核' : 'Pending']] : []),
             ['receipt', zh ? '附收據' : 'Receipts']
           ].map(([k, lbl]) => `
             <button type="button" class="exp-fchip" data-status-filter="${k}" aria-pressed="${EXP_UI.statusFilter === k && (!echoChips.length || k !== 'all')}">${esc(lbl)}</button>
           `).join('')}
+          ${EXP_UI.statusFilter === 'pending' && totalPendingCount > 0 ? `<button type="button" class="exp-fchip is-active-echo" data-status-filter="all">${zh ? `待批核 (${totalPendingCount})` : `Pending (${totalPendingCount})`} ✕</button>` : ''}
           ${echoChips.map(([type, lbl]) => `
             <button type="button" class="exp-fchip is-active-echo" data-clear-echo="${type}">${esc(lbl)} ✕</button>
           `).join('')}
@@ -1720,6 +1735,10 @@ function expenseForm(id) {
           syncAmount();
         }
         setNote(t(fxInfo(from)?.[3] ? 'Fetching today’s rate…' : 'No live rate for this currency, enter it.'));
+        if (!scaledIn.value) {
+          const fxCurEl = q('#fx-cur');
+          if (fxCurEl && fxInfo(from)?.[3]) fxCurEl.textContent = zh ? '取得匯率中…' : 'Fetching…';
+        }
         const live = (forceLive || !fxManual) ? await fxLive(from, tr.currency) : null;
         if (my !== fxSeq || !billIn.isConnected) return;
         if (live) {
@@ -2363,24 +2382,23 @@ function settleSheet(preserveScroll = false) {
           </ul>
         </div>` : ''}
 
-      <h3 class="exp-sec-h">${zh ? `每人實付與消費 (${tr.currency})` : `Balance sheet (${tr.currency})`}</h3>
+      <h3 class="exp-sec-h">${zh ? `每人實付與結餘 (${tr.currency})` : `Balance sheet (${tr.currency})`}</h3>
       <div class="exp-table-wrap">
         <table class="sum-table">
           <thead>
             <tr>
               <th>${zh ? '成員' : 'Member'}</th>
-              <th class="num">${t('Paid')}</th>
-              <th class="num">${zh ? '消費' : t('Share')}</th>
               <th class="num">${t('Balance')}</th>
             </tr>
           </thead>
           <tbody>
             ${sum.map(r => `
               <tr>
-                <td class="user-text">${esc(r.name)}</td>
-                <td class="num muted">${money(r.paid, tr.currency)}</td>
-                <td class="num muted">${money(r.share, tr.currency)}</td>
-                <td class="num"><b class="${r.net > 0 ? 'positive' : r.net < 0 ? 'negative' : ''}">${r.net > 0 ? '+' : r.net < 0 ? '−' : ''}${money(Math.abs(r.net), tr.currency)}</b></td>
+                <td>
+                  <strong class="user-text sum-name">${esc(r.name)}</strong>
+                  <small class="sum-sub">${zh ? '已付' : t('Paid')} ${fmtCur(r.paid, tr.currency)} · ${zh ? '消費' : t('Share')} ${fmtCur(r.share, tr.currency)}</small>
+                </td>
+                <td class="num"><b class="${r.net > 0 ? 'positive' : r.net < 0 ? 'negative' : ''}">${r.net > 0 ? '+' : r.net < 0 ? '−' : ''}${fmtCur(Math.abs(r.net), tr.currency)}</b></td>
               </tr>`).join('')}
           </tbody>
         </table>

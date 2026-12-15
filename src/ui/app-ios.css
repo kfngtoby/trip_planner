@@ -2382,6 +2382,7 @@ li.has-visit-chk > .place-row {
   width: 100%;
   max-width: 1120px;
   margin: 0 auto;
+  padding-bottom: calc(108px + var(--safe-b));
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
@@ -2429,13 +2430,13 @@ li.has-visit-chk > .place-row {
 /* Slim Architectural Summary Card */
 .spend {
   margin: 0 var(--gutter);
-  padding: 15px 16px 12px;
+  padding: 13px 16px 13px;
   border-radius: 20px;
   background: linear-gradient(155deg, #0f1f33 0%, #163253 60%, #104b63 100%);
   color: #f8fafc;
   box-shadow: 0 10px 26px rgba(15, 31, 51, 0.2);
   display: grid;
-  gap: 11px;
+  gap: 8px;
 }
 @media (prefers-color-scheme: dark) {
   .spend {
@@ -2445,43 +2446,72 @@ li.has-visit-chk > .place-row {
   }
 }
 
+.spend-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.spend-head-row small {
+  color: rgba(248, 250, 252, 0.72);
+  font-size: var(--t-sm);
+  font-weight: 500;
+}
+
 .spend-top {
   display: flex;
-  align-items: flex-start;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 .exp-hero-left { display: grid; gap: 2px; min-width: 0; }
-.spend-top small { color: rgba(248, 250, 252, 0.72); font-size: var(--t-sm); }
+.spend-top small { color: rgba(248, 250, 252, 0.72); font-size: 12px; }
 .exp-hero-total {
-  font-size: 28px;
+  font-size: clamp(22px, 6.2vw, 28px);
   font-weight: 700;
   letter-spacing: -0.03em;
-  line-height: 1.12;
+  line-height: 1.1;
   font-variant-numeric: tabular-nums;
   color: #ffffff;
-}
-.exp-hero-sub {
-  margin-top: 2px;
-  color: rgba(248, 250, 252, 0.78);
-  font-size: var(--t-sm);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
-.exp-hero-sub strong { color: #ffffff; font-weight: 700; }
+.exp-hero-sub-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  color: rgba(248, 250, 252, 0.8);
+  font-size: var(--t-sm);
+  line-height: 1.35;
+}
+.exp-hero-sub-row strong { color: #ffffff; font-weight: 700; }
+.exp-hero-fx-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.13);
+  color: rgba(248, 250, 252, 0.94);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 
 .exp-hero-right {
   display: grid;
   justify-items: end;
-  gap: 2px;
+  gap: 1px;
   text-align: right;
+  margin-left: auto;
   flex: none;
 }
 .exp-my-net {
-  font-size: 17px;
+  font-size: clamp(15px, 4.2vw, 17px);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .exp-hero-cta {
   min-height: 34px;
@@ -3801,7 +3831,7 @@ dialog#sheet.tp-sheet-settling {
 
 .amount-row {
   display: grid;
-  grid-template-columns: 108px minmax(0, 1fr);
+  grid-template-columns: 128px minmax(0, 1fr);
   gap: 8px;
   align-items: center;
 }
@@ -3812,6 +3842,10 @@ dialog#sheet.tp-sheet-settling {
   height: 52px;
   font-weight: 700;
   background: var(--surface);
+}
+.amount-row select[name="billCur"] {
+  font-size: 14px;
+  padding: 0 24px 0 10px;
 }
 .amount-row input[name="billAmount"] {
   font-size: 26px;
@@ -4135,15 +4169,17 @@ dialog#sheet.tp-sheet-settling {
 }
 .sum-table th,
 .sum-table td {
-  padding: 10px 10px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--line);
   text-align: left;
-  white-space: nowrap;
+  vertical-align: middle;
 }
 .sum-table tbody tr:last-child td { border-bottom: 0; }
-.sum-table th { font-size: 12px; font-weight: 600; color: var(--muted); }
+.sum-table th { font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
 .sum-table th.num,
-.sum-table td.num { text-align: right; }
+.sum-table td.num { text-align: right; white-space: nowrap; }
+.sum-name { display: block; font-size: var(--t-base); font-weight: 600; color: var(--ink); line-height: 1.25; }
+.sum-sub { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 .exp-transfer-list { list-style: none; margin: 0; padding: 0; }
 .exp-transfer-row {
@@ -4386,7 +4422,17 @@ dialog#sheet.tp-sheet-settling {
 
 .cur-search,
 .disc-pref-wrap #disc-area {
-  padding-right: 32px;
+  padding-right: 26px;
+}
+.amount-row .cur-search {
+  padding: 0 12px;
+  text-align: center;
+  font-size: 16px;
+  letter-spacing: 0.02em;
+}
+.amount-row .cur-dropdown {
+  right: auto;
+  min-width: min(260px, calc(100vw - 48px));
 }
 
 .cur-dropdown {

@@ -373,8 +373,10 @@ function sanitizeTrip(tr) {
     };
     if (e.orig && typeof e.orig === 'object') {
       const oa = Number(e.orig.amount), or = Number(e.orig.rate);
-      if (Number.isFinite(oa) && oa > 0 && Number.isFinite(or) && or > 0 && e.orig.cur) {
-        next.orig = { amount: oa, cur: String(e.orig.cur).toUpperCase().slice(0, 5), rate: or, date: String(e.orig.date || '').slice(0, 20), manual: Boolean(e.orig.manual) };
+      const oCur = String(e.orig.cur || '').trim().toUpperCase().slice(0, 5);
+      if (Number.isFinite(oa) && oa > 0 && oCur) {
+        const derivedRate = (Number.isFinite(or) && or > 0) ? or : (amt > 0 ? +((amt / 100) / oa).toPrecision(6) : 0);
+        next.orig = { amount: oa, cur: oCur, rate: derivedRate, date: String(e.orig.date || '').slice(0, 20), manual: Boolean(e.orig.manual) };
       } else delete next.orig;
     }
     return next;
@@ -505,8 +507,10 @@ const getTrip = id => db.trips.find(t => t.id === id);
 
 /* ---------- money (all amounts stored as integer cents) ---------- */
 const CURRENCY_SYMBOLS = {
-  HKD: 'HK$', JPY: '¥', USD: 'US$', EUR: '€', GBP: '£', TWD: 'NT$', KRW: '₩',
-  CNY: 'CN¥', SGD: 'S$', AUD: 'A$', CAD: 'CA$', THB: '฿', MOP: 'MOP$', NZD: 'NZ$'
+  HKD: 'HK$', JPY: '¥', CNY: 'CN¥', TWD: 'NT$', KRW: '₩', USD: 'US$', EUR: '€', GBP: '£',
+  SGD: 'S$', THB: '฿', MYR: 'RM', IDR: 'Rp', VND: '₫', PHP: '₱', INR: '₹', AUD: 'A$',
+  NZD: 'NZ$', CAD: 'CA$', CHF: 'CHF ', SEK: 'kr ', NOK: 'kr ', DKK: 'kr ', CZK: 'Kč ',
+  PLN: 'zł', TRY: '₺', MXN: 'MX$', BRL: 'R$', ZAR: 'R ', MOP: 'MOP$', AED: 'AED '
 };
 const curDecimals = cur => (typeof fxDecimals === 'function' && cur)
   ? fxDecimals(cur)

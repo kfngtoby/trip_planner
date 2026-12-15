@@ -52,7 +52,7 @@ function renderHome() {
         <li class="trip-row">
           <a class="trip-link" href="#/trip/${esc(tr.id)}/map">
             <span class="trip-name user-text">${esc(L(tr, 'name'))}</span>
-            <span class="trip-meta"><span>${esc(tripDates(tr))}</span><span>${tr.days.length} <span>${zh ? '天' : 'days'}</span></span><span>${esc(tr.currency)} ${money(tripTotal(tr))}</span></span>
+            <span class="trip-meta"><span>${esc(tripDates(tr))}</span><span>${tr.days.length} <span>${zh ? '天' : 'days'}</span></span><span>${typeof fmtMoney === 'function' ? fmtMoney(tripTotal(tr), tr.currency) : `${esc(tr.currency)} ${money(tripTotal(tr), tr.currency)}`}</span></span>
           </a>
           <button class="icon-btn" data-trip-menu="${esc(tr.id)}" aria-label="${t('Trip options')}">${ICO_MORE}</button>
           <span class="trip-strip">${tr.days.map((d, i) => `<i style="--c:${DAY_COLORS[i % DAY_COLORS.length]}"></i>`).join('')}</span>

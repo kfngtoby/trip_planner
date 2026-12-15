@@ -692,27 +692,43 @@ async function runNodePlaywrightE2E(baseUrl, chromePath) {
       // 1. Shared trip missing shareOwnerUid must NOT grant owner rights
       const orphanOwner = window.isTripOwner({ ...tr, shareId: 'ABCDE12345', shareOwnerUid: '' });
 
-      // 2. Identity must NOT hijack members[0] (Kiko) when Toby is member[1]
+      // 2. Identity must NOT hijack members[0] (Kiko) when Toby is member[1] + orig preserved without rate
+      const sanitizedOrig = window.sanitizeTrip({
+        id: 't-orig', name: 'T', currency: 'HKD',
+        days: [{ id: 'd1', date: '2026-10-16', items: [] }],
+        members: [{ id: 'm1', name: 'Toby' }],
+        spots: [],
+        expenses: [{ id: 'eo1', name: 'Ramen', amount: 5200, category: 'Food', dayId: 'd1', paid: { m1: 5200 }, owed: { m1: 5200 }, orig: { amount: 1000, cur: 'JPY' } }],
+        settlements: []
+      });
+      const origPreservedNoRate = Boolean(sanitizedOrig.expenses[0]?.orig?.cur === 'JPY' && sanitizedOrig.expenses[0]?.orig?.amount === 1000);
+
       tr.members = [
         { id: 'm-kiko', name: 'Kiko', email: '', uid: '', role: 'guest' },
         { id: 'm-toby', name: 'Toby', email: '', uid: '', role: 'guest' },
         { id: 'm-yume', name: 'Yume', email: '', uid: '', role: 'guest' }
       ];
       tr.expenses = [
-        { id: 'e-adv-1', name: 'Legacy Hotel', amount: 300000, category: 'Hotel', dayId: '', paid: { 'm-toby': 300000 }, owed: { 'm-kiko': 100000, 'm-toby': 100000, 'm-yume': 100000 }, mode: 'equal', status: 'approved', created: 1000 }
+        { id: 'e-adv-1', name: 'Legacy Hotel', amount: 300000, category: 'Hotel', dayId: '', paid: { 'm-toby': 300000 }, owed: { 'm-kiko': 100000, 'm-toby': 100000, 'm-yume': 100000 }, mode: 'equal', status: 'approved', orig: { amount: 150000, cur: 'HKD', rate: 0.02 }, created: 1000 }
       ];
       tr.settlements = [];
       window.renderExpensesTab();
       const whoAmIShown = Boolean(document.querySelector('.exp-whoami-card'));
-      const kikoHijacked = (document.querySelector('.exp-lens-rail')?.innerText || '').includes('Kiko · You');
-
-      // Claim Toby -> switch to Insights -> verify Toby is (You) and Yume gets ❤️
+      const kikoHijacked = (document.querySelector('.exp-person-list')?.innerText || '').includes('Kiko (You)');
       const firstBillTop = document.querySelector('.exp-item-card')?.getBoundingClientRect().top ?? 999;
       const floatingDockCount = document.querySelectorAll('.tp-thumb-dock').length;
+      const shellPadBottom = parseFloat(getComputedStyle(document.querySelector('.exp-shell')).paddingBottom) || 0;
+
+      // Claim Toby -> verify Hero sub row doesn't clip foreign currency chip -> switch to Insights
       document.querySelector('[data-claim-me="m-toby"]')?.click();
+      const subRow = document.querySelector('.exp-hero-sub-row');
+      const heroFxVisible = Boolean(document.querySelector('.exp-hero-fx-chip')?.textContent?.includes('HK$'));
+      const heroSubClipped = subRow ? (subRow.scrollWidth > subRow.clientWidth + 2) : true;
+
       document.querySelector('[data-exp-subview="insights"]')?.click();
       document.querySelector('[data-chart-tab="person"]')?.click();
-      const tobyPicked = (document.querySelector('.exp-lens-rail')?.innerText || '').includes('Toby · You');
+      const dupLensRailOnPeople = Boolean(document.querySelector('.exp-lens-rail'));
+      const tobyPicked = (document.querySelector('.exp-person-list')?.innerText || '').includes('Toby (You)');
       const yumeHeartAfterClick = document.querySelector('.exp-person-list .tp-heart-owe')?.textContent || '';
 
       // Switch to Categories -> Donut total must match Hero total (¥3,000) even with legacy 'Hotel' category!
@@ -720,9 +736,11 @@ async function runNodePlaywrightE2E(baseUrl, chromePath) {
       const heroTxt = document.querySelector('.exp-hero-total')?.textContent || '';
       const donutTxt = document.querySelector('.exp-donut-center strong')?.textContent || '';
 
-      // Switch to Daily -> unassigned expense must render Pre-trip bar
+      // Switch to Daily -> unassigned expense must render Pre-trip bar with currency symbol
       document.querySelector('[data-chart-tab="day"]')?.click();
-      const hasPreBar = Boolean(document.querySelector('[data-day-filter="__unsched__"]'));
+      const preBarEl = document.querySelector('[data-day-filter="__unsched__"]');
+      const hasPreBar = Boolean(preBarEl);
+      const dayValHasSym = Boolean(preBarEl?.querySelector('.exp-dbar-val')?.textContent?.includes('¥'));
 
       // Restore clean demo state
       Object.assign(tr, snap);
@@ -731,15 +749,20 @@ async function runNodePlaywrightE2E(baseUrl, chromePath) {
       document.querySelector('[data-chart-tab="person"]')?.click();
       document.querySelector('[data-exp-subview="ledger"]')?.click();
       window.renderExpensesTab();
-      return { orphanOwner, whoAmIShown, kikoHijacked, tobyPicked, yumeHeartAfterClick, heroTxt, donutTxt, hasPreBar, firstBillTop, floatingDockCount };
+      return { orphanOwner, origPreservedNoRate, whoAmIShown, kikoHijacked, tobyPicked, yumeHeartAfterClick, heroTxt, donutTxt, hasPreBar, dayValHasSym, firstBillTop, floatingDockCount, shellPadBottom, heroFxVisible, heroSubClipped, dupLensRailOnPeople };
     });
     assert.equal(expAdv.orphanOwner, false, `Shared trip missing shareOwnerUid must not be owner: ${JSON.stringify(expAdv)}`);
+    assert.equal(expAdv.origPreservedNoRate, true, `sanitizeTrip must preserve e.orig even without rate: ${JSON.stringify(expAdv)}`);
     assert.equal(expAdv.floatingDockCount, 0, `Floating bottom dock must be removed in Option 1: ${JSON.stringify(expAdv)}`);
+    assert.ok(expAdv.shellPadBottom >= 96, `Mobile .exp-shell must clear floating tabbar >= 96px, got ${expAdv.shellPadBottom}`);
     assert.ok(expAdv.firstBillTop < 560, `First bill must be visible above the fold on mobile, got ${expAdv.firstBillTop}`);
+    assert.equal(expAdv.heroFxVisible, true, `Foreign currency chip must display in Hero: ${JSON.stringify(expAdv)}`);
+    assert.equal(expAdv.heroSubClipped, false, `Hero subtitle row must not clip text: ${JSON.stringify(expAdv)}`);
+    assert.equal(expAdv.dupLensRailOnPeople, false, `Duplicate .exp-lens-rail must not render above People list: ${JSON.stringify(expAdv)}`);
     assert.ok(expAdv.whoAmIShown && !expAdv.kikoHijacked && expAdv.tobyPicked, `Identity picker failed: ${JSON.stringify(expAdv)}`);
     assert.ok(expAdv.yumeHeartAfterClick.includes('❤️'), `Yume ❤️ balance did not survive click re-render: ${JSON.stringify(expAdv)}`);
     assert.equal(expAdv.heroTxt, expAdv.donutTxt, `Donut total must equal Hero total: ${JSON.stringify(expAdv)}`);
-    assert.equal(expAdv.hasPreBar, true, `Daily Trend must include Pre-trip bar for unassigned expenses: ${JSON.stringify(expAdv)}`);
+    assert.equal(expAdv.hasPreBar && expAdv.dayValHasSym, true, `Daily Trend must include Pre-trip bar with currency symbol: ${JSON.stringify(expAdv)}`);
 
     await page.locator('.tabbar a[href$="/map"]').click();
     await page.waitForTimeout(400);
@@ -1193,49 +1216,69 @@ with sync_playwright() as p:
     page.wait_for_selector('.exp-ps-kpis', timeout=3000)
     page.locator('.exp-lens-rail [data-person-lens="all"]').click()
 
-    # Adversarial Expense checks: no slot-0 hijack, Donut == Hero math, Yume ❤️ survives clicks, Pre-trip bar, owner security
+    # Adversarial Expense checks: no slot-0 hijack, Donut == Hero math, Yume ❤️ survives clicks, Pre-trip bar w/ symbol, zero Hero clip, bottom clearance, orig preservation
     exp_adv = page.evaluate("""() => {
       const tr = window.trip();
       const snap = structuredClone({ members: tr.members, expenses: tr.expenses, settlements: tr.settlements, shareId: tr.shareId, shareOwnerUid: tr.shareOwnerUid });
       const prevViewer = localStorage.getItem('tp_viewer_member_v1');
       localStorage.removeItem('tp_viewer_member_v1');
       const orphanOwner = window.isTripOwner({ ...tr, shareId: 'ABCDE12345', shareOwnerUid: '' });
+      const sanitizedOrig = window.sanitizeTrip({
+        id: 't-orig', name: 'T', currency: 'HKD',
+        days: [{ id: 'd1', date: '2026-10-16', items: [] }],
+        members: [{ id: 'm1', name: 'Toby' }],
+        spots: [],
+        expenses: [{ id: 'eo1', name: 'Ramen', amount: 5200, category: 'Food', dayId: 'd1', paid: { m1: 5200 }, owed: { m1: 5200 }, orig: { amount: 1000, cur: 'JPY' } }],
+        settlements: []
+      });
+      const origPreservedNoRate = Boolean(sanitizedOrig.expenses[0]?.orig?.cur === 'JPY' && sanitizedOrig.expenses[0]?.orig?.amount === 1000);
       tr.members = [
         { id: 'm-kiko', name: 'Kiko', email: '', uid: '', role: 'guest' },
         { id: 'm-toby', name: 'Toby', email: '', uid: '', role: 'guest' },
         { id: 'm-yume', name: 'Yume', email: '', uid: '', role: 'guest' }
       ];
       tr.expenses = [
-        { id: 'e-adv-1', name: 'Legacy Hotel', amount: 300000, category: 'Hotel', dayId: '', paid: { 'm-toby': 300000 }, owed: { 'm-kiko': 100000, 'm-toby': 100000, 'm-yume': 100000 }, mode: 'equal', status: 'approved', created: 1000 }
+        { id: 'e-adv-1', name: 'Legacy Hotel', amount: 300000, category: 'Hotel', dayId: '', paid: { 'm-toby': 300000 }, owed: { 'm-kiko': 100000, 'm-toby': 100000, 'm-yume': 100000 }, mode: 'equal', status: 'approved', orig: { amount: 150000, cur: 'HKD', rate: 0.02 }, created: 1000 }
       ];
       tr.settlements = [];
       window.renderExpensesTab();
       const whoAmIShown = Boolean(document.querySelector('.exp-whoami-card'));
-      const kikoHijacked = (document.querySelector('.exp-lens-rail')?.innerText || '').includes('Kiko · You');
-      // Claim Toby -> switch to Insights -> verify Toby is (You) and Yume gets ❤️
+      const kikoHijacked = (document.querySelector('.exp-person-list')?.innerText || '').includes('Kiko (You)');
+      const shellPadBottom = parseFloat(getComputedStyle(document.querySelector('.exp-shell')).paddingBottom) || 0;
+      // Claim Toby -> verify Hero sub row doesn't clip foreign currency chip -> switch to Insights
       document.querySelector('[data-claim-me="m-toby"]')?.click();
+      const subRow = document.querySelector('.exp-hero-sub-row');
+      const heroFxVisible = Boolean(document.querySelector('.exp-hero-fx-chip')?.textContent?.includes('HK$'));
+      const heroSubClipped = subRow ? (subRow.scrollWidth > subRow.clientWidth + 2) : true;
       document.querySelector('[data-exp-subview="insights"]')?.click();
       document.querySelector('[data-chart-tab="person"]')?.click();
-      const tobyPicked = (document.querySelector('.exp-lens-rail')?.innerText || '').includes('Toby · You');
+      const dupLensRailOnPeople = Boolean(document.querySelector('.exp-lens-rail'));
+      const tobyPicked = (document.querySelector('.exp-person-list')?.innerText || '').includes('Toby (You)');
       const yumeHeartAfterClick = document.querySelector('.exp-person-list .tp-heart-owe')?.textContent || '';
       document.querySelector('[data-chart-tab="category"]')?.click();
       const heroTxt = document.querySelector('.exp-hero-total')?.textContent || '';
       const donutTxt = document.querySelector('.exp-donut-center strong')?.textContent || '';
       document.querySelector('[data-chart-tab="day"]')?.click();
-      const hasPreBar = Boolean(document.querySelector('[data-day-filter="__unsched__"]'));
+      const preBarEl = document.querySelector('[data-day-filter="__unsched__"]');
+      const hasPreBar = Boolean(preBarEl);
+      const dayValHasSym = Boolean(preBarEl?.querySelector('.exp-dbar-val')?.textContent?.includes('¥'));
       Object.assign(tr, snap);
       if (prevViewer === null) localStorage.removeItem('tp_viewer_member_v1');
       else localStorage.setItem('tp_viewer_member_v1', prevViewer);
       document.querySelector('[data-chart-tab="person"]')?.click();
       document.querySelector('[data-exp-subview="ledger"]')?.click();
       window.renderExpensesTab();
-      return { orphanOwner, whoAmIShown, kikoHijacked, tobyPicked, yumeHeartAfterClick, heroTxt, donutTxt, hasPreBar };
+      return { orphanOwner, origPreservedNoRate, whoAmIShown, kikoHijacked, tobyPicked, yumeHeartAfterClick, heroTxt, donutTxt, hasPreBar, dayValHasSym, shellPadBottom, heroFxVisible, heroSubClipped, dupLensRailOnPeople };
     }""")
     assert exp_adv["orphanOwner"] is False, f"Shared trip missing shareOwnerUid must not be owner: {exp_adv}"
+    assert exp_adv["origPreservedNoRate"] is True, f"sanitizeTrip must preserve e.orig without rate: {exp_adv}"
+    assert exp_adv["shellPadBottom"] >= 96, f"Mobile .exp-shell must clear floating tabbar >= 96px: {exp_adv}"
+    assert exp_adv["heroFxVisible"] and not exp_adv["heroSubClipped"], f"Hero FX chip missing or clipped: {exp_adv}"
+    assert exp_adv["dupLensRailOnPeople"] is False, f"Duplicate .exp-lens-rail rendered above People list: {exp_adv}"
     assert exp_adv["whoAmIShown"] and not exp_adv["kikoHijacked"] and exp_adv["tobyPicked"], f"Identity picker failed: {exp_adv}"
     assert "❤️" in exp_adv["yumeHeartAfterClick"], f"Yume ❤️ did not survive click re-render: {exp_adv}"
     assert exp_adv["heroTxt"] == exp_adv["donutTxt"], f"Donut total must match Hero total: {exp_adv}"
-    assert exp_adv["hasPreBar"], f"Daily Trend missing Pre-trip bar: {exp_adv}"
+    assert exp_adv["hasPreBar"] and exp_adv["dayValHasSym"], f"Daily Trend missing Pre-trip bar or currency symbol: {exp_adv}"
 
     page.locator('#add-expense').click()
     page.wait_for_selector('#sheet[open] .cur-search', timeout=5000)
@@ -1244,7 +1287,7 @@ with sync_playwright() as p:
     cur_check = page.evaluate("""() => {
       const dd = document.querySelector('#sheet .cur-dropdown:not([hidden])');
       const r = dd ? dd.getBoundingClientRect() : null;
-      return { open: !!dd, fits: r ? (r.bottom <= window.innerHeight + 2 && r.top >= -2) : false };
+      return { open: !!dd, width: r ? r.width : 0, fits: r ? (r.bottom <= window.innerHeight + 2 && r.top >= -2 && r.width >= 220) : false };
     }""")
     assert cur_check["open"] and cur_check["fits"], f"Currency dropdown clipped or failed to open: {cur_check}"
     page.locator('#sheet-close').click()
@@ -1311,12 +1354,17 @@ with sync_playwright() as p:
     assert "小红书" not in page.locator('body').inner_text(), "Simplified 小红书 must not appear in UI"
     page.locator('#settle').click()
     page.wait_for_selector('#sheet[open] .sum-table', timeout=5000)
-    settle_rect = page.evaluate("""() => ({
-      wrapH: document.querySelector('#sheet .exp-table-wrap')?.getBoundingClientRect().height || 0,
-      tableH: document.querySelector('#sheet .sum-table')?.getBoundingClientRect().height || 0,
-      waBtnH: document.getElementById('settle-wa-all')?.getBoundingClientRect().height || 999
-    })""")
-    assert settle_rect["wrapH"] > 80 and settle_rect["tableH"] > 80, f"Settle .sum-table collapsed inside #sheet-body: {settle_rect}"
+    settle_rect = page.evaluate("""() => {
+      const wrap = document.querySelector('#sheet .exp-table-wrap');
+      const tbl = document.querySelector('#sheet .sum-table');
+      return {
+        wrapH: wrap?.getBoundingClientRect().height || 0,
+        tableH: tbl?.getBoundingClientRect().height || 0,
+        tableNoClip: Boolean(wrap && tbl && tbl.scrollWidth <= wrap.clientWidth + 2),
+        waBtnH: document.getElementById('settle-wa-all')?.getBoundingClientRect().height || 999
+      };
+    }""")
+    assert settle_rect["wrapH"] > 80 and settle_rect["tableH"] > 80 and settle_rect["tableNoClip"], f"Settle .sum-table collapsed or clipped: {settle_rect}"
     assert settle_rect["waBtnH"] <= 56, f"Settle WhatsApp summary button wrapped onto 2 lines: {settle_rect}"
     page.locator('#sheet-close').click()
 
