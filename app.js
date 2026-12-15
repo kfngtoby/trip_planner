@@ -79,10 +79,30 @@ function tripForm(trip) {
       <label>${t('Number of days')}<input name="count" type="number" min="1" max="60" value="4" required inputmode="numeric"></label></div>
       <label>${t('Currency')}<input name="currency" maxlength="5" value="JPY"></label>`}`,
     onOpen: root => root.querySelector('[name=name]').focus(),
-    onSubmit: f => {
+    onSubmit: async f => {
       const name = f.get('name').trim(); if (!name) return sheetError('A name is required.');
       const currency = (f.get('currency') || 'JPY').trim().toUpperCase() || 'JPY';
-      if (editing) { setL(trip, 'name', name); trip.currency = currency; saveDb(); route(); return; }
+      if (editing) {
+        setL(trip, 'name', name);
+        const oldCur = String(trip.currency || 'JPY').toUpperCase();
+        const hasMoney = (trip.expenses || []).length > 0 || (trip.settlements || []).length > 0 || (trip.budget || 0) > 0;
+        if (currency !== oldCur && hasMoney && typeof convertTripCurrency === 'function') {
+          const live = typeof fxLive === 'function' ? await fxLive(oldCur, currency) : null;
+          const rate = live?.rate || (typeof fxLast === 'function' ? fxLast(oldCur, currency)?.rate : 0) || 0;
+          if (!(rate > 0)) {
+            return sheetError(language === 'zh'
+              ? `未能取得 ${oldCur} → ${currency} 匯率，請先連線再變更旅程幣別。`
+              : `Could not fetch ${oldCur} → ${currency} rate. Connect online to convert existing expenses.`);
+          }
+          convertTripCurrency(trip, currency, rate);
+          toast(language === 'zh'
+            ? `已按匯率將所有開支由 ${oldCur} 換算為 ${currency}`
+            : `Converted all trip expenses from ${oldCur} to ${currency}`);
+        } else {
+          trip.currency = currency;
+        }
+        saveDb(); route(); return;
+      }
       const count = Math.min(60, Math.max(1, parseInt(f.get('count'), 10) || 1));
       const start = f.get('start') || todayIso();
       const nt = { id: uid('trip'), name, currency, members: [{ id: uid('m'), name: t('You') }], spots: [], expenses: [], settlements: [],

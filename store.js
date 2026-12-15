@@ -519,9 +519,47 @@ const curSymbol = cur => {
   const c = String(cur || '').toUpperCase();
   return CURRENCY_SYMBOLS[c] || (c ? c + ' ' : '');
 };
-const toCents = value => {
-  const text = String(value ?? '').trim();
-  return /^\d+(\.\d{1,2})?$/.test(text) ? Math.round(Number(text) * 100) : NaN;
+const toCents = (value, cur) => {
+  const text = String(value ?? '').trim().replace(/,/g, '');
+  if (!/^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(text)) return NaN;
+  const n = Number(text);
+  if (!Number.isFinite(n) || n < 0) return NaN;
+  const dec = cur ? curDecimals(cur) : 2;
+  return dec === 0 ? Math.round(n) * 100 : Math.round(n * 100);
+};
+const convertTripCurrency = (tr, nextCur, rate) => {
+  const oldCur = String(tr?.currency || 'JPY').toUpperCase();
+  const dstCur = String(nextCur || oldCur).trim().toUpperCase().slice(0, 5) || oldCur;
+  if (!tr || oldCur === dstCur) return true;
+  const hasMoney = (tr.expenses || []).length > 0 || (tr.settlements || []).length > 0 || (tr.budget || 0) > 0;
+  if (!hasMoney) { tr.currency = dstCur; return true; }
+  if (!(rate > 0) || !Number.isFinite(rate)) return false;
+  const step = curDecimals(dstCur) === 0 ? 100 : 1;
+  const convAmt = c => Math.round((Number(c) || 0) * rate / step) * step;
+  const convMap = (map, targetT) => {
+    const entries = Object.entries(map || {}).filter(([, v]) => Number(v) > 0);
+    if (!entries.length) return {};
+    const scaled = entries.map(([k, v]) => ({ k, raw: (Number(v) * rate) / step }));
+    const bases = scaled.map((x, i) => ({ k: x.k, i, base: Math.floor(x.raw), rem: x.raw - Math.floor(x.raw) }));
+    const targetUnits = Math.round(targetT / step);
+    let left = targetUnits - bases.reduce((s, b) => s + b.base, 0);
+    if (left > 0) [...bases].sort((a, b) => b.rem - a.rem || a.i - b.i).forEach(b => { if (left > 0) { b.base++; left--; } });
+    else if (left < 0) [...bases].sort((a, b) => a.rem - b.rem || a.i - b.i).forEach(b => { if (left < 0 && b.base > 0) { b.base--; left++; } });
+    return Object.fromEntries(bases.filter(b => b.base > 0).map(b => [b.k, b.base * step]));
+  };
+  tr.expenses = (tr.expenses || []).map(e => {
+    const nextAmt = Math.max(step, convAmt(e.amount));
+    const next = { ...e, amount: nextAmt, paid: convMap(e.paid, nextAmt), owed: convMap(e.owed, nextAmt) };
+    if (e.orig && e.orig.cur) {
+      if (e.orig.cur === dstCur) delete next.orig;
+      else next.orig = { ...e.orig, rate: e.orig.rate > 0 ? +(e.orig.rate * rate).toPrecision(6) : +((nextAmt / 100) / (e.orig.amount || 1)).toPrecision(6) };
+    }
+    return next;
+  });
+  tr.settlements = (tr.settlements || []).map(s => ({ ...s, amount: Math.max(step, convAmt(s.amount)) }));
+  if (tr.budget > 0) tr.budget = Math.max(step, convAmt(tr.budget));
+  tr.currency = dstCur;
+  return true;
 };
 const money = (c, cur) => {
   const dec = cur ? curDecimals(cur) : 2;

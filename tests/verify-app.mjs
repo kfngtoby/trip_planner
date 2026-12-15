@@ -764,6 +764,48 @@ async function runNodePlaywrightE2E(baseUrl, chromePath) {
     assert.equal(expAdv.heroTxt, expAdv.donutTxt, `Donut total must equal Hero total: ${JSON.stringify(expAdv)}`);
     assert.equal(expAdv.hasPreBar && expAdv.dayValHasSym, true, `Daily Trend must include Pre-trip bar with currency symbol: ${JSON.stringify(expAdv)}`);
 
+    await page.locator('#add-expense').click();
+    await page.waitForSelector('#sheet[open] .cur-search', { timeout: 5000 });
+    await page.locator('#sheet .cur-search').first().click();
+    await page.waitForTimeout(100);
+    const curCheck = await page.evaluate(() => {
+      const dd = document.querySelector('#sheet .cur-dropdown:not([hidden])');
+      const r = dd ? dd.getBoundingClientRect() : null;
+      return { open: !!dd, width: r ? r.width : 0, fits: r ? (r.bottom <= window.innerHeight + 2 && r.top >= -2 && r.width >= 220) : false };
+    });
+    assert.ok(curCheck.open && curCheck.fits, `Currency dropdown clipped or failed to open: ${JSON.stringify(curCheck)}`);
+
+    // Adversarial FX engine assertions: immediate conversion on switch (never stale 1:1), 0-decimal snap, inverse cache, rate formatting, convertTripCurrency
+    const fxCheck = await page.evaluate(() => {
+      const tr = window.trip();
+      const origCur = tr.currency;
+      window.fxSave('JPY', 'HKD', 0.052, '2026-12-14', false);
+      window.fxSave('USD', 'HKD', 7.78, '2026-12-14', false);
+      const invRate = window.fxLast('HKD', 'JPY')?.rate || 0;
+      const jpySnap = window.fxToCents(100, 20.665, 'JPY');
+      const vndFmt = window.fxFormatRate(0.0000394, 'VND', 'USD', 'US$');
+      const convTrip = {
+        currency: 'JPY', budget: 1000000,
+        expenses: [{ id: 'ec1', amount: 1000000, paid: { m1: 1000000 }, owed: { m1: 500000, m2: 500000 } }],
+        settlements: []
+      };
+      window.convertTripCurrency(convTrip, 'HKD', 0.052);
+      const convOk = convTrip.currency === 'HKD' && convTrip.expenses[0].amount === 52000 && convTrip.expenses[0].owed.m1 === 26000;
+
+      const amtIn = document.querySelector('#sheet [name=billAmount]');
+      const curSel = document.querySelector('#sheet [name=billCur]');
+      amtIn.value = '1000';
+      amtIn.dispatchEvent(new Event('input', { bubbles: true }));
+      curSel.value = origCur === 'HKD' ? 'JPY' : 'HKD';
+      curSel.dispatchEvent(new Event('change', { bubbles: true }));
+      const immFxCur = document.querySelector('#fx-cur')?.textContent || '';
+      const immHidden = document.querySelector('#sheet [name=amount]')?.value || '';
+      return { invOk: Math.abs(invRate - (1 / 0.052)) < 0.01, jpySnap, vndFmt, convOk, immFxCur, immHidden };
+    });
+    assert.ok(fxCheck.invOk && fxCheck.jpySnap === 206700 && fxCheck.vndFmt.includes('0.0394') && fxCheck.convOk, `FX core math failed: ${JSON.stringify(fxCheck)}`);
+    assert.ok(fxCheck.immFxCur !== '—' && fxCheck.immHidden !== '1000.00', `FX immediate conversion left stale 1:1 amount: ${JSON.stringify(fxCheck)}`);
+    await page.locator('#sheet-close').click();
+
     await page.locator('.tabbar a[href$="/map"]').click();
     await page.waitForTimeout(400);
     const afterTabs = await readMap();
@@ -1290,6 +1332,37 @@ with sync_playwright() as p:
       return { open: !!dd, width: r ? r.width : 0, fits: r ? (r.bottom <= window.innerHeight + 2 && r.top >= -2 && r.width >= 220) : false };
     }""")
     assert cur_check["open"] and cur_check["fits"], f"Currency dropdown clipped or failed to open: {cur_check}"
+
+    # Adversarial FX engine assertions: immediate conversion on switch (never stale 1:1), 0-decimal snap, inverse cache, rate formatting, convertTripCurrency
+    fx_check = page.evaluate("""() => {
+      const tr = window.trip();
+      const origCur = tr.currency;
+      window.fxSave('JPY', 'HKD', 0.052, '2026-12-14', false);
+      window.fxSave('USD', 'HKD', 7.78, '2026-12-14', false);
+      const invRate = window.fxLast('HKD', 'JPY')?.rate || 0;
+      const jpySnap = window.fxToCents(100, 20.665, 'JPY');
+      const vndFmt = window.fxFormatRate(0.0000394, 'VND', 'USD', 'US$');
+      const convTrip = {
+        currency: 'JPY', budget: 1000000,
+        expenses: [{ id: 'ec1', amount: 1000000, paid: { m1: 1000000 }, owed: { m1: 500000, m2: 500000 } }],
+        settlements: []
+      };
+      window.convertTripCurrency(convTrip, 'HKD', 0.052);
+      const convOk = convTrip.currency === 'HKD' && convTrip.expenses[0].amount === 52000 && convTrip.expenses[0].owed.m1 === 26000;
+
+      // Test live Add Expense form: enter 10000, switch to HKD (on JPY trip) -> immediate converted output, NEVER stale 1:1
+      const amtIn = document.querySelector('#sheet [name=billAmount]');
+      const curSel = document.querySelector('#sheet [name=billCur]');
+      amtIn.value = '1000';
+      amtIn.dispatchEvent(new Event('input', { bubbles: true }));
+      curSel.value = origCur === 'HKD' ? 'JPY' : 'HKD';
+      curSel.dispatchEvent(new Event('change', { bubbles: true }));
+      const immFxCur = document.querySelector('#fx-cur')?.textContent || '';
+      const immHidden = document.querySelector('#sheet [name=amount]')?.value || '';
+      return { invOk: Math.abs(invRate - (1 / 0.052)) < 0.01, jpySnap, vndFmt, convOk, immFxCur, immHidden };
+    }""")
+    assert fx_check["invOk"] and fx_check["jpySnap"] == 206700 and "0.0394" in fx_check["vndFmt"] and fx_check["convOk"], f"FX core math failed: {fx_check}"
+    assert fx_check["immFxCur"] != "—" and fx_check["immHidden"] != "1000.00", f"FX immediate conversion left stale 1:1 amount: {fx_check}"
     page.locator('#sheet-close').click()
 
     page.locator('.tabbar a[href$="/map"]').click()

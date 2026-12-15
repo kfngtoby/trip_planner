@@ -6,19 +6,31 @@
    - Responsive Cockpit (Mobile + Desktop 2-col, Light & Dark, Solo & Group) with 3-Mode Analytics (People, Category Ring, Daily + Pre-trip)
    - Bank-statement 2-column Ledger, Inline Pairwise & Settlement History, Native-Currency Splits, Existing Receipt Preview & Synchronous iOS Quick Scan */
 
-function allocate(total, ids, weights) {
+function allocate(total, ids, weights, step = 1) {
   const out = {};
   if (!ids.length || !Number.isFinite(total)) return out;
-  const w = ids.map(id => Math.max(0, Math.round((Number(weights?.[id] ?? 1) || 0) * 100)));
-  const W = w.reduce((a, b) => a + b, 0);
-  if (!W) { ids.forEach(id => { out[id] = NaN; }); return out; }
-  const parts = ids.map((id, i) => ({ id, i, base: Math.floor(total * w[i] / W), rem: (total * w[i]) % W }));
-  let left = total - parts.reduce((n, p) => n + p.base, 0);
-  [...parts].sort((a, b) => b.rem - a.rem || a.i - b.i).forEach(p => { if (left > 0 && p.rem > 0) { p.base++; left--; } });
-  parts.forEach(p => { out[p.id] = p.base; });
+  const q = step > 1 ? Math.round(step) : 1;
+  const units = Math.round(total / q);
+  if (units <= 0) { ids.forEach(id => { out[id] = 0; }); return out; }
+  const w = ids.map(id => {
+    const raw = Number(weights?.[id] ?? 1);
+    return Number.isFinite(raw) && raw > 0 ? BigInt(Math.max(1, Math.round(raw * 100))) : 0n;
+  });
+  const W = w.reduce((a, b) => a + b, 0n);
+  if (W === 0n) { ids.forEach(id => { out[id] = NaN; }); return out; }
+  const bigU = BigInt(units);
+  const parts = ids.map((id, i) => {
+    const num = bigU * w[i];
+    return { id, i, base: Number(num / W), rem: num % W };
+  });
+  let left = units - parts.reduce((n, p) => n + p.base, 0);
+  [...parts]
+    .sort((a, b) => (b.rem > a.rem ? 1 : b.rem < a.rem ? -1 : a.i - b.i))
+    .forEach(p => { if (left > 0 && p.rem > 0n) { p.base++; left--; } });
+  parts.forEach(p => { out[p.id] = p.base * q; });
   return out;
 }
-const equalShares = (total, ids) => allocate(total, ids);
+const equalShares = (total, ids, step = 1) => allocate(total, ids, undefined, step);
 const MODES = ['equal', 'exact', 'percent', 'shares'];
 
 const CAT_PALETTE = {
@@ -634,9 +646,10 @@ function buildPendingEditDiffHtml(tr, e, zh) {
 
 function buildExpandedExpenseHtml(tr, e, zh, ownerView) {
   const spot = e.spotId && tr.spots.find(s => s.id === e.spotId);
-  const scale = e.orig ? (typeof fxUnitScale === 'function' ? fxUnitScale(e.orig.cur, tr.currency) : 1) : 1;
   const fxText = e.orig && e.orig.rate
-    ? `${scale} ${e.orig.cur} = ${curSymbol(tr.currency)}${+(e.orig.rate * scale).toFixed(scale > 1 ? 2 : 4)}`
+    ? (typeof fxFormatRate === 'function'
+      ? fxFormatRate(e.orig.rate, e.orig.cur, tr.currency, curSymbol(tr.currency))
+      : `${e.orig.cur}→${tr.currency} ${e.orig.rate}`)
     : '';
   const cat = normCat(e.category);
 
@@ -987,7 +1000,7 @@ function renderExpensesTab() {
       : `<small>${zh ? '待確認身份' : 'Identity unset'}</small>`;
 
   const foreignChipsHtml = [...foreignMap.entries()].slice(0, 3)
-    .map(([c, amt]) => `<span class="exp-hero-fx-chip">${esc(typeof fmtOrigAmount === 'function' ? fmtOrigAmount(amt, c) : `${c} ${Math.round(amt).toLocaleString()}`)}</span>`)
+    .map(([c, amt]) => `<span class="exp-hero-fx-chip">${zh ? '原幣 ' : 'Billed '}${esc(typeof fmtOrigAmount === 'function' ? fmtOrigAmount(amt, c) : `${c} ${Math.round(amt).toLocaleString()}`)}</span>`)
     .join('');
   const heroSubLeftHtml = isSolo
     ? `<span>${tr.expenses.filter(expApproved).length} ${zh ? '筆開支' : 'bills'}</span>`
@@ -1447,25 +1460,28 @@ function expenseForm(id) {
   const initRate = e?.orig?.rate || (initIsForeign ? (fxLast(initBillCur, tr.currency)?.rate || 0) : 1);
   const tripDec = curDecimals(tr.currency);
 
-  const toBillInput = cents => {
-    const bDec = fxDecimals(initBillCur);
-    if (!initIsForeign) return fmtInputNum(cents, tripDec);
-    if (initRate > 0) {
-      const major = (cents / 100) / initRate;
-      return bDec === 0 ? String(Math.round(major)) : major.toFixed(bDec);
+  const initBillDec = fxDecimals(initBillCur);
+  const initBillStep = initBillDec === 0 ? 100 : 1;
+  const mapToBillInputs = map => {
+    const entries = Object.entries(map || {}).filter(([, v]) => Number(v) > 0);
+    if (!entries.length) return {};
+    if (!initIsForeign || !e?.orig?.amount) {
+      return Object.fromEntries(entries.map(([k, v]) => [k, fmtInputNum(v, tripDec)]));
     }
-    return fmtInputNum(cents, tripDec);
+    const targetBillMinor = initBillDec === 0 ? Math.round(e.orig.amount) * 100 : Math.round(e.orig.amount * 100);
+    const alloc = allocate(targetBillMinor, entries.map(([k]) => k), Object.fromEntries(entries), initBillStep);
+    return Object.fromEntries(Object.entries(alloc).map(([k, v]) => [k, fmtInputNum(v, initBillDec)]));
   };
 
   const draft = {
     multiple: payers.length > 1,
     payer: payers[0] || defaultMember?.id,
     payers: new Set(payers.filter(Boolean)),
-    paid: Object.fromEntries(Object.entries(e?.paid || {}).map(([k, v]) => [k, toBillInput(v)])),
+    paid: mapToBillInputs(e?.paid),
     included: new Set(e ? Object.keys(e.owed).filter(k => e.owed[k] > 0) : tr.members.map(m => m.id)),
     mode: e?.mode || 'equal',
     weights: Object.fromEntries(Object.entries(e?.weights || {}).map(([k, v]) => [k, String(v)])),
-    owed: Object.fromEntries(Object.entries(e?.owed || {}).map(([k, v]) => [k, toBillInput(v)])),
+    owed: mapToBillInputs(e?.owed),
     splitInBillCur: initIsForeign,
     removeExistingReceipt: false
   };
@@ -1583,50 +1599,56 @@ function expenseForm(id) {
       }
 
       const foreign = () => curSel.value !== tr.currency;
+      const tripStep = () => curDecimals(tr.currency) === 0 ? 100 : 1;
       const unitScale = () => typeof fxUnitScale === 'function' ? fxUnitScale(curSel.value, tr.currency) : 1;
       const activeInputCur = () => (foreign() && draft.splitInBillCur) ? curSel.value : tr.currency;
       const activeInputDec = () => fxDecimals(activeInputCur());
       const activeInputSym = () => curSymbol(activeInputCur());
+      let exactRate = NaN;
       const activeRate = () => {
         if (!foreign()) return 1;
-        const r = parseFloat(rateHidden.value);
-        return r > 0 ? r : NaN;
+        return Number.isFinite(exactRate) && exactRate > 0 ? exactRate : NaN;
       };
-      const totalTripCents = () => toCents(hidden.value);
+      const totalTripCents = () => toCents(hidden.value, tr.currency);
       const totalBillMinor = () => {
         const b = parseFloat(billIn.value);
-        return Number.isFinite(b) && b > 0 ? Math.round(b * 100) : NaN;
+        if (!Number.isFinite(b) || b <= 0) return NaN;
+        return fxDecimals(curSel.value) === 0 ? Math.round(b) * 100 : Math.round(b * 100);
       };
 
       // Convert a map of input values (either billCur or tripCur) into exact trip cents summing to T
       const convertInputsToTripCents = (ids, valMap) => {
         const T = totalTripCents();
+        const step = tripStep();
         if (!Number.isFinite(T) || T <= 0) return Object.fromEntries(ids.map(mid => [mid, NaN]));
         if (!foreign() || !draft.splitInBillCur) {
-          return Object.fromEntries(ids.map(mid => [mid, toCents(valMap[mid] || '0')]));
+          return Object.fromEntries(ids.map(mid => [mid, toCents(valMap[mid] || '0', tr.currency)]));
         }
+        const billCur = curSel.value;
         const billMinor = totalBillMinor();
         const rawParts = ids.map(mid => {
-          const c = toCents(valMap[mid] || '0');
+          const c = toCents(valMap[mid] || '0', billCur);
           return Number.isFinite(c) ? c : NaN;
         });
         if (rawParts.some(x => !Number.isFinite(x) || x < 0)) return Object.fromEntries(ids.map(mid => [mid, NaN]));
         const rawSum = rawParts.reduce((a, b) => a + b, 0);
-        if (!Number.isFinite(billMinor) || Math.abs(rawSum - billMinor) > 1) {
+        const tol = fxDecimals(billCur) === 0 ? 0 : 1;
+        if (!Number.isFinite(billMinor) || Math.abs(rawSum - billMinor) > tol) {
           // Return proportional preview even before balanced so validation catches mismatch
           const r = activeRate();
-          return Object.fromEntries(ids.map((mid, i) => [mid, Number.isFinite(r) ? Math.round((rawParts[i] / 100) * r * 100) : NaN]));
+          return Object.fromEntries(ids.map((mid, i) => [mid, Number.isFinite(r) ? fxToCents(rawParts[i] / 100, r, tr.currency) : NaN]));
         }
-        // Balanced in bill currency -> largest-remainder allocate into exact trip cents T!
-        return allocate(T, ids, Object.fromEntries(ids.map((mid, i) => [mid, rawParts[i]])));
+        // Balanced in bill currency -> BigInt quantum largest-remainder allocate into exact trip cents T!
+        return allocate(T, ids, Object.fromEntries(ids.map((mid, i) => [mid, rawParts[i] / 100])), step);
       };
 
       const shares = () => {
+        const step = tripStep();
         if (isSolo) return { [tr.members[0].id]: totalTripCents() };
         const ids = tr.members.filter(m => draft.included.has(m.id)).map(m => m.id);
         if (draft.mode === 'exact') return convertInputsToTripCents(ids, draft.owed);
-        if (draft.mode === 'equal') return equalShares(totalTripCents(), ids);
-        return allocate(totalTripCents(), ids, Object.fromEntries(ids.map(mid => [mid, draft.weights[mid] ?? (draft.mode === 'shares' ? 1 : 0)])));
+        if (draft.mode === 'equal') return equalShares(totalTripCents(), ids, step);
+        return allocate(totalTripCents(), ids, Object.fromEntries(ids.map(mid => [mid, draft.weights[mid] ?? (draft.mode === 'shares' ? 1 : 0)])), step);
       };
 
       const updateSubmitEcho = T => {
@@ -1637,7 +1659,7 @@ function expenseForm(id) {
         if (!Number.isFinite(T) || T <= 0) { submitBtn.textContent = baseVerb; return; }
         const cnt = isSolo ? 1 : Math.max(1, draft.included.size);
         const perPerson = !isSolo && draft.mode === 'equal' && cnt > 1
-          ? ` (${fmtCur(Math.round(T / cnt), tr.currency)}${zh ? '/人' : '/p'})`
+          ? ` (${fmtCur(Math.round(T / cnt / tripStep()) * tripStep(), tr.currency)}${zh ? '/人' : '/p'})`
           : '';
         submitBtn.textContent = `${baseVerb} · ${fmtCur(T, tr.currency)}${perPerson}`;
       };
@@ -1668,12 +1690,14 @@ function expenseForm(id) {
         });
 
         const inCur = activeInputCur();
-        const targetMinor = (foreign() && draft.splitInBillCur) ? totalBillMinor() : T;
+        const inBillMode = foreign() && draft.splitInBillCur;
+        const targetMinor = inBillMode ? totalBillMinor() : T;
+        const balTol = inBillMode && fxDecimals(inCur) > 0 ? 1 : 0;
 
         if (draft.multiple && Number.isFinite(targetMinor)) {
-          const paidSum = [...draft.payers].reduce((n, mid) => n + (toCents(draft.paid[mid] || '0') || 0), 0);
+          const paidSum = [...draft.payers].reduce((n, mid) => n + (toCents(draft.paid[mid] || '0', inCur) || 0), 0);
           const diff = targetMinor - paidSum;
-          q('#paid-total').innerHTML = Math.abs(diff) <= 1
+          q('#paid-total').innerHTML = Math.abs(diff) <= balTol
             ? `<span class="positive">✓ ${fmtCur(paidSum, inCur)} / ${fmtCur(targetMinor, inCur)}</span>`
             : `<span class="negative">${fmtCur(paidSum, inCur)} / ${fmtCur(targetMinor, inCur)} (${zh ? '差額' : 'Diff'} ${signedCur(diff, inCur)})</span>`;
         } else if (q('#paid-total')) {
@@ -1684,9 +1708,9 @@ function expenseForm(id) {
         if (!owedTotalEl) return;
         const wsum = [...draft.included].reduce((n, mid) => n + (Number(draft.weights[mid]) || 0), 0);
         if (draft.mode === 'exact') {
-          const enteredSum = [...draft.included].reduce((n, mid) => n + (toCents(draft.owed[mid] || '0') || 0), 0);
+          const enteredSum = [...draft.included].reduce((n, mid) => n + (toCents(draft.owed[mid] || '0', inCur) || 0), 0);
           const rem = (Number.isFinite(targetMinor) ? targetMinor : 0) - enteredSum;
-          owedTotalEl.innerHTML = Math.abs(rem) <= 1 && Number.isFinite(targetMinor) && targetMinor > 0
+          owedTotalEl.innerHTML = Math.abs(rem) <= balTol && Number.isFinite(targetMinor) && targetMinor > 0
             ? `<span class="positive">✓ ${zh ? '金額已平衡' : 'Balanced'} · ${fmtCur(targetMinor, inCur)}</span>`
             : `<span class="negative">${zh ? '尚餘差額：' : 'Remaining: '}${signedCur(rem, inCur)}</span>`;
         } else if (draft.mode === 'percent') {
@@ -1701,23 +1725,29 @@ function expenseForm(id) {
 
       const syncAmount = () => {
         if (!billIn.isConnected) return;
-        const sc = unitScale();
-        const scaledVal = parseFloat(scaledIn.value);
-        const rawRate = foreign() ? (scaledVal > 0 ? scaledVal / sc : NaN) : 1;
+        const rawRate = activeRate();
         rateHidden.value = Number.isFinite(rawRate) && foreign() ? String(rawRate) : '';
-        const bill = parseFloat(billIn.value), c = fxToCents(bill, rawRate);
-        hidden.value = Number.isFinite(c) ? (c / 100).toFixed(2) : '';
+        const bill = parseFloat(billIn.value);
+        const c = foreign()
+          ? fxToCents(bill, rawRate, tr.currency)
+          : toCents(billIn.value, tr.currency);
+        hidden.value = Number.isFinite(c) && c > 0 ? (c / 100).toFixed(2) : '';
         const fxCurEl = q('#fx-cur');
-        if (fxCurEl) fxCurEl.textContent = foreign() && Number.isFinite(c) ? fmtCur(c, tr.currency) : '—';
+        if (fxCurEl) {
+          fxCurEl.textContent = foreign() && Number.isFinite(c) && c > 0 ? fmtCur(c, tr.currency) : '—';
+        }
         outputs();
       };
 
       const setRawRateIntoScaled = rawRate => {
         const sc = unitScale();
-        if (rawRate > 0) {
-          scaledIn.value = +((rawRate * sc).toPrecision(sc > 1 ? 4 : 6));
+        if (Number.isFinite(rawRate) && rawRate > 0) {
+          exactRate = rawRate;
+          const scaled = rawRate * sc;
+          scaledIn.value = scaled >= 100 ? +scaled.toFixed(2) : +scaled.toPrecision(4);
           rateHidden.value = String(rawRate);
         } else {
+          exactRate = NaN;
           scaledIn.value = '';
           rateHidden.value = '';
         }
@@ -1729,13 +1759,13 @@ function expenseForm(id) {
         const from = curSel.value, my = ++fxSeq;
         if (from === tr.currency) return;
         const last = fxLast(from, tr.currency);
-        if (!forceLive && !fxManual && !scaledIn.value && last) {
+        if (!forceLive && !fxManual && !(exactRate > 0) && last) {
           setRawRateIntoScaled(last.rate);
           fxDate = last.date;
           syncAmount();
         }
         setNote(t(fxInfo(from)?.[3] ? 'Fetching today’s rate…' : 'No live rate for this currency, enter it.'));
-        if (!scaledIn.value) {
+        if (!(exactRate > 0)) {
           const fxCurEl = q('#fx-cur');
           if (fxCurEl && fxInfo(from)?.[3]) fxCurEl.textContent = zh ? '取得匯率中…' : 'Fetching…';
         }
@@ -1746,7 +1776,7 @@ function expenseForm(id) {
           fxDate = live.date;
           fxManual = false;
           setNote(`${t('Live rate')}${live.date ? ` · ${live.date}` : ''}`);
-        } else if (scaledIn.value) {
+        } else if (exactRate > 0) {
           setNote(fxManual ? t('Your rate') : (last ? (zh ? `離線・上次匯率${last.date ? ' ' + last.date : ''}` : `Offline · last rate${last.date ? ' ' + last.date : ''}`) : t('Check the rate')));
         } else {
           setNote(t('Enter the exchange rate.'));
@@ -1811,12 +1841,16 @@ function expenseForm(id) {
           const initR = keep ? e.orig.rate : (fxLast(c, tr.currency)?.rate || 0);
           setRawRateIntoScaled(initR);
           fxManual = keep ? !!e.orig.manual : false;
+          // Immediately sync hidden amount + #fx-cur using initR (or clear if missing) so stale 1:1 amounts NEVER persist!
+          syncAmount();
           if (keep) {
             setNote(fxManual ? t('Your rate') : (zh ? `已儲存匯率${e.orig.date ? ' · ' + e.orig.date : ''}` : `Saved rate${e.orig.date ? ' · ' + e.orig.date : ''}`));
-            syncAmount();
-          } else loadRate(false);
+          } else {
+            loadRate(false);
+          }
         } else {
           fxSeq++;
+          exactRate = 1;
           syncAmount();
         }
         render();
@@ -1828,6 +1862,7 @@ function expenseForm(id) {
         fxManual = true;
         scaledIn.dataset.touched = '1';
         const v = parseFloat(scaledIn.value) / unitScale();
+        exactRate = v > 0 ? v : NaN;
         if (v > 0) fxSave(curSel.value, tr.currency, v, fxDate, true);
         setNote(t('Your rate'));
         syncAmount();
@@ -1839,14 +1874,22 @@ function expenseForm(id) {
           const r = activeRate();
           const wasBill = draft.splitInBillCur;
           draft.splitInBillCur = !wasBill;
-          const nextDec = activeInputDec();
+          const nextCur = activeInputCur();
+          const nextDec = fxDecimals(nextCur);
+          const nextStep = nextDec === 0 ? 100 : 1;
+          const nextTotalMinor = draft.splitInBillCur ? totalBillMinor() : totalTripCents();
           if (Number.isFinite(r) && r > 0) {
             const conv = map => {
-              for (const k of Object.keys(map)) {
-                const n = parseFloat(map[k]);
-                if (Number.isFinite(n) && n > 0) {
-                  const v = wasBill ? n * r : n / r;
-                  map[k] = nextDec === 0 ? String(Math.round(v)) : v.toFixed(nextDec);
+              const entries = Object.entries(map).filter(([, v]) => parseFloat(v) > 0);
+              if (!entries.length) return;
+              if (Number.isFinite(nextTotalMinor) && nextTotalMinor > 0) {
+                const weights = Object.fromEntries(entries.map(([k, v]) => [k, parseFloat(v)]));
+                const alloc = allocate(nextTotalMinor, entries.map(([k]) => k), weights, nextStep);
+                for (const [k, cVal] of Object.entries(alloc)) map[k] = fmtInputNum(cVal, nextDec);
+              } else {
+                for (const [k, v] of entries) {
+                  const res = wasBill ? parseFloat(v) * r : parseFloat(v) / r;
+                  map[k] = nextDec === 0 ? String(Math.round(res)) : res.toFixed(nextDec);
                 }
               }
             };
@@ -1895,8 +1938,8 @@ function expenseForm(id) {
           }
           if (draft.mode === 'exact') {
             const baseMinor = (foreign() && draft.splitInBillCur) ? totalBillMinor() : totalTripCents();
-            const eq = equalShares(baseMinor, tr.members.filter(m => draft.included.has(m.id)).map(m => m.id));
             const dec = activeInputDec();
+            const eq = equalShares(baseMinor, tr.members.filter(m => draft.included.has(m.id)).map(m => m.id), dec === 0 ? 100 : 1);
             for (const [k, v] of Object.entries(eq)) if (!draft.owed[k] && Number.isFinite(v)) draft.owed[k] = fmtInputNum(v, dec);
           }
           render();
@@ -2471,9 +2514,10 @@ function settleSheet(preserveScroll = false) {
       window.__tpExpenseBridge?.applyYumeHeart?.();
 
       let liveHkdRate = cachedHkd;
-      if (tr.currency !== 'HKD' && !liveHkdRate && typeof fxLive === 'function') {
+      const cachedEntry = tr.currency !== 'HKD' && typeof fxLast === 'function' ? fxLast(tr.currency, 'HKD') : null;
+      if (tr.currency !== 'HKD' && (!liveHkdRate || cachedEntry?.date !== todayIso()) && typeof fxLive === 'function') {
         fxLive(tr.currency, 'HKD').then(r => {
-          if (!r?.rate) return;
+          if (!r?.rate || !root.isConnected) return;
           liveHkdRate = r.rate;
           root.querySelectorAll('[data-hkd-echo]').forEach(el => {
             const c = Number(el.dataset.hkdEcho) || 0;
@@ -2688,13 +2732,13 @@ function expImportRows(tr, grid, sheetMembers = []) {
     const cur = (v('Currency') || tr.currency || 'HKD').toUpperCase();
     const isForeign = cur !== (tr.currency || 'HKD');
     const rawRate = parseFloat(v('Rate').replace(/,/g, '')), rawConv = parseFloat(v('Converted').replace(/,/g, ''));
-    let rate = 1, T = Math.round(billAmt * 100);
+    let rate = 1, T = toCents(String(billAmt), tr.currency);
     if (isForeign) {
-      if (Number.isFinite(rawRate) && rawRate > 0) { rate = rawRate; T = Math.round(billAmt * rate * 100); }
-      else if (Number.isFinite(rawConv) && rawConv > 0) { T = Math.round(rawConv * 100); rate = +(rawConv / billAmt).toPrecision(6); }
+      if (Number.isFinite(rawRate) && rawRate > 0) { rate = rawRate; T = fxToCents(billAmt, rate, tr.currency); }
+      else if (Number.isFinite(rawConv) && rawConv > 0) { T = toCents(String(rawConv), tr.currency); rate = +(rawConv / billAmt).toPrecision(6); }
       else {
         const lastFx = typeof fxLast === 'function' ? fxLast(cur, tr.currency) : null;
-        if (lastFx && lastFx.rate > 0) { rate = lastFx.rate; T = Math.round(billAmt * rate * 100); warns.push(`FX ${rate}`); }
+        if (lastFx && lastFx.rate > 0) { rate = lastFx.rate; T = fxToCents(billAmt, rate, tr.currency); warns.push(`FX ${rate}`); }
         else return fail(`FX Rate required for ${cur}`);
       }
     }

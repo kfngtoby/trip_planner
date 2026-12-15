@@ -36,14 +36,35 @@ const fxOptions = (selected, tripCur) => {
   return list.map(c => `<option value="${c[0]}" ${c[0] === selected ? 'selected' : ''}>${c[0]} · ${zh ? (c[4] || c[1]) : c[1]}</option>`).join('');
 };
 
+// Format a rate using its natural unit scale without crushing small rates (e.g. 1000 VND = US$0.0394)
+const fxFormatRate = (rate, from, to, sym = '') => {
+  if (!(rate > 0)) return '';
+  const sc = fxUnitScale(from, to);
+  const scaled = rate * sc;
+  const numStr = scaled >= 100 ? scaled.toFixed(2) : String(+scaled.toPrecision(4));
+  return `${sc} ${from} = ${sym}${numStr}`;
+};
+
 // THE conversion: bill amount (major units, e.g. 1200 yen) × rate (trip units per 1 bill unit) → trip-currency cents.
-const fxToCents = (amount, rate) => (amount > 0 && rate > 0) ? Math.round(amount * rate * 100) : NaN;
+// Zero-decimal trip currencies (JPY/KRW/TWD/VND/IDR) snap to whole major units (100-cent multiples) so displayed totals never drift.
+const fxToCents = (amount, rate, targetCur) => {
+  if (!(amount > 0) || !(rate > 0)) return NaN;
+  const dec = targetCur ? fxDecimals(targetCur) : 2;
+  return dec === 0 ? Math.round(amount * rate) * 100 : Math.round(amount * rate * 100);
+};
 
 const fxCache = () => { try { return JSON.parse(localStorage.getItem(FX_KEY) || '{}'); } catch { return {}; } };
 const fxSave = (from, to, rate, date, manual) => {
   try { const c = fxCache(); c[from + '>' + to] = { rate, date, manual: !!manual }; localStorage.setItem(FX_KEY, JSON.stringify(c)); } catch {}
 };
-const fxLast = (from, to) => fxCache()[from + '>' + to] || null;
+const fxLast = (from, to) => {
+  if (from === to) return { rate: 1, date: '', manual: false };
+  const c = fxCache();
+  if (c[from + '>' + to]?.rate > 0) return c[from + '>' + to];
+  const inv = c[to + '>' + from];
+  if (inv?.rate > 0) return { rate: 1 / inv.rate, date: inv.date || '', manual: false };
+  return null;
+};
 
 // Fetch today's rate. Resolves {rate, date, live:true} or null. Never throws.
 async function fxLive(from, to) {
