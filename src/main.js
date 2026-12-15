@@ -61,7 +61,13 @@ if (typeof window !== 'undefined') {
   window.expenseForm = lazyExp('expenseForm');
   window.membersSheet = lazyExp('membersSheet');
   window.settleSheet = lazyExp('settleSheet');
-  window.expImportSheet = lazyExp('expImportSheet', true);
+  window.__tpOpenSmartExpenseImport = async (tr) => {
+    if (typeof window.guardTripUnlocked === 'function' && !window.guardTripUnlocked(tr)) return;
+    await window.__tpEnsureLegacyExpenses();
+    const mod = await import('./expenses/import-sheet.js');
+    return mod.openSmartExpenseImportSheet(tr);
+  };
+  window.expImportSheet = (tr) => window.__tpOpenSmartExpenseImport(tr);
   window.csvImportSheet = lazyIo('csvImportSheet', true);
   window.tripXlsxImportSheet = lazyIo('tripXlsxImportSheet', true);
   window.xlsxExport = lazyIo('xlsxExport', false);

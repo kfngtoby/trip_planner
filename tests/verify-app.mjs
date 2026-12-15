@@ -329,6 +329,71 @@ async function runUnitTests() {
   assert.ok(bundledVaultJson.ct && bundledVaultJson.ct.length > 500, 'Bundled vault must contain full encrypted payload');
   await assert.rejects(() => vaultMod.decryptTripPayload(bundledVaultJson, 'wrong-passphrase-test'));
   console.log('PASS: trip-vault.js (AES-256-GCM round-trip, fresh IV, wrong-passphrase reject, bundled vault >= 600k PBKDF2)');
+
+  // 2g. Expense Import & 3-Tier Diff Reconciliation Engine unit tests
+  const impMod = await import(new URL('../src/expenses/import-engine.js', import.meta.url).href);
+  const impTrip = {
+    currency: 'HKD',
+    maxMembers: 6,
+    days: [{ id: 'd1', date: '2026-12-15' }, { id: 'd2', date: '2026-12-16' }],
+    members: [
+      { id: 'm1', name: 'Toby' },
+      { id: 'm2', name: 'Kiko' },
+      { id: 'm3', name: 'Yume' }
+    ],
+    expenses: [
+      { id: 'e_ramen', name: '一蘭拉麵', amount: 12000, category: 'Food', dayId: 'd1', paid: { m2: 12000 }, owed: { m1: 4000, m2: 4000, m3: 4000 }, mode: 'equal', updatedAt: 1000 },
+      { id: 'e_hotel', name: 'Hotel', amount: 180000, category: 'Stay', dayId: 'd1', paid: { m1: 180000 }, owed: { m1: 60000, m2: 60000, m3: 60000 }, mode: 'equal', updatedAt: 9000 },
+      { id: 'e_711', name: '7-Eleven', amount: 2600, category: 'Food', dayId: 'd2', paid: { m1: 2600 }, owed: { m1: 1300, m2: 1300 }, mode: 'equal', updatedAt: 1000 }
+    ]
+  };
+
+  // Chinese bilingual headers + Row 2 frozen totals + per-person columns + _id diff + duplicate-ID guard + conflict guard + fuzzy safe default + auto-FX
+  const zhGrid = [
+    ['日期', '項目', '金額', '幣別', '付款人', '類別', '換算 (HKD)', 'Toby', 'Kiko', 'Yume', '核對', '_id'],
+    ['合計', '5 筆開支', '', '', '', '', '2500', '', '', '', '✓ 全部正常', ''],
+    // 1. Tier-1 ID update: edited amount (120 -> 150) & payer (Kiko -> Toby)
+    ['2026-12-15', '一蘭拉麵', 'HK$150', 'HKD', 'Toby', '餐飲', '150', '', '', '', '✓ 平均', 'e_ramen'],
+    // 2. Duplicate-ID guard: user copy-pasted e_ramen row in Sheets -> MUST be treated as NEW, never overwrite!
+    ['12月15日', '一蘭拉麵 (宵夜)', '¥2,000', 'JPY', 'Toby', '餐飲', '', '✓', '✓', '', '✓ 2人平分', 'e_ramen'],
+    // 3. Conflict guard: e_hotel has updatedAt=9000 > exportedAt=5000 -> flagged appNewer & skipped by default
+    ['2026-12-15', 'Hotel', '1900', 'HKD', 'Toby', '住宿', '1900', '', '', '', '✓ 平均', 'e_hotel'],
+    // 4. Safe fuzzy match: second 7-Eleven on same day without _id -> MUST default action to 'add', NEVER auto-overwrite!
+    ['Dec 16', '7-Eleven', '¥600', 'JPY', 'Kiko', '餐飲', '', '300', '300', '', '✓ 吻合', ''],
+    // 5. Exact per-person percent split
+    ['Day 2', '門票', '1000', 'HKD', 'Yume', '活動', '1000', '50%', '30%', '20%', '✓ 吻合', '']
+  ];
+  const plan = await impMod.planExpenseImport(impTrip, zhGrid, {
+    exportedAt: 5000,
+    fxRates: { JPY: 0.052 },
+    zh: true
+  });
+  assert.equal(plan.summary.errorCount, 0, `Expected 0 errors, got ${JSON.stringify(plan.rows.filter(r => r.status === 'error'))}`);
+  assert.equal(plan.rows[0].status, 'update', 'Row 1 with _id e_ramen must be update');
+  assert.equal(plan.rows[0].action, 'update', 'Non-conflicting _id update must default to update');
+  assert.ok(plan.rows[0].changes.some(c => c.field === 'amount') && plan.rows[0].changes.some(c => c.field === 'paid'), 'Diff must report amount & paid changes');
+  assert.equal(plan.rows[1].status, 'new', 'Copy-pasted duplicate _id row must be treated as NEW');
+  assert.equal(plan.rows[1].record.amount, 10400, '¥2,000 * 0.052 must convert to 10400 cents (HK$104.00)');
+  assert.deepEqual(plan.rows[1].record.owed, { m1: 5200, m2: 5200 }, '✓ subset columns must split equally among checked members');
+  assert.equal(plan.rows[2].status, 'update', 'Edited e_hotel must be update');
+  assert.equal(plan.rows[2].appNewer, true, 'e_hotel with updatedAt > exportedAt must flag appNewer');
+  assert.equal(plan.rows[2].action, 'skip', 'appNewer conflict must default safely to skip');
+  assert.equal(plan.rows[3].status, 'fuzzy', 'Second 7-Eleven on same day must be fuzzy');
+  assert.equal(plan.rows[3].action, 'add', 'Fuzzy match MUST default safely to add (never auto-overwrite)');
+  assert.deepEqual(plan.rows[4].record.owed, { m1: 50000, m2: 30000, m3: 20000 }, 'Per-person percent columns must allocate cleanly');
+
+  const applied = impMod.applyExpenseImportPlan(impTrip, plan);
+  assert.equal(applied.updated, 1, 'Should apply 1 update (e_ramen)');
+  assert.equal(applied.added, 3, 'Should add 3 new rows (dup-id, fuzzy 7-Eleven, tickets)');
+  assert.equal(impTrip.expenses.find(e => e.id === 'e_ramen').amount, 15000, 'e_ramen amount must update to 15000');
+  assert.equal(impTrip.expenses.find(e => e.id === 'e_hotel').amount, 180000, 'Conflicting e_hotel must stay untouched');
+
+  // Pasted Notes / WhatsApp lines parser
+  const pasted = impMod.parsePastedExpenseText('12/15 一蘭拉麵 ¥1,500 Toby\n12/16 機場快線 HK$200 Kiko', 'HKD');
+  assert.equal(pasted.length, 3, 'Pasted notes must parse header + 2 rows');
+  assert.equal(pasted[1][2], '1500');
+  assert.equal(pasted[1][3], 'JPY');
+  console.log('PASS: import-engine.js (bilingual EN/ZH, per-person columns, auto-FX, _id diff, dup-ID guard, safe fuzzy, appNewer conflict, paste parser)');
 }
 
 /* ==========================================================================

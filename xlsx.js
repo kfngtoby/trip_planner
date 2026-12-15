@@ -467,175 +467,352 @@ function expFormatSplitDetails(tr, e) {
   return '';
 }
 
+const EXP_CAT_ZH_MAP = { Food: '餐飲', Transport: '交通', Stay: '住宿', Shopping: '購物', Activity: '活動', Other: '其他' };
+const EXP_FX_DEFAULTS_TO_HKD = { HKD: 1, JPY: 0.052, USD: 7.78, TWD: 0.24, KRW: 0.0056, EUR: 8.45, GBP: 9.85, THB: 0.225, SGD: 5.82, CNY: 1.07 };
+
+function expXlsxColLetter(n) {
+  let s = '';
+  for (let x = n; x > 0; x = Math.floor((x - 1) / 26)) s = String.fromCharCode(65 + ((x - 1) % 26)) + s;
+  return s;
+}
+
+function expXlsxSeedRate(from, to) {
+  if (from === to) return 1;
+  if (typeof fxLast === 'function') {
+    const cached = fxLast(from, to);
+    if (cached && cached.rate > 0) return +Number(cached.rate).toPrecision(5);
+  }
+  const fHkd = EXP_FX_DEFAULTS_TO_HKD[from], tHkd = EXP_FX_DEFAULTS_TO_HKD[to];
+  if (fHkd && tHkd) return +(fHkd / tHkd).toPrecision(5);
+  return 1;
+}
+
 function expXlsxRecords(tr) {
   const dayDate = id => tr.days.find(d => d.id === id)?.date || '';
-  return [...(tr.expenses || [])].sort((a, b) => (dayDate(a.dayId) || '9').localeCompare(dayDate(b.dayId) || '9') || (a.created || 0) - (b.created || 0)).map(e => ({
-    date: dayDate(e.dayId),
-    item: e.name || '',
-    category: e.category || 'Other',
-    amount: e.orig ? e.orig.amount : +(e.amount / 100).toFixed(2),
-    whoPaid: expFormatPayers(tr, e),
-    split: expModeLabel(e.mode),
-    converted: +(e.amount / 100).toFixed(2),
-    currency: e.orig ? e.orig.cur : (tr.currency || 'HKD'),
-    rate: e.orig ? e.orig.rate : 1,
-    details: expFormatSplitDetails(tr, e)
-  }));
+  const zh = xlsxIsZh();
+  const catLabel = c => (zh ? (EXP_CAT_ZH_MAP[c] || c || '其他') : (c || 'Other'));
+  const mIds = (tr.members || []).map(m => m.id);
+  const tripCur = tr.currency || 'HKD';
+  const zeroDec = c => ['JPY', 'KRW', 'TWD', 'VND', 'IDR'].includes(String(c || '').toUpperCase());
+
+  return [...(tr.expenses || [])]
+    .sort((a, b) => (dayDate(a.dayId) || '9').localeCompare(dayDate(b.dayId) || '9') || (a.created || 0) - (b.created || 0))
+    .map(e => {
+      const billCur = e.orig ? e.orig.cur : tripCur;
+      const billAmt = e.orig ? e.orig.amount : +(e.amount / 100).toFixed(zeroDec(tripCur) ? 0 : 2);
+      const rate = e.orig ? e.orig.rate : 1;
+      const mode = (e.mode || 'equal').toLowerCase();
+      const owedIds = Object.keys(e.owed || {}).filter(id => (e.owed[id] || 0) > 0);
+      const personVals = {};
+
+      if (mode === 'equal') {
+        // Leave blank if equal across ALL members; put ✓ in included columns if subset
+        if (owedIds.length > 0 && owedIds.length < mIds.length) {
+          owedIds.forEach(id => { personVals[id] = '✓'; });
+        }
+      } else if (mode === 'percent' && e.weights) {
+        owedIds.forEach(id => { personVals[id] = `${e.weights[id] ?? 0}%`; });
+      } else {
+        // Exact or Shares -> write exact amounts in bill currency so user can edit directly in Sheets
+        const totalTrip = e.amount || 1;
+        owedIds.forEach(id => {
+          const shareBill = e.orig ? (e.owed[id] / totalTrip) * billAmt : e.owed[id] / 100;
+          personVals[id] = +shareBill.toFixed(zeroDec(billCur) ? 0 : 2);
+        });
+      }
+
+      return {
+        id: e.id || '',
+        date: dayDate(e.dayId),
+        item: e.name || '',
+        category: catLabel(e.category || 'Other'),
+        amount: billAmt,
+        whoPaid: expFormatPayers(tr, e),
+        split: expModeLabel(e.mode),
+        converted: +(e.amount / 100).toFixed(zeroDec(tripCur) ? 0 : 2),
+        currency: billCur,
+        rate,
+        details: expFormatSplitDetails(tr, e),
+        personVals
+      };
+    });
 }
 
 function expXlsxSampleRecords(tr) {
+  const zh = xlsxIsZh();
   const days = tr.days.length ? tr.days : [{ date: todayIso() }];
   const d0 = days[0].date, d1 = days[Math.min(1, days.length - 1)].date, d2 = days[Math.min(2, days.length - 1)].date;
-  const m1 = tr.members[0]?.name || 'You', m2 = tr.members[1]?.name || 'Partner';
+  const members = tr.members.length >= 2 ? tr.members : [{ id: 'm1', name: zh ? '你' : 'You' }, { id: 'm2', name: zh ? '旅伴' : 'Partner' }];
+  const m1 = members[0], m2 = members[1];
   const cur = tr.currency || 'HKD';
+  const fxCur = cur === 'JPY' ? 'HKD' : 'JPY';
+  const fxRate = expXlsxSeedRate(fxCur, cur);
+  const cat = c => (zh ? (EXP_CAT_ZH_MAP[c] || c) : c);
+
   return [
-    { date: d0, item: 'Outbound flights', category: 'Flights', amount: 2237, whoPaid: m1, split: 'Equal', currency: cur, rate: 1, details: '' },
-    { date: d0, item: 'Hotel stay (4 nights)', category: 'Accommodation', amount: 1446.39, whoPaid: m1, split: 'Equal', currency: cur, rate: 1, details: '' },
-    { date: d1, item: 'Aquarium tickets', category: 'Attractions', amount: 5400, whoPaid: m2, split: 'Equal', currency: 'JPY', rate: 0.052, details: '' },
-    { date: d1, item: 'Kobe beef lunch', category: 'Food', amount: 18000, whoPaid: m1, split: 'Percent', currency: 'JPY', rate: 0.052, details: `${m1}: 60%, ${m2}: 40%` },
-    { date: d1, item: 'Shinkansen & metro', category: 'Transport', amount: 6400, whoPaid: m2, split: 'Shares', currency: 'JPY', rate: 0.052, details: `${m1}: 1, ${m2}: 1` },
-    { date: d2, item: 'Souvenirs & snacks', category: 'Shopping', amount: 450, whoPaid: m1, split: 'Exact', currency: cur, rate: 1, details: `${m1}: 300, ${m2}: 150` },
-    { date: d2, item: 'Pocket Wi-Fi / eSIM', category: 'Other', amount: 120, whoPaid: m2, split: 'Equal', currency: cur, rate: 1, details: `${m1}, ${m2}` }
+    { id: '', date: d0, item: zh ? '機場快線 / 交通' : 'Airport Express', category: cat('Transport'), amount: cur === 'JPY' ? 3200 : 200, whoPaid: m1.name, currency: cur, rate: 1, personVals: {} },
+    { id: '', date: d0, item: zh ? '酒店住宿 (2晚)' : 'Hotel stay (2 nights)', category: cat('Stay'), amount: cur === 'JPY' ? 28000 : 1800, whoPaid: m1.name, currency: cur, rate: 1, personVals: {} },
+    { id: '', date: d1, item: zh ? '一蘭拉麵晚餐' : 'Ichiran Ramen dinner', category: cat('Food'), amount: fxCur === 'JPY' ? 4200 : 220, whoPaid: m2.name, currency: fxCur, rate: fxRate, personVals: { [m1.id]: '✓', [m2.id]: '✓' } },
+    { id: '', date: d1, item: zh ? '手信與藥妝' : 'Souvenirs & drugstore', category: cat('Shopping'), amount: fxCur === 'JPY' ? 10000 : 500, whoPaid: m1.name, currency: fxCur, rate: fxRate, personVals: { [m1.id]: fxCur === 'JPY' ? 6000 : 300, [m2.id]: fxCur === 'JPY' ? 4000 : 200 } },
+    { id: '', date: d2, item: zh ? '景點門票' : 'Attraction tickets', category: cat('Activity'), amount: fxCur === 'JPY' ? 5400 : 280, whoPaid: m2.name, currency: fxCur, rate: fxRate, personVals: { [m1.id]: '60%', [m2.id]: '40%' } }
   ];
 }
 
-/* mode: 'export' (current trip expenses), 'blank' (empty formatted rows), or 'sample' (example expenses covering every category & split mode). */
+/* Google-Sheets-first 1-Main-Tab Expense Workbook:
+   Row 1: Bilingual Headers | Row 2: Frozen Live Totals | Rows 3..N: Data
+   Right side: Live FX Rate Box (editable, drives Converted col) + Live Settlement Box + Live Category Summary */
 function expXlsxBuild(ExcelJS, tr, now = new Date(), mode = 'export') {
-  const wb = new ExcelJS.Workbook(); wb.creator = 'Trips'; wb.created = now;
-  const ex = wb.addWorksheet('Expenses', { properties: { tabColor: { argb: XL.green } }, views: [{ state: 'frozen', ySplit: EXP_XLSX_HEAD_ROW }] });
-  const mi = wb.addWorksheet('Members & Info', { views: [{ state: 'frozen', ySplit: 1 }] });
-  const help = wb.addWorksheet('How to fill', { properties: { tabColor: { argb: XL.lime } } });
-  const ls = wb.addWorksheet('Lists');
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Trips';
+  wb.created = now;
+  wb.subject = `tp_exported_at:${now.getTime()}`;
+
+  const zh = xlsxIsZh();
+  const sample = mode === 'sample', blank = mode === 'blank';
+  const cur = (tr.currency || 'HKD').toUpperCase();
+  const zeroDec = ['JPY', 'KRW', 'TWD', 'VND', 'IDR'].includes(cur);
+  const curFmt = zeroDec ? '#,##0' : '#,##0.00';
+
+  const baseMembers = tr.members.length
+    ? tr.members.map(m => ({ id: m.id, name: m.name }))
+    : [{ id: 'm1', name: zh ? '你' : 'You' }, { id: 'm2', name: zh ? '旅伴' : 'Partner' }];
+  const members = sample && baseMembers.length < 2
+    ? [...baseMembers, { id: 'm2', name: zh ? '旅伴' : 'Partner' }]
+    : baseMembers;
+  const M = members.length;
+
+  const sheetName = zh ? '開支' : 'Expenses';
+  const ex = wb.addWorksheet(sheetName, {
+    properties: { tabColor: { argb: XL.green } },
+    views: [{ state: 'frozen', ySplit: 2 }]
+  });
   ex.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
 
-  const stamp = now.toISOString().slice(0, 10), n = EXP_XLSX_COLS.length, col = name => EXP_XLSX_COLS.indexOf(name) + 1;
-  const sample = mode === 'sample', blank = mode === 'blank', cur = tr.currency || 'HKD';
-  const days = tr.days.length ? tr.days : [{ date: todayIso() }];
-  const start = days[0].date, end = days[days.length - 1].date;
-  const members = tr.members.length ? tr.members.map(m => m.name) : ['You', 'Partner'];
-  const sheetMembers = sample && members.length < 2 ? [members[0], 'Partner'] : members;
+  // Main table column indices (1-based)
+  const C_DATE = 1, C_ITEM = 2, C_AMT = 3, C_CUR = 4, C_PAID = 5, C_CAT = 6, C_CONV = 7;
+  const C_P0 = 8;
+  const C_P1 = C_P0 + M - 1;
+  const C_CHECK = C_P1 + 1;
+  const C_ID = C_CHECK + 1; // hidden column for Tier-1 diff tracking
+  const C_HELP = C_ID + 2;  // right-side helper boxes start after 1 spacer column
 
-  /* ----- Lists (dropdown sources) ----- */
-  const curList = [cur, ...EXP_XLSX_CURS.filter(c => c !== cur)];
-  const dates = days.map(d => d.date);
-  const colLists = [['Category', EXPENSE_CATS.slice(), 18], ['How to split', EXP_XLSX_MODES.slice(), 14], ['Currency', curList, 12], ['Trip dates', dates, 14]];
-  xlsxHeadRow(ls, 1, colLists.map(c => c[0])); ls.columns = colLists.map(c => ({ width: c[2] }));
-  colLists.forEach(([name, vals], ci) => vals.forEach((v, i) => {
-    const cell = ls.getCell(i + 2, ci + 1);
-    if (name === 'Trip dates') { cell.value = xlsxDate(v); cell.numFmt = 'yyyy-mm-dd'; }
-    else { cell.value = v; cell.numFmt = '@'; }
-    cell.font = xlFont(); cell.border = xlBorder();
-  }));
-  const listRef = (ci, len) => `Lists!$${String.fromCharCode(65 + ci)}$2:$${String.fromCharCode(65 + ci)}$${1 + Math.max(1, len)}`;
-  const memberRef = `'Members & Info'!$A$${EXP_MEMBER_ROW0}:$A$${EXP_MEMBER_ROW0 + EXP_MEMBER_MAX - 1}`;
+  const p0L = expXlsxColLetter(C_P0), p1L = expXlsxColLetter(C_P1);
+  const ckL = expXlsxColLetter(C_CHECK);
+  const fxCurCol = expXlsxColLetter(C_HELP), fxRateCol = expXlsxColLetter(C_HELP + 1);
+  const balCol0 = C_HELP, balL0 = expXlsxColLetter(balCol0), balL1 = expXlsxColLetter(balCol0 + 1), balL2 = expXlsxColLetter(balCol0 + 2), balL3 = expXlsxColLetter(balCol0 + 3);
 
-  /* ----- Members & Info (single source of truth for trip members) ----- */
-  mi.columns = [22, 26, 4, 18, 24].map(width => ({ width }));
-  const label = mode === 'export' ? `Exported from Trips · ${stamp}` : blank ? 'Blank template · fill in, then Import in Trips' : 'Sample · same layout as an export';
-  xlsxTitleBar(mi, 5, `${tr.name || 'Trip'} · Expenses${sample ? ' (sample)' : ''}`, label.replace(/ · fill in.*$/, ''));
-  mi.getCell('A3').value = 'Trip members & details'; mi.getCell('A3').font = xlFont({ size: 14, bold: true });
-  mi.getCell('A4').value = 'Add or rename trip members below. This list feeds the "Who paid" dropdown on the Expenses sheet and syncs on import.';
-  mi.getCell('A4').font = xlFont({ color: { argb: XL.mute } });
-  xlsxHeadRow(mi, 5, ['Member name', 'Notes'], 1, () => XL.green);
-  xlsxHeadRow(mi, 5, ['Trip field', 'Value'], 4, () => XL.dark);
-
-  for (let i = 0; i < EXP_MEMBER_MAX; i++) {
-    const r = EXP_MEMBER_ROW0 + i, a = mi.getCell(r, 1), b = mi.getCell(r, 2);
-    a.value = sheetMembers[i] || ''; a.font = xlFont({ bold: !!sheetMembers[i] }); a.border = xlBorder(); a.numFmt = '@';
-    b.value = ''; b.font = xlFont(); b.border = xlBorder();
-    if (i % 2) { a.fill = xlFill(XL.band); b.fill = xlFill(XL.band); }
-  }
-  const info = [
-    ['Trip name', tr.name || '', null],
-    ['Base currency', cur, '@'],
-    ['Start date', xlsxDate(start), 'yyyy-mm-dd'],
-    ['End date', xlsxDate(end), 'yyyy-mm-dd'],
-    ['Members count', { formula: `COUNTA(A${EXP_MEMBER_ROW0}:A${EXP_MEMBER_ROW0 + EXP_MEMBER_MAX - 1})`, result: sheetMembers.length }, '0']
-  ];
-  info.forEach(([lab, value, fmt], i) => {
-    const r = EXP_MEMBER_ROW0 + i, d = mi.getCell(r, 4), e = mi.getCell(r, 5);
-    d.value = lab; d.font = xlFont({ bold: true }); d.border = xlBorder();
-    e.value = value; e.font = xlFont({ bold: true }); e.border = xlBorder(); e.alignment = { horizontal: 'left' };
-    if (fmt) e.numFmt = fmt;
-    if (i % 2) { d.fill = xlFill(XL.band); e.fill = xlFill(XL.band); }
-  });
-
-  /* ----- Expenses sheet ----- */
   const recs = sample ? expXlsxSampleRecords(tr) : blank ? [] : expXlsxRecords(tr);
-  ex.columns = EXP_XLSX_COLS.map(c => ({ width: EXP_XLSX_W[c] }));
-  xlsxTitleBar(ex, n, `${tr.name || 'Trip'} · Expenses${sample ? ' (sample)' : ''}`, label);
-  ex.getCell('A3').value = 'Expenses'; ex.getCell('A3').font = xlFont({ size: 14, bold: true });
-  ex.getCell('A4').value = `Fill the green columns: Date, Item, Category, Amount, Who paid, How to split. Converted (${cur}) fills itself. Dark columns are optional. Manage members in "Members & Info".`;
-  ex.getCell('A4').font = xlFont({ color: { argb: XL.mute } });
-  xlsxHeadRow(ex, EXP_XLSX_HEAD_ROW, EXP_XLSX_COLS, 1, l => EXP_XLSX_FILL.includes(l) ? XL.green : l === 'Converted' ? XL.auto : XL.dark);
+  const dataStart = 3;
+  const totalDataRows = Math.max(recs.length + (blank || sample ? 35 : 25), 40);
+  const last = dataStart + totalDataRows - 1;
 
-  const totalRows = Math.max(recs.length + (blank || sample ? EXP_XLSX_SPARE : 15), EXP_XLSX_SPARE);
-  const last = EXP_XLSX_HEAD_ROW + totalRows;
-  for (let r = EXP_XLSX_HEAD_ROW + 1; r <= last; r++) {
-    const idx = r - EXP_XLSX_HEAD_ROW - 1, rec = recs[idx], band = idx % 2 === 1;
-    for (let c = 1; c <= n; c++) {
-      const cell = ex.getCell(r, c); cell.font = xlFont(); cell.border = xlBorder();
+  // Set column widths
+  const colWidths = [
+    13, // Date
+    28, // Item
+    13, // Amount
+    9,  // Currency
+    14, // Paid by
+    12, // Category
+    15, // Converted
+    ...members.map(() => 11),
+    18, // Check
+    10, // _id (hidden)
+    3,  // spacer
+    14, // Helper col 1
+    14, // Helper col 2
+    14, // Helper col 3
+    14  // Helper col 4
+  ];
+  colWidths.forEach((w, i) => { ex.getColumn(i + 1).width = w; });
+  ex.getColumn(C_ID).hidden = true;
+
+  // Row 1: Clean Bilingual Headers
+  const headers = [
+    zh ? '日期' : 'Date',
+    zh ? '項目' : 'Item',
+    zh ? '金額' : 'Amount',
+    zh ? '幣別' : 'Currency',
+    zh ? '付款人' : 'Paid by',
+    zh ? '類別' : 'Category',
+    zh ? `換算 (${cur})` : `Converted (${cur})`,
+    ...members.map(m => m.name),
+    zh ? '核對' : 'Check',
+    '_id'
+  ];
+  ex.getRow(1).height = 24;
+  headers.forEach((label, i) => {
+    const ci = i + 1;
+    const cell = ex.getCell(1, ci);
+    const fillArgb = ci <= C_CAT ? XL.green : (ci === C_CONV || ci === C_CHECK) ? XL.auto : XL.dark;
+    cell.value = label;
+    cell.fill = xlFill(fillArgb);
+    cell.font = xlFont({ bold: true, color: { argb: 'FFFFFFFF' } });
+    cell.alignment = { vertical: 'middle', horizontal: [C_AMT, C_CONV].includes(ci) || (ci >= C_P0 && ci <= C_P1) ? 'right' : 'left' };
+    cell.border = xlBorder();
+  });
+
+  // Row 2: Frozen Top Totals Row (always visible, never overwritten when adding rows)
+  ex.getRow(2).height = 22;
+  for (let ci = 1; ci <= C_CHECK; ci++) {
+    const cell = ex.getCell(2, ci);
+    cell.fill = xlFill('FFEAF3EC');
+    cell.font = xlFont({ bold: true, color: { argb: XL.dark } });
+    cell.border = xlBorder();
+  }
+  ex.getCell(2, C_DATE).value = zh ? '合計' : 'Total';
+  ex.getCell(2, C_ITEM).value = { formula: `COUNTA(B${dataStart}:B${last})&"${zh ? ' 筆開支' : ' bills'}"`, result: `${recs.length}${zh ? ' 筆開支' : ' bills'}` };
+  ex.getCell(2, C_CONV).value = { formula: `SUM(G${dataStart}:G${last})`, result: recs.reduce((s, r) => s + (r.converted || 0), 0) };
+  ex.getCell(2, C_CONV).numFmt = curFmt;
+  ex.getCell(2, C_CONV).alignment = { horizontal: 'right', vertical: 'middle' };
+  members.forEach((m, i) => {
+    const ci = C_P0 + i, colL = expXlsxColLetter(ci);
+    const cell = ex.getCell(2, ci);
+    cell.value = { formula: `SUM(${colL}${dataStart}:${colL}${last})`, result: 0 };
+    cell.numFmt = '#,##0.##';
+    cell.alignment = { horizontal: 'right', vertical: 'middle' };
+  });
+  ex.getCell(2, C_CHECK).value = { formula: `IF(COUNTIF(${ckL}${dataStart}:${ckL}${last},"⚠*")=0,"${zh ? '✓ 全部正常' : '✓ All OK'}","⚠ "&COUNTIF(${ckL}${dataStart}:${ckL}${last},"⚠*")&"${zh ? ' 項異常' : ' issues'}")`, result: zh ? '✓ 全部正常' : '✓ All OK' };
+
+  // === Right-Side Helper Box 1: Live FX Rate Table ===
+  const usedCurs = [...new Set([cur, ...recs.map(r => (r.currency || cur).toUpperCase()), ...EXP_XLSX_CURS])].slice(0, 10);
+  const fxRow0 = 2, fxLast = fxRow0 + usedCurs.length - 1;
+  ex.getCell(1, C_HELP).value = zh ? '匯率表 (可修改)' : 'FX Rates (Editable)';
+  ex.getCell(1, C_HELP).fill = xlFill(XL.dark); ex.getCell(1, C_HELP).font = xlFont({ bold: true, color: { argb: 'FFFFFFFF' } });
+  ex.getCell(1, C_HELP + 1).value = zh ? `1 外幣 → ${cur}` : `1 Unit → ${cur}`;
+  ex.getCell(1, C_HELP + 1).fill = xlFill(XL.dark); ex.getCell(1, C_HELP + 1).font = xlFont({ bold: true, color: { argb: 'FFFFFFFF' } });
+  usedCurs.forEach((code, idx) => {
+    const rr = fxRow0 + idx;
+    const cCell = ex.getCell(rr, C_HELP), rCell = ex.getCell(rr, C_HELP + 1);
+    const recRate = recs.find(x => (x.currency || '').toUpperCase() === code && x.rate > 0)?.rate;
+    cCell.value = code; cCell.font = xlFont({ bold: code === cur }); cCell.border = xlBorder();
+    rCell.value = code === cur ? 1 : (recRate || expXlsxSeedRate(code, cur));
+    rCell.numFmt = '0.####'; rCell.font = xlFont(); rCell.border = xlBorder();
+    if (idx % 2) { cCell.fill = xlFill(XL.band); rCell.fill = xlFill(XL.band); }
+  });
+
+  // === Right-Side Helper Box 2: Live Settlement Summary (Paid / Est. Share / Net) ===
+  const balHeadRow = fxLast + 2;
+  const balRow0 = balHeadRow + 1;
+  const balHeaders = zh ? ['成員', '已付', '平均+指定', '參考結餘'] : ['Member', 'Paid', 'Share (est.)', 'Est. Net'];
+  balHeaders.forEach((lbl, i) => {
+    const cell = ex.getCell(balHeadRow, balCol0 + i);
+    cell.value = lbl; cell.fill = xlFill(XL.green); cell.font = xlFont({ bold: true, color: { argb: 'FFFFFFFF' } }); cell.border = xlBorder();
+    cell.alignment = { horizontal: i === 0 ? 'left' : 'right', vertical: 'middle' };
+  });
+  members.forEach((m, idx) => {
+    const rr = balRow0 + idx;
+    const pColL = expXlsxColLetter(C_P0 + idx);
+    const cName = ex.getCell(rr, balCol0);
+    const cPaid = ex.getCell(rr, balCol0 + 1);
+    const cShare = ex.getCell(rr, balCol0 + 2);
+    const cNet = ex.getCell(rr, balCol0 + 3);
+    cName.value = m.name; cName.font = xlFont({ bold: true }); cName.border = xlBorder();
+    cPaid.value = { formula: `SUMIF($E$${dataStart}:$E$${last},${balL0}${rr},$G$${dataStart}:$G$${last})`, result: 0 };
+    cPaid.numFmt = curFmt; cPaid.font = xlFont(); cPaid.border = xlBorder();
+    // Bulletproof non-array formula: equal-row share + exact column sum (approximate if mixed FX exact, exact when home currency)
+    cShare.value = { formula: `ROUND(SUMIF($${ckL}$${dataStart}:$${ckL}$${last},"${zh ? '✓ 平均' : '✓ Equal'}",$G$${dataStart}:$G$${last})/${M}+SUM(${pColL}${dataStart}:${pColL}${last}),${zeroDec ? 0 : 2})`, result: 0 };
+    cShare.numFmt = curFmt; cShare.font = xlFont(); cShare.border = xlBorder();
+    cNet.value = { formula: `${balL1}${rr}-${balL2}${rr}`, result: 0 };
+    cNet.numFmt = `+${curFmt};-${curFmt};0`; cNet.font = xlFont({ bold: true }); cNet.border = xlBorder();
+    if (idx % 2) [cName, cPaid, cShare, cNet].forEach(c => { c.fill = xlFill(XL.band); });
+  });
+  const balLast = balRow0 + M - 1;
+
+  // === Right-Side Helper Box 3: Live Category Summary ===
+  const catHeadRow = balLast + 2;
+  const catRow0 = catHeadRow + 1;
+  const catList = EXPENSE_CATS.map(c => (zh ? (EXP_CAT_ZH_MAP[c] || c) : c));
+  const catHeaders = zh ? ['類別', `金額 (${cur})`, '佔比'] : ['Category', `Total (${cur})`, 'Share'];
+  catHeaders.forEach((lbl, i) => {
+    const cell = ex.getCell(catHeadRow, balCol0 + i);
+    cell.value = lbl; cell.fill = xlFill(XL.dark); cell.font = xlFont({ bold: true, color: { argb: 'FFFFFFFF' } }); cell.border = xlBorder();
+    cell.alignment = { horizontal: i === 0 ? 'left' : 'right', vertical: 'middle' };
+  });
+  catList.forEach((lbl, idx) => {
+    const rr = catRow0 + idx;
+    const cCat = ex.getCell(rr, balCol0), cTot = ex.getCell(rr, balCol0 + 1), cPct = ex.getCell(rr, balCol0 + 2);
+    cCat.value = lbl; cCat.font = xlFont(); cCat.border = xlBorder();
+    cTot.value = { formula: `SUMIF($F$${dataStart}:$F$${last},${balL0}${rr},$G$${dataStart}:$G$${last})`, result: 0 };
+    cTot.numFmt = curFmt; cTot.font = xlFont(); cTot.border = xlBorder();
+    cPct.value = { formula: `IF($G$2>0,${balL1}${rr}/$G$2,0)`, result: 0 };
+    cPct.numFmt = '0%'; cPct.font = xlFont(); cPct.border = xlBorder();
+    if (idx % 2) [cCat, cTot, cPct].forEach(c => { c.fill = xlFill(XL.band); });
+  });
+  const catLast = catRow0 + catList.length - 1;
+
+  // Quick 3-line guide tucked neatly below Category Summary (no extra tab needed!)
+  const tipRow = catLast + 2;
+  const tips = zh ? [
+    '💡 填寫貼士 (無需手動輸入公式)：',
+    '• 個人欄位留空 = 全員平均；輸入 ✓ = 指定人平分；輸入金額/百分比 = 自訂分攤。',
+    '• 修改右上「匯率表」會自動重算所有同幣別開支，匯入時亦會自動偵測修改項目。'
+  ] : [
+    '💡 Quick tips (no formulas to type):',
+    '• Person columns: blank = equal split, ✓ = split among checked, numbers/pct = exact/percent.',
+    '• Edit FX Rates on the right to recalculate all rows; re-importing shows a clean diff preview.'
+  ];
+  tips.forEach((txt, i) => {
+    const cell = ex.getCell(tipRow + i, balCol0);
+    cell.value = txt;
+    cell.font = xlFont({ size: 9, bold: i === 0, color: { argb: i === 0 ? XL.dark : XL.mute } });
+  });
+
+  // === Populate Main Data Rows (3..last) ===
+  const fxCurRef = `$${fxCurCol}$${fxRow0}:$${fxCurCol}$${fxLast}`;
+  const fxRateRef = `$${fxRateCol}$${fxRow0}:$${fxRateCol}$${fxLast}`;
+
+  for (let r = dataStart; r <= last; r++) {
+    const idx = r - dataStart, rec = recs[idx], band = idx % 2 === 1;
+    for (let ci = 1; ci <= C_CHECK; ci++) {
+      const cell = ex.getCell(r, ci);
+      cell.font = xlFont();
+      cell.border = xlBorder();
       if (band) cell.fill = xlFill(XL.band);
-      cell.alignment = { vertical: 'top', wrapText: [col('Item'), col('Who paid'), col('Split details')].includes(c), horizontal: [col('Amount'), col('Converted'), col('FX Rate')].includes(c) ? 'right' : [col('Date'), col('Currency'), col('How to split')].includes(c) ? 'center' : 'left' };
+      cell.alignment = {
+        vertical: 'middle',
+        horizontal: [C_AMT, C_CONV].includes(ci) || (ci >= C_P0 && ci <= C_P1) ? 'right' : [C_DATE, C_CUR].includes(ci) ? 'center' : 'left'
+      };
     }
-    ex.getCell(r, col('Date')).numFmt = 'yyyy-mm-dd';
-    ex.getCell(r, col('Amount')).numFmt = '#,##0.00';
-    ex.getCell(r, col('Converted')).numFmt = '#,##0.00';
-    ex.getCell(r, col('FX Rate')).numFmt = '0.####';
-    const formula = `IF(D${r}="","",ROUND(D${r}*IF(I${r}="",1,I${r}),2))`;
-    const convRes = rec ? +(rec.converted != null ? rec.converted : +(rec.amount * (rec.rate || 1)).toFixed(2)) : '';
-    ex.getCell(r, col('Converted')).value = { formula, result: convRes };
+    ex.getCell(r, C_DATE).numFmt = 'yyyy-mm-dd';
+    ex.getCell(r, C_AMT).numFmt = '#,##0.##';
+    ex.getCell(r, C_CONV).numFmt = curFmt;
+
+    const convFormula = `IF(C${r}="","",ROUND(C${r}*IF(D${r}="",1,IFERROR(INDEX(${fxRateRef},MATCH(D${r},${fxCurRef},0)),1)),${zeroDec ? 0 : 2}))`;
+    const convResult = rec ? +(rec.converted != null ? rec.converted : +(rec.amount * (rec.rate || 1)).toFixed(zeroDec ? 0 : 2)) : '';
+    ex.getCell(r, C_CONV).value = { formula: convFormula, result: convResult };
+
+    const pRange = `${p0L}${r}:${p1L}${r}`;
+    const checkFormula = `IF(AND(B${r}="",C${r}=""),"",IF(E${r}="","${zh ? '⚠ 缺付款人' : '⚠ Missing payer'}",IF(COUNTA(${pRange})=0,"${zh ? '✓ 平均' : '✓ Equal'}",IF(COUNT(${pRange})=0,"✓ "&COUNTA(${pRange})&"${zh ? '人平分' : ' split'}",IF(ABS(SUM(${pRange})-C${r})<=0.02,"${zh ? '✓ 吻合' : '✓ OK'}","⚠ ${zh ? '差 ' : 'Off '}"&ROUND(C${r}-SUM(${pRange}),2))))))`;
+    ex.getCell(r, C_CHECK).value = { formula: checkFormula, result: rec ? (zh ? '✓ 平均' : '✓ Equal') : '' };
+
     if (!rec) continue;
-    if (rec.date) ex.getCell(r, col('Date')).value = xlsxDate(rec.date);
-    if (rec.item) ex.getCell(r, col('Item')).value = rec.item;
-    if (rec.category) ex.getCell(r, col('Category')).value = rec.category;
-    if (rec.amount != null) ex.getCell(r, col('Amount')).value = Number(rec.amount);
-    if (rec.whoPaid) ex.getCell(r, col('Who paid')).value = rec.whoPaid;
-    ex.getCell(r, col('How to split')).value = rec.split || 'Equal';
-    ex.getCell(r, col('Currency')).value = rec.currency || cur;
-    ex.getCell(r, col('FX Rate')).value = rec.rate || 1;
-    if (rec.details) ex.getCell(r, col('Split details')).value = rec.details;
+    if (rec.date) ex.getCell(r, C_DATE).value = xlsxDate(rec.date);
+    if (rec.item) ex.getCell(r, C_ITEM).value = rec.item;
+    if (rec.amount != null) ex.getCell(r, C_AMT).value = Number(rec.amount);
+    ex.getCell(r, C_CUR).value = rec.currency || cur;
+    if (rec.whoPaid) ex.getCell(r, C_PAID).value = rec.whoPaid;
+    if (rec.category) ex.getCell(r, C_CAT).value = rec.category;
+    if (rec.personVals) {
+      members.forEach((m, mi) => {
+        const pv = rec.personVals[m.id];
+        if (pv !== undefined && pv !== '') ex.getCell(r, C_P0 + mi).value = pv;
+      });
+    }
+    if (rec.id) ex.getCell(r, C_ID).value = rec.id;
   }
 
-  const rng = name => `${String.fromCharCode(64 + col(name))}${EXP_XLSX_HEAD_ROW + 1}:${String.fromCharCode(64 + col(name))}${last}`;
-  const pick = (name, formulaRef, prompt) => ex.dataValidations.add(rng(name), { type: 'list', allowBlank: true, formulae: [formulaRef], showErrorMessage: false, showInputMessage: true, promptTitle: name, prompt });
-  pick('Date', listRef(3, dates.length), 'Pick a trip date or type YYYY-MM-DD.');
-  pick('Category', listRef(0, EXPENSE_CATS.length), 'Pick an expense category from the existing app categories.');
-  pick('Who paid', memberRef, 'Pick a member from "Members & Info", or type multiple payers like "You: 300, Partner: 200".');
-  pick('How to split', listRef(1, EXP_XLSX_MODES.length), 'Equal (default), Exact, Percent, or Shares.');
-  pick('Currency', listRef(2, curList.length), `Bill currency (defaults to ${cur}).`);
-  ex.autoFilter = { from: { row: EXP_XLSX_HEAD_ROW, column: 1 }, to: { row: last, column: n } };
-
-  /* ----- How to fill ----- */
-  help.columns = [18, 56, 34].map(width => ({ width }));
-  xlsxTitleBar(help, 3, 'How to fill the Expenses sheet', 'Trips');
-  help.getCell('A3').value = 'Works the same in Excel, Numbers and Google Sheets. This sheet is not imported.'; help.getCell('A3').font = xlFont({ color: { argb: XL.mute } });
-  xlsxHeadRow(help, 5, ['Column', 'What to put', 'Example'], 1, () => XL.green);
-  const doc = [
-    ['Date', 'YYYY-MM-DD (or pick from the trip dates dropdown). Links the expense to that trip day.', start],
-    ['Item', 'Short description of the expense.', 'Kobe beef lunch'],
-    ['Category', `Pick from the dropdown: ${EXPENSE_CATS.join(', ')}.`, 'Food'],
-    ['Amount', 'Bill amount in the bill currency (numbers only, no currency symbol).', '18000'],
-    ['Who paid', 'Pick a member from "Members & Info". For multiple payers, type "Name: amount" pairs separated by commas.', 'You  or  You: 300, Partner: 200'],
-    ['How to split', 'Equal (default), Exact, Percent, or Shares.', 'Equal'],
-    ['Converted', `Auto-calculated (${cur}) = Amount × FX Rate. Nothing to type.`, '=ROUND(D6*I6,2)'],
-    ['Currency', `Optional bill currency. Leave blank for trip currency (${cur}).`, 'JPY'],
-    ['FX Rate', `Optional exchange rate (1 bill unit = X ${cur}). Leave blank or 1 when using ${cur}.`, '0.052'],
-    ['Split details', 'Optional. Leave blank for Equal across all members. For subset equal: "You, Partner". For Exact / Percent / Shares: "You: 60%, Partner: 40%" or "You: 2, Partner: 1".', 'You: 60%, Partner: 40%']
-  ];
-  const hrow = (r, vals, i) => vals.forEach((v, c) => {
-    const cell = help.getCell(r, c + 1); cell.value = v; cell.font = xlFont({ bold: c === 0 });
-    cell.border = xlBorder(); cell.alignment = { vertical: 'top', wrapText: true }; if (i % 2) cell.fill = xlFill(XL.band);
-  });
-  doc.forEach((v, i) => hrow(6 + i, v, i));
-  const sRow = 8 + doc.length;
-  help.getCell(sRow, 1).value = 'Steps'; help.getCell(sRow, 1).font = xlFont({ size: 11, bold: true });
-  [
-    'Add or edit your trip members once on the "Members & Info" sheet (rows 6–35).',
-    'Fill in the Expenses sheet (keep row 5 headers as they are).',
-    'Excel / Numbers: save as .xlsx.   Google Sheets: File → Download → Microsoft Excel (.xlsx).',
-    'In Trips: Expenses → Import / template → Choose file, review the preview, and confirm.'
-  ].forEach((x, i) => { const cell = help.getCell(sRow + 1 + i, 1); cell.value = `${i + 1}. ${x}`; cell.font = xlFont(); });
+  // Same-sheet Google-Sheets-native dropdowns (zero external Lists tab!)
+  const addPick = (ci, formulaRef) => {
+    const colL = expXlsxColLetter(ci);
+    ex.dataValidations.add(`${colL}${dataStart}:${colL}${last}`, {
+      type: 'list', allowBlank: true, formulae: [formulaRef], showErrorMessage: false
+    });
+  };
+  addPick(C_CUR, fxCurRef);
+  addPick(C_PAID, `$${balL0}$${balRow0}:$${balL0}$${balLast}`);
+  addPick(C_CAT, `$${balL0}$${catRow0}:$${balL0}$${catLast}`);
+  ex.autoFilter = { from: { row: 1, column: 1 }, to: { row: last, column: C_CHECK } };
 
   return wb;
 }
@@ -643,6 +820,13 @@ function expXlsxBuild(ExcelJS, tr, now = new Date(), mode = 'export') {
 async function expXlsxReadGrid(ExcelJS, buf) {
   const wb = new ExcelJS.Workbook(); await wb.xlsx.load(buf);
   const members = [];
+  const fxRates = {};
+  let exportedAt = 0;
+
+  const subj = String(wb.subject || '');
+  const sm = /tp_exported_at:(\d+)/.exec(subj);
+  if (sm) exportedAt = Number(sm[1]) || 0;
+
   const mi = wb.getWorksheet('Members & Info');
   if (mi) {
     for (let r = EXP_MEMBER_ROW0; r < EXP_MEMBER_ROW0 + EXP_MEMBER_MAX; r++) {
@@ -650,26 +834,66 @@ async function expXlsxReadGrid(ExcelJS, buf) {
       if (name && !members.some(m => m.toLowerCase() === name.toLowerCase())) members.push(name);
     }
   }
+
+  const isExpTab = name => /^(?:expenses|開支|开支|支出)/i.test(String(name || '').trim());
   let pick = null;
-  for (const ws of [...wb.worksheets].sort((a, b) => (b.name === 'Expenses') - (a.name === 'Expenses'))) {
+  for (const ws of [...wb.worksheets].sort((a, b) => Number(isExpTab(b.name)) - Number(isExpTab(a.name)))) {
     for (let r = 1; r <= Math.min(15, ws.rowCount) && !pick; r++) {
-      const heads = [];
-      ws.getRow(r).eachCell({ includeEmpty: false }, (c, ci) => { const h = xlsxExpHeadOf(xlsxCellText(c.value)); if (h) heads[ci] = xlsxCellText(c.value).trim(); });
-      if (heads.filter(Boolean).length >= 3) pick = { ws, r, heads };
+      const rawRow = [];
+      let knownCount = 0;
+      ws.getRow(r).eachCell({ includeEmpty: false }, (c, ci) => {
+        const txt = xlsxCellText(c.value).trim();
+        if (!txt) return;
+        rawRow[ci] = txt;
+        if (xlsxExpHeadOf(txt) || /^(?:_id|_tp_id|核對|核对|check|換算|converted)/i.test(txt)) knownCount++;
+      });
+      if (knownCount >= 3) pick = { ws, r, rawRow };
     }
     if (pick) break;
   }
   if (!pick) throw Error('Header row not recognised. Use the Expenses template columns.');
-  const { ws, r: hr, heads } = pick, cols = heads.map((h, ci) => h ? ci : 0).filter(Boolean), grid = [cols.map(ci => heads[ci])];
+
+  const { ws, r: hr, rawRow } = pick;
+  // Determine main table columns (stop before right-side FX / Helper box separated by an empty column)
+  const cols = [];
+  let seenMain = false;
+  let fxBoxCol = -1;
+  const maxC = Math.max(ws.columnCount || 0, rawRow.length);
+  for (let ci = 1; ci <= maxC; ci++) {
+    const h = rawRow[ci];
+    if (h && /^(?:fx\s*rates|匯率表|汇率表)/i.test(h)) { fxBoxCol = ci; break; }
+    if (h) { cols.push(ci); seenMain = true; }
+    else if (seenMain && !rawRow[ci + 1] && rawRow[ci + 2]) {
+      // Blank spacer column before right-side helper panel
+      continue;
+    } else if (seenMain && !h) {
+      // Check if next non-empty cell is the FX helper box
+      const nextH = rawRow[ci + 1] || '';
+      if (/^(?:fx\s*rates|匯率表|汇率表)/i.test(nextH)) { fxBoxCol = ci + 1; break; }
+    }
+  }
+
+  // Read right-side FX Rates box if present
+  if (fxBoxCol > 0) {
+    for (let r = hr + 1; r <= Math.min(hr + 20, ws.rowCount); r++) {
+      const code = xlsxCellText(ws.getRow(r).getCell(fxBoxCol).value).trim().toUpperCase();
+      const rateVal = parseFloat(xlsxCellText(ws.getRow(r).getCell(fxBoxCol + 1).value).replace(/,/g, ''));
+      if (/^[A-Z]{3}$/.test(code) && Number.isFinite(rateVal) && rateVal > 0) fxRates[code] = rateVal;
+      else if (!code) break;
+    }
+  }
+
+  const grid = [cols.map(ci => rawRow[ci])];
   for (let r = hr + 1; r <= ws.rowCount; r++) {
-    const row = ws.getRow(r), vals = cols.map(ci => {
-      const h = xlsxExpHeadOf(heads[ci]);
+    const row = ws.getRow(r);
+    const vals = cols.map(ci => {
+      const h = xlsxExpHeadOf(rawRow[ci]);
       return xlsxCellText(row.getCell(ci).value, h === 'Date' ? 'Date' : '').trim();
     });
     if (vals.some(x => x)) grid.push(vals);
   }
   if (grid.length < 2) throw Error('The file has no expense rows.');
-  return { grid, members };
+  return { grid, members, fxRates, exportedAt };
 }
 
 async function expXlsxExport(tr) {

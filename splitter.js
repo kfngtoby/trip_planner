@@ -2860,6 +2860,7 @@ function expUndoToast(msg, snap) {
   b.textContent = t('Undo'); b.onclick = () => { Object.assign(tr, structuredClone(snap)); saveDb(); el.hidden = true; renderExpensesTab(); };
   el.append(b); el.hidden = false; clearTimeout(toast.timer); toast.timer = setTimeout(() => { el.hidden = true; }, 7000);
 }
+if (typeof window !== 'undefined') window.expUndoToast = expUndoToast;
 
 function expApply(tr, grid, sheetMembers) {
   const snap = structuredClone({ days: tr.days, spots: tr.spots, members: tr.members, expenses: tr.expenses });
@@ -2891,6 +2892,7 @@ function expPreviewHtml(res, fallback) {
 
 function expImportSheet(tr) {
   if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
+  if (typeof window.__tpOpenSmartExpenseImport === 'function') return window.__tpOpenSmartExpenseImport(tr);
   let pending = null;
   openSheet({
     title: t('Import expenses'), submit: null,
