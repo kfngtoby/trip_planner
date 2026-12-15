@@ -290,44 +290,8 @@ function xlsxBuild(ExcelJS, tr, now = new Date(), mode = 'export') {
     if (i % 2) { d.fill = xlFill(XL.band); e.fill = xlFill(XL.band); }
   });
 
-  /* ================= 4. EXPENSES TAB (COMBINED WORKBOOK) ================= */
-  const ex = wb.addWorksheet('Expenses', {
-    properties: { tabColor: { argb: XL.green } },
-    views: [{ state: 'frozen', ySplit: EXP_XLSX_HEAD_ROW }]
-  });
-  const exRecs = sample ? expXlsxSampleRecords(tr) : blank ? [] : expXlsxRecords(tr);
-  const exHeaders = xlsxHeadLabels(EXP_XLSX_COLS, EXP_XLSX_COLS_ZH);
-  const exCol = name => EXP_XLSX_COLS.indexOf(name) + 1;
-  const exCur = tr.currency || 'HKD';
-  ex.columns = EXP_XLSX_COLS.map(c => ({ width: EXP_XLSX_W[c] || 14 }));
-  xlsxTitleBar(ex, EXP_XLSX_COLS.length, `${tr.name || 'Trip'} · Expenses${sample ? ' (sample)' : ''}`, label);
-  ex.getCell('A3').value = xlsxIsZh() ? '開支紀錄' : 'Expenses';
-  ex.getCell('A3').font = xlFont({ size: 14, bold: true });
-  xlsxHeadRow(ex, EXP_XLSX_HEAD_ROW, exHeaders, 1, (_, i) => EXP_XLSX_FILL.includes(EXP_XLSX_COLS[i]) ? XL.green : EXP_XLSX_COLS[i] === 'Converted' ? XL.auto : XL.dark);
-  const exTotal = Math.max(exRecs.length + (blank || sample ? EXP_XLSX_SPARE : 10), EXP_XLSX_SPARE);
-  for (let r = EXP_XLSX_HEAD_ROW + 1; r <= EXP_XLSX_HEAD_ROW + exTotal; r++) {
-    const idx = r - EXP_XLSX_HEAD_ROW - 1, rec = exRecs[idx], band = idx % 2 === 1;
-    for (let c = 1; c <= EXP_XLSX_COLS.length; c++) {
-      const cell = ex.getCell(r, c); cell.font = xlFont(); cell.border = xlBorder();
-      if (band) cell.fill = xlFill(XL.band);
-    }
-    ex.getCell(r, exCol('Date')).numFmt = 'yyyy-mm-dd';
-    ex.getCell(r, exCol('Amount')).numFmt = '#,##0.00';
-    ex.getCell(r, exCol('Converted')).numFmt = '#,##0.00';
-    ex.getCell(r, exCol('FX Rate')).numFmt = '0.####';
-    const convRes = rec ? +(rec.converted != null ? rec.converted : +(rec.amount * (rec.rate || 1)).toFixed(2)) : '';
-    ex.getCell(r, exCol('Converted')).value = { formula: `IF(D${r}="","",ROUND(D${r}*IF(I${r}="",1,I${r}),2))`, result: convRes };
-    if (!rec) continue;
-    if (rec.date) ex.getCell(r, exCol('Date')).value = xlsxDate(rec.date);
-    if (rec.item) ex.getCell(r, exCol('Item')).value = rec.item;
-    if (rec.category) ex.getCell(r, exCol('Category')).value = rec.category;
-    if (rec.amount != null) ex.getCell(r, exCol('Amount')).value = Number(rec.amount);
-    if (rec.whoPaid) ex.getCell(r, exCol('Who paid')).value = rec.whoPaid;
-    ex.getCell(r, exCol('How to split')).value = rec.split || 'Equal';
-    ex.getCell(r, exCol('Currency')).value = rec.currency || exCur;
-    ex.getCell(r, exCol('FX Rate')).value = rec.rate || 1;
-    if (rec.details) ex.getCell(r, exCol('Split details')).value = rec.details;
-  }
+  /* ================= 4. EXPENSES TAB (COMBINED WORKBOOK — NEW GOOGLE-SHEETS-FIRST LAYOUT) ================= */
+  expXlsxPopulateSheet(wb, tr, now, mode);
 
   return wb;
 }
@@ -558,13 +522,18 @@ function expXlsxSampleRecords(tr) {
   ];
 }
 
-/* Google-Sheets-first 1-Main-Tab Expense Workbook:
+/* Google-Sheets-first 1-Main-Tab Expense Sheet Builder (shared by standalone & combined workbooks):
    Row 1: Bilingual Headers | Row 2: Frozen Live Totals | Rows 3..N: Data
    Right side: Live FX Rate Box (editable, drives Converted col) + Live Settlement Box + Live Category Summary */
 function expXlsxBuild(ExcelJS, tr, now = new Date(), mode = 'export') {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Trips';
   wb.created = now;
+  expXlsxPopulateSheet(wb, tr, now, mode);
+  return wb;
+}
+
+function expXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export') {
   wb.subject = `tp_exported_at:${now.getTime()}`;
 
   const zh = xlsxIsZh();
