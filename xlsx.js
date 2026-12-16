@@ -1147,4 +1147,51 @@ function tripXlsxImportSheet(tr) {
     }
   });
 }
+async function shopXlsxReadGrid(ExcelJS, buf) {
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buf);
+  const isShopTab = name => /^(?:shopping|購物清單|购物清单|購物|购物)/i.test(String(name || '').trim());
+  let pick = null;
+  for (const ws of [...wb.worksheets].sort((a, b) => Number(isShopTab(b.name)) - Number(isShopTab(a.name)))) {
+    for (let r = 1; r <= Math.min(10, ws.rowCount) && !pick; r++) {
+      const rawRow = [];
+      let hits = 0;
+      ws.getRow(r).eachCell({ includeEmpty: false }, (c, ci) => {
+        const txt = xlsxCellText(c.value).trim();
+        if (!txt) return;
+        rawRow[ci] = txt;
+        if (/^(?:狀態|status|店舖|store|商品名稱|item|日文原名|japanese|數量|qty|預估單價|est\.?\s*price|_id)/i.test(txt)) hits++;
+      });
+      if (hits >= 3) pick = { ws, r, rawRow };
+    }
+    if (pick) break;
+  }
+  if (!pick) throw Error('No Shopping sheet found in this Excel file.');
+  const { ws, r: hr, rawRow } = pick;
+  const cols = [];
+  const maxC = Math.max(ws.columnCount || 0, rawRow.length);
+  for (let ci = 1; ci <= maxC; ci++) {
+    const h = rawRow[ci];
+    if (h && /^(?:狀態選項|status\s*options|店舖統計|by\s*store)/i.test(h)) break;
+    if (h) cols.push(ci);
+  }
+  const grid = [cols.map(ci => rawRow[ci])];
+  for (let r = hr + 1; r <= ws.rowCount; r++) {
+    const row = ws.getRow(r);
+    const vals = cols.map(ci => {
+      const v = row.getCell(ci).value;
+      if (/^(?:圖片連結|image)/i.test(rawRow[ci]) && v && typeof v === 'object' && v.hyperlink) return String(v.hyperlink);
+      return xlsxCellText(v, '').trim();
+    });
+    if (vals.some(x => x)) grid.push(vals);
+  }
+  return grid;
+}
+
+async function shopXlsxReadFile(f) {
+  if (f.size > 8e6) throw Error('File is too large.');
+  await xlsxLoad();
+  return shopXlsxReadGrid(window.ExcelJS, await f.arrayBuffer());
+}
+window.shopXlsxReadFile = shopXlsxReadFile;
 window.tripXlsxImportSheet = tripXlsxImportSheet;

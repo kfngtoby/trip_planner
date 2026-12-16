@@ -338,6 +338,8 @@ function mergeSharedTrip(local, remote, meta = {}) {
     return rNewer ? rSet : lSet;
   });
 
+  const mergedShopping = mergeByIdList(local.shopping || [], remote.shopping || [], cleanTombs, (lSh, rSh, rNewer) => (rNewer ? rSh : lSh));
+
   const actMap = new Map();
   [...(remote.activity || []), ...(local.activity || [])].forEach(a => {
     if (a?.id && !actMap.has(a.id)) actMap.set(a.id, a);
@@ -352,6 +354,7 @@ function mergeSharedTrip(local, remote, meta = {}) {
     members: mergedMembers.length ? mergedMembers : local.members,
     expenses: mergedExpenses,
     settlements: mergedSettlements,
+    shopping: mergedShopping,
     activity: mergedActivity,
     deletedIds: cleanTombs,
     maxMembers: Number(meta.maxMembers || remote.maxMembers || local.maxMembers || 6),
@@ -483,7 +486,7 @@ function listenSharedTrip(code) {
         SYNC.pushed['shared:' + code] = Math.max(r.updatedAt || 0, target.updatedAt || 0);
         try { localStorage.setItem(STORE_KEY, JSON.stringify(publicDbPayload())); } catch {}
         SYNC.applying = false;
-        if (typeof tabDirty !== 'undefined' && tabDirty) tabDirty.map = tabDirty.days = tabDirty.expenses = true;
+        if (typeof tabDirty !== 'undefined' && tabDirty) tabDirty.map = tabDirty.days = tabDirty.shop = tabDirty.expenses = true;
         refreshHeaderActivityBadge();
         if (!document.getElementById('sheet')?.open) route();
       }
@@ -575,7 +578,7 @@ function syncApply(docs, first) {
   SYNC.applying = false;
   if (changed) {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(publicDbPayload())); } catch {}
-    if (typeof tabDirty !== 'undefined' && tabDirty) tabDirty.map = tabDirty.days = tabDirty.expenses = true;
+    if (typeof tabDirty !== 'undefined' && tabDirty) tabDirty.map = tabDirty.days = tabDirty.shop = tabDirty.expenses = true;
   }
   return changed;
 }

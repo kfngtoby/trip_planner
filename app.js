@@ -687,7 +687,7 @@ if (typeof window !== 'undefined') {
       if (d && typeof window.discover === 'function') window.discover(tr, d.id, 'shop');
     },
     switchTab: (tab) => {
-      if (!current.tripId || !['map', 'days', 'expenses'].includes(tab)) return;
+      if (!current.tripId || !['map', 'days', 'shop', 'expenses'].includes(tab)) return;
       go(`#/trip/${current.tripId}/${tab}`);
     },
     markStopVisited: (dayId, itemId) => {

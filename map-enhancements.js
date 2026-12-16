@@ -1348,7 +1348,7 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
     const tr = trip();
     if (!tr || !$('#trip-panels')) return;
     document.title = L(tr, 'name');
-    tabDirty.map = tabDirty.days = tabDirty.expenses = true;
+    tabDirty.map = tabDirty.days = tabDirty.shop = tabDirty.expenses = true;
     const backBtn = $('.bar.trip-bar .back');
     if (backBtn) backBtn.setAttribute('aria-label', t('All trips'));
     const titleBtn = $('#trip-title');
@@ -1362,7 +1362,7 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
     if (menuBtn) menuBtn.setAttribute('aria-label', t('Trip options'));
     const tabNav = $('.tabbar');
     if (tabNav) tabNav.setAttribute('aria-label', t('Trip views'));
-    const tabNames = { map: 'Overview', days: 'Days', expenses: 'Expenses' };
+    const tabNames = { map: 'Overview', days: 'Days', shop: 'Shop', expenses: 'Expenses' };
     $$('.tabbar a').forEach(a => {
       const k = a.getAttribute('href')?.split('/').pop();
       const sp = a.querySelector('span:last-child');
@@ -1385,6 +1385,10 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
       renderDaysTab();
       mountedTabs.days = true;
       tabDirty.days = false;
+    } else if (current.tab === 'shop') {
+      window.renderShoppingTab?.();
+      mountedTabs.shop = true;
+      tabDirty.shop = false;
     } else if (current.tab === 'expenses') {
       window.renderExpensesTab?.();
       mountedTabs.expenses = true;

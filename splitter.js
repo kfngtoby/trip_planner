@@ -1457,7 +1457,7 @@ function expIoMenuSheet(tr) {
 }
 
 /* ---------- Fintech Add / Edit Expense Sheet (Hero Amount, Native-Currency Splits & Existing Receipt Preview) ---------- */
-function expenseForm(id) {
+function expenseForm(id, prefill = null) {
   const tr = trip();
   if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
   if (typeof SYNC !== 'undefined' && tr.shareId && tr.shareMode === 'view' && typeof isTripOwner === 'function' && !isTripOwner(tr)) {
@@ -1471,7 +1471,7 @@ function expenseForm(id) {
 
   const defaultMember = (typeof currentViewerMember === 'function' ? currentViewerMember(tr) : null) || tr.members[0];
   const payers = e ? Object.keys(e.paid).filter(k => e.paid[k] > 0) : [defaultMember?.id];
-  const initBillCur = e?.orig?.cur || (!e && tr.lastBillCur) || tr.currency;
+  const initBillCur = e?.orig?.cur || (!e && prefill?.billCur) || (!e && tr.lastBillCur) || tr.currency;
   const initIsForeign = initBillCur !== tr.currency;
   const initRate = e?.orig?.rate || (initIsForeign ? (fxLast(initBillCur, tr.currency)?.rate || 0) : 1);
   const tripDec = curDecimals(tr.currency);
@@ -1505,6 +1505,10 @@ function expenseForm(id) {
   const today = tr.days.find(d => d.date === todayIso());
   const defDay = e ? e.dayId : (EXP_UI.dayFilter && EXP_UI.dayFilter !== '__unsched__' ? EXP_UI.dayFilter : (today?.id || tr.days[0]?.id || ''));
   const existingReceiptId = rawExp?.receiptId || '';
+  const initBillAmtVal = e ? (e.orig ? e.orig.amount : +(e.amount / 100).toFixed(tripDec)) : (prefill?.billAmount || '');
+  const initNameVal = e ? L(e, 'name') : (prefill?.name || '');
+  const initCatVal = e ? normCat(e.category) : (prefill?.category ? normCat(prefill.category) : (EXP_UI.catFilter || 'Food'));
+  const initNoteVal = e?.note || (!e && prefill?.note) || '';
 
   window.__tpPendingReceiptId = null;
   window.__tpPendingReceiptBlob = null;
@@ -1525,7 +1529,7 @@ function expenseForm(id) {
         </div>
         <div class="amount-row exp-aligned-amount">
           <label class="exp-cur-field"><span class="sr-only">${t('Bill currency')}</span><select name="billCur">${fxOptions(initBillCur, tr.currency)}</select></label>
-          <label class="exp-amt-field"><span class="sr-only">${t('Amount')}</span><input name="billAmount" class="exp-num-right" type="number" min="0" max="9999999999" step="${fxDecimals(initBillCur) === 0 ? 1 : '.01'}" inputmode="decimal" required value="${e ? (e.orig ? e.orig.amount : +(e.amount / 100).toFixed(tripDec)) : ''}" placeholder="${fxDecimals(initBillCur) === 0 ? '0' : '0.00'}"></label>
+          <label class="exp-amt-field"><span class="sr-only">${t('Amount')}</span><input name="billAmount" class="exp-num-right" type="number" min="0" max="9999999999" step="${fxDecimals(initBillCur) === 0 ? 1 : '.01'}" inputmode="decimal" required value="${esc(initBillAmtVal)}" placeholder="${fxDecimals(initBillCur) === 0 ? '0' : '0.00'}"></label>
         </div>
         <div id="rc-bar"><i></i></div>
         <p id="rc-status" class="muted" role="status"></p>
@@ -1556,13 +1560,13 @@ function expenseForm(id) {
       </div>
 
       <div class="exp-form-group">
-        <label class="full"><span>${t('Title')}</span><input name="name" required maxlength="160" placeholder="${zh ? '例如：倉敷拉麵晚餐' : 'e.g. Kurashiki Ramen Dinner'}" value="${esc(e ? L(e, 'name') : '')}"></label>
+        <label class="full"><span>${t('Title')}</span><input name="name" required maxlength="160" placeholder="${zh ? '例如：倉敷拉麵晚餐' : 'e.g. Kurashiki Ramen Dinner'}" value="${esc(initNameVal)}"></label>
         <div class="pair exp-keep-2col">
-          <label><span>${t('Category')}</span><select name="category">${EXPENSE_CATS.map(c => `<option value="${c}" ${c === (e ? normCat(e.category) : (EXP_UI.catFilter || 'Food')) ? 'selected' : ''}>${esc(t(c))}</option>`).join('')}</select></label>
+          <label><span>${t('Category')}</span><select name="category">${EXPENSE_CATS.map(c => `<option value="${c}" ${c === initCatVal ? 'selected' : ''}>${esc(t(c))}</option>`).join('')}</select></label>
           <label><span>${t('Day')}</span><select name="dayId"><option value="">${zh ? '行前／未指定' : 'Pre-trip'}</option>${tr.days.map((d, i) => `<option value="${esc(d.id)}" ${d.id === defDay ? 'selected' : ''}>${zh ? `第 ${i + 1} 天` : `Day ${i + 1}`} · ${esc(fmtDate(d.date, { day: 'numeric', month: 'short' }))}</option>`).join('')}</select></label>
         </div>
         <div class="pair exp-keep-2col">
-          <label><span>${zh ? '備註' : 'Note'}</span><input name="note" maxlength="200" placeholder="${zh ? '選填備註' : 'Optional note'}" value="${esc(e?.note || '')}"></label>
+          <label><span>${zh ? '備註' : 'Note'}</span><input name="note" maxlength="200" placeholder="${zh ? '選填備註' : 'Optional note'}" value="${esc(initNoteVal)}"></label>
           <label><span>${zh ? '關聯地點' : 'Place'}</span>
             <select name="spotId"><option value="">—</option>${tr.spots.filter(s => !s.backup).map(s => `<option value="${esc(s.id)}" ${s.id === (e?.spotId || '') ? 'selected' : ''}>${esc(L(s, 'name'))}</option>`).join('')}</select>
           </label>
