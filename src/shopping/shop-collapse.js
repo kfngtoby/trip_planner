@@ -24,11 +24,14 @@ function ensureCollapseStyles() {
     .tp-shop-coll-head { cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent; }
     .tp-shop-coll-btn {
       display: inline-flex; align-items: center; justify-content: center;
-      width: 24px; height: 24px; margin-left: 4px; padding: 0;
-      border: none; background: transparent; color: inherit;
-      font-size: 13px; opacity: 0.75; cursor: pointer;
-      transition: transform 0.18s ease;
+      min-width: 36px; height: 32px; margin-left: 8px; padding: 0 8px;
+      border: none; border-radius: 8px;
+      background: rgba(128, 128, 128, 0.14); color: inherit;
+      font-size: 16px; line-height: 1; opacity: 0.9; cursor: pointer;
+      vertical-align: middle;
+      transition: transform 0.18s ease, background 0.15s ease;
     }
+    .tp-shop-coll-btn:active { background: rgba(128, 128, 128, 0.24); }
     .tp-shop-is-collapsed > .tp-shop-coll-head .tp-shop-coll-btn { transform: rotate(-90deg); }
     .tp-shop-is-collapsed > :not(.tp-shop-coll-head) { display: none !important; }
   `;
