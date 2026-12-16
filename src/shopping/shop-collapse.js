@@ -1,7 +1,7 @@
-/* Collapsible 購物清單 (Shopping List) + Days tab scroll preservation:
-   1. Days tab (#panel-days / #view): single top-level collapse arrow on each day's 購物清單 header
-   2. Shopping tab (main[data-panel="shop"]): Days-tab-style .text-btn "Collapse all / Expand all" button + per-group toggle
-   3. Preserve Days tab scroll position when switching tabs so returning to Days does not jump back to Day 1 */
+/* Collapsible 購物清單 (Shopping List) + Days & Shopping scroll preservation:
+   1. Days tab (#panel-days / #view): single top-level crisp SVG collapse arrow on each day's 購物清單 header
+   2. Shopping tab (main[data-panel="shop"]): Days-tab-standard .toolbar + .text-btn "收起全部 / 展開全部" + per-group collapse
+   3. Preserves Days tab scroll position across tab switches (guards against route()'s scrollTo(0,0) and horizontal day-pill scrolls) */
 
 const STORAGE_KEY = 'tp_shop_collapsed_v1';
 const DAYS_SCROLL_KEY = 'tp_days_scroll_v1';
@@ -200,13 +200,14 @@ function enhanceShoppingTabGroups() {
   syncToggleAllLabel();
 }
 
-/* Preserve Days tab scroll position across tab switches (prevents jumping back to Day 1) */
+/* Preserve Days tab scroll position across tab switches (never clobbered by route()'s scrollTo(0, 0) or horizontal pill scrolls) */
 function installDaysScrollMemory() {
   if (window.__tpDaysScrollWired) return;
   window.__tpDaysScrollWired = true;
 
   let lastTripId = '';
   let lastTab = '';
+  let ignoreScrollUntil = 0;
 
   const saveDaysScroll = (tripId) => {
     if (!tripId) return;
@@ -225,14 +226,23 @@ function installDaysScrollMemory() {
       saved = JSON.parse(sessionStorage.getItem(`${DAYS_SCROLL_KEY}:${tripId}`) || 'null');
     } catch {}
     if (!saved) return;
-    requestAnimationFrame(() => {
+    ignoreScrollUntil = Date.now() + 300;
+    const apply = () => {
       const panel = document.getElementById('panel-days') || document.getElementById('view');
       if (panel && saved.panelTop > 0) panel.scrollTop = saved.panelTop;
       if (saved.winTop > 0) window.scrollTo(0, saved.winTop);
+    };
+    requestAnimationFrame(() => {
+      apply();
+      setTimeout(apply, 60);
     });
   };
 
-  const trackScroll = () => {
+  const trackScroll = (ev) => {
+    if (Date.now() < ignoreScrollUntil) return;
+    const t = ev.target;
+    const isMainScroll = t === document || t === window || t === document.documentElement || t === document.body || t?.id === 'panel-days' || t?.id === 'view';
+    if (!isMainScroll) return;
     const [, view, id, tab] = (location.hash || '').split('/');
     if (view === 'trip' && id && tab === 'days') saveDaysScroll(id);
   };
@@ -241,10 +251,7 @@ function installDaysScrollMemory() {
   window.addEventListener('tp:route-change', (ev) => {
     const detail = ev.detail || {};
     const { tripId, tab } = detail;
-    if (lastTab === 'days' && lastTripId && (tab !== 'days' || tripId !== lastTripId)) {
-      saveDaysScroll(lastTripId);
-    }
-    if (tab === 'days' && tripId) {
+    if (tab === 'days' && tripId && lastTab !== 'days') {
       restoreDaysScroll(tripId);
     }
     lastTripId = tripId || '';
@@ -258,22 +265,13 @@ function enhanceShoppingCollapsibles() {
   enhanceShoppingTabGroups();
 }
 
-let rafId = 0;
-function scheduleEnhance() {
-  if (rafId) return;
-  rafId = requestAnimationFrame(() => {
-    rafId = 0;
-    enhanceShoppingCollapsibles();
-  });
-}
-
 function boot() {
   installDaysScrollMemory();
   const app = document.getElementById('app') || document.body;
   if (!app) return;
-  const obs = new MutationObserver(scheduleEnhance);
+  const obs = new MutationObserver(() => enhanceShoppingCollapsibles());
   obs.observe(app, { childList: true, subtree: true });
-  scheduleEnhance();
+  enhanceShoppingCollapsibles();
 }
 
 if (typeof window !== 'undefined') {
