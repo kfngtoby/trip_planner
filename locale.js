@@ -12,7 +12,7 @@ let language=(()=>{
 })();
 const ZH={
   'Details':'詳情','Categories':'分類','Close place':'關閉地點',
-  'Setouchi':'瀨戶內','Map':'地圖','Itinerary':'行程','Expenses':'開支','Places':'地點','Add spot':'新增地點','Search':'搜尋','Search spots':'搜尋地點','This day':'當天','Fit map':'顯示全部','Drop a pin':'放置圖釘','Cancel pin drop':'取消圖釘','Current day':'日期','Language':'語言','Trip views':'旅程分頁','Map categories':'地圖分類','Interactive trip map':'互動旅程地圖','Places list':'地點清單','Zoom in':'放大','Zoom out':'縮小','Toggle attribution':'顯示地圖版權','Close popup':'關閉地點',
+  'Setouchi':'瀨戶內','Map':'地圖','Itinerary':'行程','Shop':'購物','Expenses':'開支','Places':'地點','Add spot':'新增地點','Search':'搜尋','Search spots':'搜尋地點','This day':'當天','Fit map':'顯示全部','Drop a pin':'放置圖釘','Cancel pin drop':'取消圖釘','Current day':'日期','Language':'語言','Trip views':'旅程分頁','Map categories':'地圖分類','Interactive trip map':'互動旅程地圖','Places list':'地點清單','Zoom in':'放大','Zoom out':'縮小','Toggle attribution':'顯示地圖版權','Close popup':'關閉地點',
   'Slowpoke':'呆呆獸','Fashion & cosmetics':'時裝・美妝','Restaurants':'餐廳','Pokémon & cards':'寶可夢・卡牌','Photos & Christmas':'攝影・聖誕','Hotels & transport':'住宿・交通',
   'Google Maps':'Google 地圖','Directions':'路線','Research source':'資料連結','View on map':'查看地圖','Remove my spot':'移除地點','Research suggestion':'備選地點','Added by you':'自行新增','No places match. Clear search or filters.':'沒有符合的地點',
   'Export':'匯出','Export Google My Maps KML':'匯出 KML','Export places CSV':'匯出 CSV','Download backup':'下載備份','Import backup':'匯入備份','Connected':'已連線','Database unavailable · Saving disabled':'未能連線・暫停儲存',

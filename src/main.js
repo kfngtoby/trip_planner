@@ -57,6 +57,10 @@ if (typeof window !== 'undefined') {
     });
   };
 
+  window.renderShoppingTab = async () => {
+    const mod = await import('./shopping/shopping-tab.js');
+    return mod.renderShoppingTab();
+  };
   window.renderExpensesTab = lazyExp('renderExpensesTab');
   window.expenseForm = lazyExp('expenseForm');
   window.membersSheet = lazyExp('membersSheet');
@@ -84,11 +88,13 @@ if (typeof window !== 'undefined') {
   window.initReceiptScan = lazyOcr('initReceiptScan');
   window.wireLocate = lazyOcr('wireLocate');
 
-  // If initial URL opens directly on the Expenses tab, render once the chunk resolves
+  // If initial URL opens directly on Expenses or Shop tab, render once the chunk resolves
   if ((window.location.hash || '').endsWith('/expenses')) {
     window.__tpEnsureLegacyExpenses().then(() => {
       if ((window.location.hash || '').endsWith('/expenses')) window.renderExpensesTab?.();
     });
+  } else if ((window.location.hash || '').endsWith('/shop')) {
+    window.renderShoppingTab?.();
   }
 }
 

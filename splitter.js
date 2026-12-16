@@ -134,6 +134,13 @@ function memberSummary(tr) {
   });
 }
 
+function orderedSummaries(list, viewerId) {
+  if (!viewerId || !Array.isArray(list) || list.length <= 1) return list;
+  const idx = list.findIndex(m => m.id === viewerId);
+  if (idx <= 0) return list;
+  return [list[idx], ...list.slice(0, idx), ...list.slice(idx + 1)];
+}
+
 /* ---------- Interactive Expense Cockpit State ---------- */
 const EXP_UI = {
   tripId: '',
@@ -928,7 +935,7 @@ function renderExpensesTab() {
   const ownerView = typeof isTripOwner === 'function' ? isTripOwner(tr) : true;
   const viewerMember = typeof currentViewerMember === 'function' ? currentViewerMember(tr) : null;
   const viewerId = viewerMember?.id || '';
-  const summaries = memberSummary(tr);
+  const summaries = orderedSummaries(memberSummary(tr), viewerId);
   const mySummary = viewerId ? (summaries.find(m => m.id === viewerId) || null) : null;
   const activePerson = !isSolo && EXP_UI.personLens !== 'all' ? summaries.find(m => m.id === EXP_UI.personLens) : null;
 
@@ -2400,7 +2407,8 @@ function settleSheet(preserveScroll = false) {
   const ownerView = typeof isTripOwner === 'function' ? isTripOwner(tr) : true;
   const requireApproval = typeof needsExpenseApproval === 'function' && needsExpenseApproval(tr);
   const viewer = typeof currentViewerMember === 'function' ? currentViewerMember(tr) : null;
-  const net = balances(tr), tx = simplifyDebts(net), sum = memberSummary(tr), log = tr.settlements || [];
+  const viewerId = (typeof currentViewerMember === 'function' ? currentViewerMember(tr)?.id : '') || '';
+  const net = balances(tr), tx = simplifyDebts(net), sum = orderedSummaries(memberSummary(tr), viewerId), log = tr.settlements || [];
   const pendingLogs = log.filter(s => s.status === 'pending');
   const approvedLogs = log.filter(s => setApproved(s));
   const cachedHkd = tr.currency !== 'HKD' && typeof fxLast === 'function' ? fxLast(tr.currency, 'HKD')?.rate || 0 : 0;

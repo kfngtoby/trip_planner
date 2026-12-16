@@ -307,7 +307,165 @@ function xlsxBuild(ExcelJS, tr, now = new Date(), mode = 'export') {
   /* ================= TAB 2: EXPENSES (NEW GOOGLE-SHEETS-FIRST LAYOUT) ================= */
   expXlsxPopulateSheet(wb, tr, now, mode);
 
+  /* ================= TAB 3: SHOPPING LIST (JAPAN-READY BILINGUAL LAYOUT) ================= */
+  shopXlsxPopulateSheet(wb, tr, now, mode);
+
   return wb;
+}
+
+function shopXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export') {
+  const zh = xlsxIsZh();
+  const sample = mode === 'sample', blank = mode === 'blank';
+  const m0 = tr.members?.[0]?.name || (zh ? '你' : 'You');
+  const m1 = tr.members?.[1]?.name || (zh ? '旅伴' : 'Partner');
+
+  const ws = wb.addWorksheet(zh ? '購物清單' : 'Shopping', {
+    properties: { tabColor: { argb: XL.green } },
+    views: [{ state: 'frozen', ySplit: 2 }]
+  });
+  ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+
+  const C_STAT = 1, C_STORE = 2, C_NAME = 3, C_JP = 4, C_QTY = 5, C_PRICE = 6, C_CUR = 7, C_SUB = 8, C_FOR = 9, C_NOTE = 10, C_IMG = 11, C_ID = 12;
+  const C_HELP = 14;
+  const hL0 = expXlsxColLetter(C_HELP), hL1 = expXlsxColLetter(C_HELP + 1), hL2 = expXlsxColLetter(C_HELP + 2);
+
+  let recs = [];
+  if (sample) {
+    recs = [
+      { id: '', bought: false, store: '松本清 Matsumoto Kiyoshi', name: zh ? 'Loxonin S Premium 止痛藥' : 'Loxonin S Premium Pain Relief', jpName: 'ロキソニンSプレミアム', qty: 2, estPrice: 1200, estCur: 'JPY', forWho: m0, note: zh ? '藍色盒 24錠裝' : 'Blue box, 24 tablets', imgUrl: '' },
+      { id: '', bought: false, store: '松本清 Matsumoto Kiyoshi', name: zh ? '資生堂 Fino 高效滲透護髮膜' : 'Shiseido Fino Hair Mask', jpName: 'フィーノ プレミアムタッチ 浸透美容液ヘアマスク', qty: 2, estPrice: 980, estCur: 'JPY', forWho: m1, note: zh ? '230g 罐裝' : '230g jar', imgUrl: '' },
+      { id: '', bought: false, store: 'Donki 唐吉訶德', name: zh ? '蒸氣眼罩 (無香/薰衣草)' : 'MegRhythm Steam Eye Mask', jpName: 'めぐりズム 蒸気でホットアイマスク', qty: 3, estPrice: 1080, estCur: 'JPY', forWho: zh ? '手信 / 親友' : 'Souvenir', note: zh ? '12片裝 · 滿 ¥5,500 免稅' : '12-pack · Tax-free > ¥5,500', imgUrl: '' },
+      { id: '', bought: true, store: '機場免稅店 Airport Duty Free', name: zh ? '白色戀人 18枚入' : 'Shiroi Koibito (18 pcs)', jpName: '白い恋人 18枚入', qty: 2, estPrice: 1550, estCur: 'JPY', forWho: zh ? '手信 / 親友' : 'Souvenir', note: zh ? '離境禁區買最方便' : 'Buy airside before boarding', imgUrl: '' }
+    ];
+  } else if (!blank) {
+    const memberMap = new Map((tr.members || []).map(m => [m.id, m.name]));
+    recs = (tr.shopping || []).map(x => ({
+      id: x.id || '',
+      bought: Boolean(x.bought),
+      store: x.store || '',
+      name: x.name || '',
+      jpName: x.jpName || '',
+      qty: x.qty || 1,
+      estPrice: x.estPrice || 0,
+      estCur: x.estCur || 'JPY',
+      forWho: memberMap.get(x.forWho) || x.forWho || '',
+      note: x.note || '',
+      imgUrl: /^https?:\/\//i.test(x.imgUrl || '') ? x.imgUrl : ''
+    }));
+  }
+
+  const dataStart = 3;
+  const totalRows = Math.max(recs.length + 30, 40);
+  const last = dataStart + totalRows - 1;
+
+  [11, 22, 24, 28, 7, 12, 8, 13, 13, 24, 24, 10, 3, 20, 9, 13].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+  ws.getColumn(C_ID).hidden = true;
+
+  const headers = [
+    zh ? '狀態' : 'Status',
+    zh ? '店舖 / 地點' : 'Store / Location',
+    zh ? '商品名稱' : 'Item',
+    zh ? '日文原名 (問店員用)' : 'Japanese name (for staff)',
+    zh ? '數量' : 'Qty',
+    zh ? '預估單價' : 'Est. price',
+    zh ? '幣別' : 'Cur',
+    zh ? '小計' : 'Subtotal',
+    zh ? '幫邊個買' : 'For',
+    zh ? '備註 / 規格' : 'Notes / Variant',
+    zh ? '圖片連結' : 'Image URL',
+    '_id'
+  ];
+  ws.getRow(1).height = 24;
+  headers.forEach((lbl, i) => {
+    const ci = i + 1, cell = ws.getCell(1, ci);
+    const fill = [C_STORE, C_NAME, C_JP, C_QTY, C_PRICE].includes(ci) ? XL.green : ci === C_SUB ? XL.auto : XL.dark;
+    cell.value = lbl;
+    cell.fill = xlFill(fill);
+    cell.font = xlFont({ bold: true, color: { argb: 'FFFFFFFF' } });
+    cell.alignment = { vertical: 'middle', horizontal: [C_QTY, C_PRICE, C_SUB].includes(ci) ? 'right' : [C_STAT, C_CUR].includes(ci) ? 'center' : 'left' };
+    cell.border = xlBorder();
+  });
+
+  // Row 2: Frozen Top Totals
+  ws.getRow(2).height = 22;
+  for (let ci = 1; ci <= C_IMG; ci++) {
+    const cell = ws.getCell(2, ci);
+    cell.fill = xlFill('FFEAF3EC');
+    cell.font = xlFont({ bold: true, color: { argb: XL.dark } });
+    cell.border = xlBorder();
+  }
+  const doneTok = zh ? '✅ 已買' : '✅ Bought';
+  const todoTok = zh ? '⬜ 待買' : '⬜ To buy';
+  ws.getCell(2, C_STAT).value = { formula: `COUNTIF(A${dataStart}:A${last},"✅*")&"/"&COUNTA(C${dataStart}:C${last})`, result: '' };
+  ws.getCell(2, C_STAT).alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getCell(2, C_NAME).value = { formula: `COUNTA(C${dataStart}:C${last})&"${zh ? ' 件商品' : ' items'}"`, result: `${recs.length}${zh ? ' 件商品' : ' items'}` };
+  ws.getCell(2, C_QTY).value = { formula: `SUM(E${dataStart}:E${last})`, result: 0 };
+  ws.getCell(2, C_QTY).numFmt = '0';
+  ws.getCell(2, C_SUB).value = { formula: `SUM(H${dataStart}:H${last})`, result: 0 };
+  ws.getCell(2, C_SUB).numFmt = '#,##0';
+
+  // Right-side Helper Box 1: Status options (drives dropdown)
+  ws.getCell(1, C_HELP).value = zh ? '狀態選項' : 'Status';
+  ws.getCell(1, C_HELP).fill = xlFill(XL.dark); ws.getCell(1, C_HELP).font = xlFont({ bold: true, color: { argb: 'FFFFFFFF' } });
+  [todoTok, doneTok].forEach((st, i) => {
+    const cell = ws.getCell(2 + i, C_HELP);
+    cell.value = st; cell.font = xlFont(); cell.border = xlBorder();
+  });
+
+  // Right-side Helper Box 2: By Store Summary
+  const stHead = 5;
+  const stores = [...new Set([...recs.map(r => r.store).filter(Boolean), '松本清 Matsumoto Kiyoshi', 'Donki 唐吉訶德', 'Bic Camera', '機場免稅店 Airport Duty Free'])].slice(0, 8);
+  (zh ? ['店舖統計', '件數', '預估小計'] : ['By Store', 'Items', 'Est. Total']).forEach((lbl, i) => {
+    const cell = ws.getCell(stHead, C_HELP + i);
+    cell.value = lbl; cell.fill = xlFill(XL.green); cell.font = xlFont({ bold: true, color: { argb: 'FFFFFFFF' } }); cell.border = xlBorder();
+  });
+  stores.forEach((st, i) => {
+    const rr = stHead + 1 + i;
+    const c0 = ws.getCell(rr, C_HELP), c1 = ws.getCell(rr, C_HELP + 1), c2 = ws.getCell(rr, C_HELP + 2);
+    c0.value = st; c0.font = xlFont(); c0.border = xlBorder();
+    c1.value = { formula: `COUNTIF($B$${dataStart}:$B$${last},${hL0}${rr})`, result: 0 }; c1.numFmt = '0'; c1.font = xlFont({ bold: true }); c1.border = xlBorder();
+    c2.value = { formula: `SUMIF($B$${dataStart}:$B$${last},${hL0}${rr},$H$${dataStart}:$H$${last})`, result: 0 }; c2.numFmt = '#,##0'; c2.font = xlFont(); c2.border = xlBorder();
+    if (i % 2) [c0, c1, c2].forEach(c => { c.fill = xlFill(XL.band); });
+  });
+
+  for (let r = dataStart; r <= last; r++) {
+    const idx = r - dataStart, rec = recs[idx], band = idx % 2 === 1;
+    for (let ci = 1; ci <= C_IMG; ci++) {
+      const cell = ws.getCell(r, ci);
+      cell.font = xlFont(); cell.border = xlBorder();
+      if (band) cell.fill = xlFill(XL.band);
+      cell.alignment = {
+        vertical: 'middle',
+        wrapText: [C_NAME, C_JP, C_NOTE].includes(ci),
+        horizontal: [C_QTY, C_PRICE, C_SUB].includes(ci) ? 'right' : [C_STAT, C_CUR].includes(ci) ? 'center' : 'left'
+      };
+    }
+    ws.getCell(r, C_QTY).numFmt = '0';
+    ws.getCell(r, C_PRICE).numFmt = '#,##0.##';
+    ws.getCell(r, C_SUB).numFmt = '#,##0.##';
+    ws.getCell(r, C_SUB).value = { formula: `IF(F${r}="","",ROUND(IF(E${r}="",1,E${r})*F${r},2))`, result: rec && rec.estPrice ? rec.estPrice * (rec.qty || 1) : '' };
+
+    if (!rec) continue;
+    ws.getCell(r, C_STAT).value = rec.bought ? doneTok : todoTok;
+    if (rec.store) ws.getCell(r, C_STORE).value = rec.store;
+    if (rec.name) ws.getCell(r, C_NAME).value = rec.name;
+    if (rec.jpName) ws.getCell(r, C_JP).value = rec.jpName;
+    ws.getCell(r, C_QTY).value = rec.qty || 1;
+    if (rec.estPrice > 0) ws.getCell(r, C_PRICE).value = rec.estPrice;
+    ws.getCell(r, C_CUR).value = rec.estCur || 'JPY';
+    if (rec.forWho) ws.getCell(r, C_FOR).value = rec.forWho;
+    if (rec.note) ws.getCell(r, C_NOTE).value = rec.note;
+    if (rec.imgUrl) {
+      ws.getCell(r, C_IMG).value = rec.imgUrl;
+      ws.getCell(r, C_IMG).font = xlFont({ color: { argb: XL.link }, underline: true });
+    }
+    if (rec.id) ws.getCell(r, C_ID).value = rec.id;
+  }
+
+  ws.dataValidations.add(`A${dataStart}:A${last}`, {
+    type: 'list', allowBlank: true, formulae: [`$${hL0}$2:$${hL0}$3`], showErrorMessage: false
+  });
+  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: last, column: C_IMG } };
 }
 
 // Cell value -> plain text, whatever ExcelJS hands back (rich text, hyperlinks, formula results, dates, numbers).

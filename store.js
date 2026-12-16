@@ -399,6 +399,30 @@ function sanitizeTrip(tr) {
     };
   }).filter(Boolean);
 
+  tr.shopping = (Array.isArray(tr.shopping) ? tr.shopping : []).filter(x => x && typeof x === 'object').map(x => {
+    const qtyRaw = Number(x.qty);
+    const priceRaw = Number(x.estPrice);
+    const rawImg = String(x.imgUrl || '').trim();
+    const imgUrl = /^data:image\/(?:jpeg|jpg|png|webp);base64,/i.test(rawImg)
+      ? rawImg.slice(0, 220000)
+      : safeUrl(rawImg);
+    return {
+      id: String(x.id || uid('sh')).slice(0, 80),
+      name: String(x.name || '').trim().slice(0, 160),
+      jpName: String(x.jpName || '').trim().slice(0, 160),
+      store: String(x.store || '').trim().slice(0, 100),
+      qty: Number.isFinite(qtyRaw) && qtyRaw > 0 ? Math.min(999, Math.round(qtyRaw)) : 1,
+      estPrice: Number.isFinite(priceRaw) && priceRaw >= 0 ? priceRaw : 0,
+      estCur: String(x.estCur || 'JPY').trim().toUpperCase().slice(0, 5) || 'JPY',
+      forWho: String(x.forWho || '').trim().slice(0, 80),
+      imgUrl,
+      note: String(x.note || '').trim().slice(0, 400),
+      bought: Boolean(x.bought),
+      created: Number.isFinite(Number(x.created)) ? Number(x.created) : Date.now(),
+      updatedAt: Number.isFinite(Number(x.updatedAt)) ? Number(x.updatedAt) : Number(x.created) || Date.now()
+    };
+  }).filter(x => x.name || x.jpName);
+
   if (!Array.isArray(tr.activity)) tr.activity = [];
   else if (tr.activity.length > 40) tr.activity = tr.activity.slice(0, 40);
   if (!tr.deletedIds || typeof tr.deletedIds !== 'object' || Array.isArray(tr.deletedIds)) tr.deletedIds = {};

@@ -1269,11 +1269,13 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
     if (needShell) {
       window.destroyMap(true);
       mountedTripId = tr.id;
-      mountedTabs = { map: false, days: false, expenses: false };
-      tabDirty.map = tabDirty.days = tabDirty.expenses = true;
+      mountedTabs = { map: false, days: false, shop: false, expenses: false };
+      tabDirty.map = tabDirty.days = tabDirty.shop = tabDirty.expenses = true;
       daysFilter = 'all';
       const unread = typeof unreadActivityCount === 'function' ? unreadActivityCount(tr) : 0;
       const bellIco = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>';
+      const shopIco = typeof ICO_TAB_SHOP !== 'undefined' ? ICO_TAB_SHOP : '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8h12l-1 12H7L6 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>';
+      const zhTab = typeof language !== 'undefined' && language === 'zh';
       $('#app').innerHTML = `
         <header class="bar trip-bar">
           <a class="icon-btn back" href="#/" aria-label="${t('All trips')}">${ICO_BACK}</a>
@@ -1285,11 +1287,12 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
         <div id="trip-panels">
           <main data-panel="map" class="view view-map" hidden></main>
           <main data-panel="days" class="view view-days" hidden></main>
+          <main data-panel="shop" class="view view-shop" hidden></main>
           <main data-panel="expenses" class="view view-expenses" hidden></main>
         </div>
         <nav class="tabbar" role="tablist" aria-label="${t('Trip views')}">
-          ${[['map', 'Overview', ICO_TAB_MAP], ['days', 'Days', ICO_TAB_DAYS], ['expenses', 'Expenses', ICO_TAB_EXP]].map(([k, label, ico]) =>
-            `<a role="tab" href="#/trip/${esc(tr.id)}/${k}" aria-selected="${current.tab === k}"><span aria-hidden="true" class="tab-ico">${ico}</span><span>${t(label)}</span></a>`).join('')}
+          ${[['map', t('Overview'), ICO_TAB_MAP], ['days', t('Days'), ICO_TAB_DAYS], ['shop', t('Shop'), shopIco], ['expenses', t('Expenses'), ICO_TAB_EXP]].map(([k, label, ico]) =>
+            `<a role="tab" href="#/trip/${esc(tr.id)}/${k}" aria-selected="${current.tab === k}"><span aria-hidden="true" class="tab-ico">${ico}</span><span>${label}</span></a>`).join('')}
         </nav>`;
       $('#trip-title').onclick = inlineRename;
       $('#trip-activity-btn')?.addEventListener('click', () => { if (typeof openActivitySheet === 'function') openActivitySheet(tr.id); });
@@ -1328,6 +1331,10 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
         mountedTabs.days = true;
         tabDirty.days = false;
       }
+    } else if (current.tab === 'shop') {
+      window.renderShoppingTab?.();
+      mountedTabs.shop = true;
+      tabDirty.shop = false;
     } else if (current.tab === 'expenses') {
       if (!mountedTabs.expenses || tabDirty.expenses) {
         window.renderExpensesTab?.();
