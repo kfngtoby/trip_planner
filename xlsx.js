@@ -1089,6 +1089,7 @@ async function expXlsxReadFile(f) {
 /* ---------- Combined Excel Import (Days + Expenses in one .xlsx) ---------- */
 function tripXlsxImportSheet(tr) {
   if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
+  if (typeof window.__tpOpenMasterWorkbookImport === 'function') return window.__tpOpenMasterWorkbookImport(tr);
   if (typeof window.__tpOpenSmartItineraryImport === 'function') return window.__tpOpenSmartItineraryImport(tr);
   openSheet({
     title: `${t('Import / template')} (Excel)`, submit: null,
@@ -1194,4 +1195,18 @@ async function shopXlsxReadFile(f) {
   return shopXlsxReadGrid(window.ExcelJS, await f.arrayBuffer());
 }
 window.shopXlsxReadFile = shopXlsxReadFile;
+
+async function masterXlsxReadFile(f) {
+  if (f.size > 8e6) throw Error('File is too large.');
+  await xlsxLoad();
+  const buf = await f.arrayBuffer();
+  let itin = null, exp = null, shop = null;
+  try { itin = await xlsxReadGrid(window.ExcelJS, buf); } catch {}
+  try { exp = await expXlsxReadGrid(window.ExcelJS, buf); } catch {}
+  try { shop = await shopXlsxReadGrid(window.ExcelJS, buf); } catch {}
+  if (!itin && !exp && !shop) throw Error('No recognisable Itinerary, Expenses, or Shopping tabs found in this Excel file.');
+  const exportedAt = itin?.exportedAt || exp?.exportedAt || 0;
+  return { itin, exp, shop, exportedAt };
+}
+window.masterXlsxReadFile = masterXlsxReadFile;
 window.tripXlsxImportSheet = tripXlsxImportSheet;

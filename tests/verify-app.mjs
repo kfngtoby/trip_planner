@@ -442,6 +442,30 @@ async function runUnitTests() {
   assert.equal(itinTrip.days[0].items.find(x => x.id === 'i_senso').time, '10:00');
   assert.ok(itinTrip.spots.some(s => s.name === 'Shibuya Sky' && s.lat === 35.658462), 'Resolved spot must get real map pin');
   console.log('PASS: itinerary/import-engine.js (!3d!4d pin priority, Apple ?ll=, short-link resolve, ZH/EN, _id diff, dup-ID guard, unpinned offline-safe)');
+
+  // 2i. Shopping List Diff & Reconciliation Engine unit tests
+  const shopImp = await import(new URL('../src/shopping/import-engine.js', import.meta.url).href);
+  const shopTrip = {
+    members: [{ id: 'm1', name: 'Toby' }],
+    shopping: [{ id: 'sh1', name: 'Loxonin S', jpName: 'ロキソニンS', store: '松本清', qty: 1, estPrice: 1200, estCur: 'JPY', bought: false, note: '' }]
+  };
+  const shopGrid = [
+    ['狀態', '店舖 / 地點', '商品名稱', '日文原名 (問店員用)', '數量', '預估單價', '幣別', '小計', '幫邊個買', '備註 / 規格', '圖片連結', '_id'],
+    ['1/2', '', '2 件商品', '', '3', '', '', '3600', '', '', '', ''],
+    ['✅ 已買', '松本清', 'Loxonin S', 'ロキソニンS', '2', '1200', 'JPY', '2400', 'Toby', '24錠', '', 'sh1'],
+    ['⬜ 待買', 'Donki', '蒸氣眼罩', 'めぐりズム', '1', '1080', 'JPY', '1080', 'Toby', '', '', 'sh1']
+  ];
+  const sPlan = shopImp.planShoppingImport(shopTrip, shopGrid, { zh: true });
+  assert.equal(sPlan.rows.length, 2, 'Totals row must be skipped leaving 2 shopping items');
+  assert.equal(sPlan.rows[0].status, 'update');
+  assert.ok(sPlan.rows[0].changes.some(c => c.field === 'bought') && sPlan.rows[0].changes.some(c => c.field === 'qty'));
+  assert.equal(sPlan.rows[1].status, 'new', 'Duplicate _id shopping row must be treated as NEW');
+  const sApp = shopImp.applyShoppingImportPlan(shopTrip, sPlan);
+  assert.equal(sApp.updated, 1);
+  assert.equal(sApp.added, 1);
+  assert.equal(shopTrip.shopping.find(x => x.id === 'sh1').bought, true);
+  assert.equal(shopTrip.shopping.find(x => x.id === 'sh1').qty, 2);
+  console.log('PASS: shopping/import-engine.js (bilingual ZH/EN, _id diff, dup-ID guard, bought/qty delta, totals row skip)');
 }
 
 /* ==========================================================================
