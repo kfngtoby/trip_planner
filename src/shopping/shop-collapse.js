@@ -3,6 +3,8 @@
    2. Shopping tab (main[data-panel="shop"]): Days-tab-standard .toolbar + .text-btn "收起全部 / 展開全部" + per-group collapse
    3. Preserves Days tab scroll position across tab switches (guards against route()'s scrollTo(0,0) and horizontal day-pill scrolls) */
 
+import './day-store-chips.js';
+
 const STORAGE_KEY = 'tp_shop_collapsed_v1';
 const DAYS_SCROLL_KEY = 'tp_days_scroll_v1';
 
