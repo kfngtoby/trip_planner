@@ -1091,23 +1091,27 @@ function compactDayCard(tr, d, i, isOpen) {
   const dayShopHtml = sortedShop.length ? `
     <div class="day-shop-box">
       <div class="day-shop-head">
-        <span>🛍️ ${zh ? `當日必買 (${leftShop.length} 待買)` : `Shopping (${leftShop.length} left)`}</span>
+        <span>🛍️ ${zh ? `當日必買 (${leftShop.length} 待買 / ${dayShop.length})` : `Buy today (${leftShop.length} left · ${dayShop.length})`}</span>
         <button type="button" class="text-btn" data-day-shop-all="${esc(d.id)}">${zh ? '購物清單 →' : 'Open list →'}</button>
       </div>
       <ul class="day-shop-list">${sortedShop.map(it => `
         <li class="day-shop-row ${it.bought ? 'is-bought' : ''}">
           <button type="button" class="day-shop-chk ${it.bought ? 'is-on' : ''}" data-day-shop-buy="${esc(it.id)}" aria-pressed="${it.bought}" aria-label="${it.bought ? (zh ? '取消已買' : 'Mark unbought') : (zh ? '標記已買' : 'Mark bought')}">${it.bought ? '✓' : ''}</button>
-          <button type="button" class="day-shop-open" data-day-shop-open="${esc(it.id)}">
-            <span class="day-shop-name user-text">${esc(it.name)}</span>
-            ${it.store ? `<small class="day-shop-store">${esc(it.store)}</small>` : ''}
+          ${it.imgUrl
+            ? `<button type="button" class="day-shop-thumb" data-day-shop-staff="${esc(it.id)}" aria-label="${zh ? '放大圖片 / 問店員' : 'Show staff'}"><img src="${esc(it.imgUrl)}" alt="" loading="lazy"></button>`
+            : `<button type="button" class="day-shop-thumb is-empty" data-day-shop-staff="${esc(it.id)}" aria-label="${zh ? '問店員 / 加相' : 'Show staff / add photo'}">📷</button>`}
+          <button type="button" class="day-shop-open" data-day-shop-staff="${esc(it.id)}">
+            <span class="day-shop-name user-text">${esc(it.name)}${it.qty > 1 ? ` ×${it.qty}` : ''}</span>
+            ${it.jpName && it.jpName !== it.name ? `<small class="day-shop-jp">${esc(it.jpName)}</small>` : ''}
+            ${it.store ? `<small class="day-shop-store">🏪 ${esc(it.store)}</small>` : ''}
           </button>
-          ${it.qty > 1 ? `<span class="day-shop-qty">×${it.qty}</span>` : ''}
+          <button type="button" class="day-shop-staff-btn" data-day-shop-staff="${esc(it.id)}" aria-label="${zh ? '問店員' : 'Show Staff'}">🙋 ${zh ? '問店員' : 'Staff'}</button>
         </li>`).join('')}
       </ul>
     </div>` : '';
 
   const shopBadge = dayShop.length
-    ? ` · <span class="day-shop-pill">🛍️ ${leftShop.length ? `${leftShop.length}/${dayShop.length}` : '✓'}</span>`
+    ? ` <span class="day-shop-pill ${leftShop.length ? '' : 'is-done'}">🛍️ ${leftShop.length ? (zh ? `${leftShop.length} 必買` : `${leftShop.length} to buy`) : (zh ? '已買齊 ✓' : 'Bought ✓')}</span>`
     : '';
 
   return `<section class="day compact-day ${isOpen ? 'open' : ''}" id="day-${esc(d.id)}" style="--c:${color}">
@@ -1119,8 +1123,8 @@ function compactDayCard(tr, d, i, isOpen) {
     </button>
     <span class="day-icons"><button type="button" class="icon-btn" data-edit-day="${esc(d.id)}" aria-label="${t('Edit day')}" title="${t('Edit day')}">${PEN}</button></span></div>
     <div class="day-body" id="body-${esc(d.id)}" ${isOpen ? '' : 'hidden'}>
-      ${stopItems}
       ${dayShopHtml}
+      ${stopItems}
       <div class="day-actions compact-day-actions">
         <button data-add-item="${esc(d.id)}" class="primary">+ ${t('Stop')}</button>
         <button type="button" data-add-day-shop="${esc(d.id)}">+ 🛍️ ${zh ? '必買' : 'Buy'}</button>
@@ -1201,17 +1205,13 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
       return;
     }
 
-    const openShopBtn = e.target.closest?.('[data-day-shop-open]');
-    if (openShopBtn) {
+    const staffShopBtn = e.target.closest?.('[data-day-shop-staff]');
+    if (staffShopBtn) {
       e.stopImmediatePropagation();
       const tr = trip();
-      const it = (tr?.shopping || []).find(x => x.id === openShopBtn.dataset.dayShopOpen);
-      if (it) {
-        if ((it.jpName || it.imgUrl) && typeof window.__tpOpenStaffCard === 'function') {
-          window.__tpOpenStaffCard(it);
-        } else if (typeof window.__tpJumpToShopDay === 'function') {
-          window.__tpJumpToShopDay(tr, it.dayId || 'all');
-        }
+      const it = (tr?.shopping || []).find(x => x.id === staffShopBtn.dataset.dayShopStaff);
+      if (it && typeof window.__tpOpenStaffCard === 'function') {
+        window.__tpOpenStaffCard(it);
       }
       return;
     }

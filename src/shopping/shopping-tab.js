@@ -11,6 +11,7 @@
 const SHOP_UI = {
   tripId: '',
   expandedId: '',
+  groupBy: 'day', // 'day' | 'store'
   storeFilter: 'all',
   whoFilter: 'all',
   dayFilter: 'all',
@@ -19,6 +20,7 @@ const SHOP_UI = {
 
 export function setShopDayFilter(tripId, dayId) {
   if (tripId) SHOP_UI.tripId = tripId;
+  SHOP_UI.groupBy = 'day';
   SHOP_UI.dayFilter = dayId || 'all';
   SHOP_UI.storeFilter = 'all';
   SHOP_UI.whoFilter = 'all';
@@ -43,23 +45,23 @@ const STAFF_PHRASES = [
     key: 'find',
     labelZh: '搵貨位置',
     labelEn: 'Where is it?',
-    jp: 'すみません、これを探しています。\nどこにありますか？',
-    subZh: '不好意思，我在找這個商品，請問在哪裡？',
-    subEn: "Excuse me, I'm looking for this. Where can I find it?"
+    jp: 'すみません、こちらを探しています。\n売り場はどこでしょうか？',
+    subZh: '不好意思，我在找這個商品，請問賣場在哪裡呢？',
+    subEn: "Excuse me, I'm looking for this item. Could you tell me where it is?"
   },
   {
     key: 'stock',
     labelZh: '問有無貨',
     labelEn: 'In stock?',
-    jp: 'すみません、これの在庫はありますか？',
-    subZh: '不好意思，請問這個還有貨嗎？',
-    subEn: 'Excuse me, do you have this in stock?'
+    jp: 'すみません、こちらの在庫は\nございますでしょうか？',
+    subZh: '不好意思，請問這個還有現貨嗎？',
+    subEn: 'Excuse me, do you have this item in stock?'
   },
   {
     key: 'taxfree',
     labelZh: '問免稅',
     labelEn: 'Tax-free?',
-    jp: '免税（タックスフリー）はできますか？',
+    jp: '免税（タックスフリー）は\n可能でしょうか？',
     subZh: '請問這裡可以辦理免稅嗎？',
     subEn: 'Is tax-free shopping available here?'
   },
@@ -67,9 +69,9 @@ const STAFF_PHRASES = [
     key: 'variant',
     labelZh: '問其他款/碼',
     labelEn: 'Other size/color?',
-    jp: '他の色やサイズはありますか？',
+    jp: '他の色やサイズは\nございますでしょうか？',
     subZh: '請問有其他顏色或尺寸嗎？',
-    subEn: 'Do you have other colors or sizes?'
+    subEn: 'Do you have other colors or sizes available?'
   }
 ];
 
@@ -118,6 +120,31 @@ function compressImageFile(file, maxSide = 640, quality = 0.76) {
   });
 }
 
+function quickPickPhotoForItem(tr, item, zh, onDone) {
+  if (typeof window.guardTripUnlocked === 'function' && !window.guardTripUnlocked(tr)) return;
+  const inp = document.createElement('input');
+  inp.type = 'file';
+  inp.accept = 'image/*';
+  inp.onchange = async () => {
+    const f = inp.files?.[0];
+    if (!f) return;
+    try {
+      item.imgUrl = await compressImageFile(f);
+      item.updatedAt = Date.now();
+      tr.updatedAt = Date.now();
+      if (tr._vaultId && window.__tpVault?.persist) window.__tpVault.persist(tr);
+      window.saveDb?.();
+      renderShoppingTab();
+      if (typeof window.renderDaysTab === 'function') window.renderDaysTab();
+      onDone?.();
+      window.toast?.(zh ? '已加入商品圖片' : 'Photo added');
+    } catch {
+      window.toast?.(zh ? '圖片讀取失敗' : 'Could not read photo');
+    }
+  };
+  inp.click();
+}
+
 function orderedMembersForViewer(tr) {
   const list = (tr.members || []).slice();
   const viewerId = (typeof window.currentViewerMember === 'function' ? window.currentViewerMember(tr)?.id : '') || '';
@@ -136,7 +163,7 @@ function resolveWhoLabel(tr, forWho, viewerId, zh) {
 
 /**
  * Full-Screen High-Contrast Japan Store Staff Card ("問店員").
- * Designed to hand straight to a Japanese clerk — large photo, huge Japanese name, quantity in Japanese, quick phrases.
+ * Designed to hand straight to a Japanese clerk — big photo + polite Japanese ask + huge Japanese product name.
  */
 export function openStaffCard(item, zh = isZhLang()) {
   document.getElementById('tp-staff-overlay')?.remove();
@@ -153,12 +180,12 @@ export function openStaffCard(item, zh = isZhLang()) {
     const p = STAFF_PHRASES.find(x => x.key === phraseKey) || STAFF_PHRASES[0];
     const jpMain = item.jpName || item.name;
     const subName = item.jpName && item.name && item.jpName !== item.name ? item.name : '';
-    const qtyJp = item.qty > 1 ? `${item.qty}個 ほしいです` : '1個 ほしいです';
+    const qtyJp = item.qty > 1 ? `${item.qty}つ 購入したいです` : '1つ 購入したいです';
 
     ov.innerHTML = `
       <div class="shop-staff-card">
         <div class="shop-staff-top">
-          <span class="shop-staff-badge">🇯🇵 ${zh ? '店員協助卡' : 'Staff Card'}</span>
+          <span class="shop-staff-badge">🇯🇵 ${zh ? '店員協助卡 · 給店員看' : 'Staff Card · Show Clerk'}</span>
           <button type="button" class="shop-staff-close" data-staff-close aria-label="${zh ? '關閉' : 'Close'}">✕</button>
         </div>
         <div class="shop-staff-ask">
@@ -169,7 +196,10 @@ export function openStaffCard(item, zh = isZhLang()) {
           <div class="shop-staff-img-wrap ${zoomed ? 'is-zoomed' : ''}" data-staff-zoom>
             <img src="${escHtml(item.imgUrl)}" alt="${escHtml(jpMain)}">
             <span class="shop-staff-zoom-hint">${zoomed ? (zh ? '點按縮小' : 'Tap to fit') : (zh ? '點按放大圖片' : 'Tap to zoom')}</span>
-          </div>` : ''}
+          </div>` : `
+          <button type="button" class="shop-staff-add-photo" data-staff-add-photo>
+            📷 ${zh ? '加入商品圖片 (給店員看最有效)' : 'Add product photo (best for showing staff)'}
+          </button>`}
         <div class="shop-staff-product">
           <strong class="shop-staff-jp-name">${escHtml(jpMain)}</strong>
           ${subName ? `<span class="shop-staff-sub-name">${escHtml(subName)}</span>` : ''}
@@ -197,6 +227,11 @@ export function openStaffCard(item, zh = isZhLang()) {
     if (e.target.closest('[data-staff-zoom]')) {
       zoomed = !zoomed;
       renderCard();
+      return;
+    }
+    if (e.target.closest('[data-staff-add-photo]')) {
+      const tr = typeof window.trip === 'function' ? window.trip() : null;
+      if (tr) quickPickPhotoForItem(tr, item, zh, () => renderCard());
       return;
     }
     const phBtn = e.target.closest('[data-staff-phrase]');
@@ -453,15 +488,53 @@ export function renderShoppingTab() {
   });
   const estText = [...estByCur.entries()].map(([c, v]) => fmtShopPrice(v, c)).join(' + ');
 
-  // Group filtered items by Store (unbought first inside each store)
-  const uncategorized = zh ? '未指定店舖' : 'Any store';
-  const groups = new Map();
-  filtered.forEach(it => {
-    const k = it.store || uncategorized;
-    if (!groups.has(k)) groups.set(k, []);
-    groups.get(k).push(it);
-  });
-  groups.forEach(arr => arr.sort((a, b) => Number(a.bought) - Number(b.bought) || (b.created || 0) - (a.created || 0)));
+  // Build ordered groups: By Day (chronological trip day order, unassigned last) OR By Store
+  const groups = [];
+  if (SHOP_UI.groupBy === 'day') {
+    const byDayMap = new Map();
+    (tr.days || []).forEach(d => byDayMap.set(d.id, []));
+    const unassigned = [];
+    filtered.forEach(it => {
+      if (it.dayId && byDayMap.has(it.dayId)) byDayMap.get(it.dayId).push(it);
+      else unassigned.push(it);
+    });
+    (tr.days || []).forEach((d, idx) => {
+      const list = byDayMap.get(d.id) || [];
+      if (!list.length) return;
+      list.sort((a, b) => Number(a.bought) - Number(b.bought) || (a.store || '').localeCompare(b.store || '') || (b.created || 0) - (a.created || 0));
+      const dt = d.date ? (typeof window.fmtDate === 'function' ? window.fmtDate(d.date) : d.date) : '';
+      const ttl = (typeof window.L === 'function' ? (window.L(d, 'title') || window.L(d, 'place')) : (d.title || d.place)) || '';
+      groups.push({
+        key: d.id,
+        dayId: d.id,
+        title: `${zh ? `第 ${idx + 1} 天` : `Day ${idx + 1}`}${dt ? ` · ${dt}` : ''}`,
+        sub: ttl,
+        list
+      });
+    });
+    if (unassigned.length) {
+      unassigned.sort((a, b) => Number(a.bought) - Number(b.bought) || (a.store || '').localeCompare(b.store || '') || (b.created || 0) - (a.created || 0));
+      groups.push({
+        key: 'unassigned',
+        dayId: '',
+        title: zh ? '未指定日數 (隨時買)' : 'Any day (unscheduled)',
+        sub: '',
+        list: unassigned
+      });
+    }
+  } else {
+    const uncategorized = zh ? '未指定店舖' : 'Any store';
+    const byStore = new Map();
+    filtered.forEach(it => {
+      const k = it.store || uncategorized;
+      if (!byStore.has(k)) byStore.set(k, []);
+      byStore.get(k).push(it);
+    });
+    byStore.forEach((list, storeName) => {
+      list.sort((a, b) => Number(a.bought) - Number(b.bought) || (b.created || 0) - (a.created || 0));
+      groups.push({ key: storeName, dayId: '', title: storeName, sub: '', list });
+    });
+  }
 
   const renderItemRow = it => {
     const isOpen = SHOP_UI.expandedId === it.id;
@@ -478,19 +551,27 @@ export function renderShoppingTab() {
           ${it.imgUrl ? `
             <button type="button" class="shop-thumb" data-shop-staff="${escHtml(it.id)}" aria-label="${zh ? '放大圖片 / 問店員' : 'Show staff / zoom photo'}">
               <img src="${escHtml(it.imgUrl)}" alt="" loading="lazy">
+              <span class="shop-thumb-zoom" aria-hidden="true">🔍</span>
             </button>` : `
-            <span class="shop-thumb is-empty" aria-hidden="true">🛍️</span>`}
+            <button type="button" class="shop-thumb is-add-photo" data-shop-quick-photo="${escHtml(it.id)}" aria-label="${zh ? '加入商品圖片' : 'Add product photo'}">
+              <span>📷</span>
+              <small>${zh ? '加圖' : 'Photo'}</small>
+            </button>`}
           <div class="shop-main">
             <strong class="user-text">${escHtml(it.name)}</strong>
             ${it.jpName && it.jpName !== it.name ? `<small class="shop-jp">${escHtml(it.jpName)}</small>` : ''}
-            ${(whoLbl || dayLbl) ? `<div class="shop-tags">
-              ${dayLbl ? `<button type="button" class="shop-day-badge" data-shop-jump-day="${escHtml(it.dayId)}">📅 ${escHtml(dayLbl)}</button>` : ''}
+            <div class="shop-tags">
+              ${SHOP_UI.groupBy === 'day' && it.store ? `<span class="shop-store-tag">🏪 ${escHtml(it.store)}</span>` : ''}
+              ${SHOP_UI.groupBy !== 'day' && dayLbl ? `<button type="button" class="shop-day-badge" data-shop-jump-day="${escHtml(it.dayId)}">📅 ${escHtml(dayLbl)}</button>` : ''}
               ${whoLbl ? `<span class="shop-who-tag">${escHtml(whoLbl)}</span>` : ''}
-            </div>` : ''}
+            </div>
           </div>
           <div class="shop-right">
-            ${it.qty > 1 ? `<span class="shop-qty">×${it.qty}</span>` : ''}
-            ${totalEst ? `<b class="shop-price">${escHtml(totalEst)}</b>` : ''}
+            <button type="button" class="shop-staff-quick" data-shop-staff="${escHtml(it.id)}" aria-label="${zh ? '問店員' : 'Show Staff'}">🙋 ${zh ? '問店員' : 'Staff'}</button>
+            <div class="shop-right-nums">
+              ${it.qty > 1 ? `<span class="shop-qty">×${it.qty}</span>` : ''}
+              ${totalEst ? `<b class="shop-price">${escHtml(totalEst)}</b>` : ''}
+            </div>
           </div>
         </div>
         ${isOpen ? `
@@ -499,7 +580,10 @@ export function renderShoppingTab() {
               <button type="button" class="shop-exp-img" data-shop-staff="${escHtml(it.id)}">
                 <img src="${escHtml(it.imgUrl)}" alt="${escHtml(it.jpName || it.name)}">
                 <span>🔍 ${zh ? '點按全螢幕問店員' : 'Tap for full-screen Staff Card'}</span>
-              </button>` : ''}
+              </button>` : `
+              <button type="button" class="shop-exp-add-photo" data-shop-quick-photo="${escHtml(it.id)}">
+                📷 ${zh ? '加入商品相片（圖片 + 禮貌日文最易問店員）' : 'Add product photo (Photo + polite Japanese works best)'}
+              </button>`}
             <div class="shop-exp-meta">
               ${it.jpName ? `<div><small>${zh ? '日文原名' : 'Japanese'}</small><b>${escHtml(it.jpName)}</b></div>` : ''}
               ${it.store ? `<div><small>${zh ? '店舖' : 'Store'}</small><span>${escHtml(it.store)}</span></div>` : ''}
@@ -530,6 +614,12 @@ export function renderShoppingTab() {
         <button type="button" class="primary shop-add-btn" id="shop-add-btn">+ ${zh ? '新增' : 'Add'}</button>
       </section>
 
+      ${allItems.length ? `
+        <div class="shop-view-seg" role="group" aria-label="${zh ? '排序方式' : 'Group by'}">
+          <button type="button" data-shop-groupby="day" aria-pressed="${SHOP_UI.groupBy === 'day'}">📅 ${zh ? '按行程日數' : 'By Day'}</button>
+          <button type="button" data-shop-groupby="store" aria-pressed="${SHOP_UI.groupBy === 'store'}">🏪 ${zh ? '按店舖' : 'By Store'}</button>
+        </div>` : ''}
+
       ${linkedDayIds.length ? `
         <div class="shop-filters shop-day-filters">
           <button type="button" class="shop-chip" data-shop-day="all" aria-pressed="${SHOP_UI.dayFilter === 'all'}">📅 ${zh ? '全部日數' : 'All days'}</button>
@@ -545,21 +635,27 @@ export function renderShoppingTab() {
           ${boughtCount > 0 ? `<button type="button" class="shop-chip" data-shop-hide-bought aria-pressed="${SHOP_UI.hideBought}">${zh ? '隱藏已買' : 'Hide bought'}</button>` : ''}
         </div>` : ''}
 
-      ${filtered.length ? [...groups.entries()].map(([storeName, list]) => {
-        const leftInStore = list.filter(x => !x.bought).length;
+      ${filtered.length ? groups.map(g => {
+        const leftInGroup = g.list.filter(x => !x.bought).length;
         return `
           <section class="shop-group">
             <header class="shop-group-head">
-              <strong>${escHtml(storeName)}</strong>
-              <small>${zh ? `尚餘 ${leftInStore} / ${list.length}` : `${leftInStore} left · ${list.length}`}</small>
+              <div class="shop-group-title">
+                <strong>${escHtml(g.title)}</strong>
+                ${g.sub ? `<span class="shop-group-sub">${escHtml(g.sub)}</span>` : ''}
+              </div>
+              <div class="shop-group-right">
+                <small>${zh ? `尚餘 ${leftInGroup} / ${g.list.length}` : `${leftInGroup} left · ${g.list.length}`}</small>
+                ${g.dayId ? `<button type="button" class="shop-group-jump" data-shop-jump-day="${escHtml(g.dayId)}">${zh ? '行程 →' : 'Day →'}</button>` : ''}
+              </div>
             </header>
-            <ul class="shop-list">${list.map(renderItemRow).join('')}</ul>
+            <ul class="shop-list">${g.list.map(renderItemRow).join('')}</ul>
           </section>`;
       }).join('') : `
         <section class="shop-empty">
           <div class="shop-empty-ico" aria-hidden="true">🛍️</div>
           <h3>${zh ? '建立你的日本必買清單' : 'Build your trip shopping list'}</h3>
-          <p>${zh ? '按店舖與行程日數分類、附上圖片及日文原名，在店內一鍵開啟「問店員卡」直接給店員看！' : 'Group by store and trip day with photos and Japanese names — tap Show Staff in any store for instant help.'}</p>
+          <p>${zh ? '按行程日數或店舖排序、附上商品相片及日文原名，在店內一鍵開啟「問店員卡」直接給店員看！' : 'Sort by trip day or store with product photos and polite Japanese — tap Staff in any store for instant help.'}</p>
           <button type="button" class="primary" id="shop-empty-add">+ ${zh ? '新增第一件商品' : 'Add first item'}</button>
         </section>`}
     </div>`;
@@ -568,6 +664,21 @@ export function renderShoppingTab() {
   host.querySelector('#shop-empty-add')?.addEventListener('click', () => openShopItemForm(tr));
 
   host.onclick = e => {
+    const groupBtn = e.target.closest('[data-shop-groupby]');
+    if (groupBtn) {
+      SHOP_UI.groupBy = groupBtn.dataset.shopGroupby === 'store' ? 'store' : 'day';
+      renderShoppingTab();
+      return;
+    }
+
+    const quickPhotoBtn = e.target.closest('[data-shop-quick-photo]');
+    if (quickPhotoBtn) {
+      e.stopPropagation();
+      const it = tr.shopping.find(x => x.id === quickPhotoBtn.dataset.shopQuickPhoto);
+      if (it) quickPickPhotoForItem(tr, it, zh);
+      return;
+    }
+
     const jumpDayBtn = e.target.closest('[data-shop-jump-day]');
     if (jumpDayBtn) {
       e.stopPropagation();
