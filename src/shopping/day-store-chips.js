@@ -1,5 +1,6 @@
 /* Days tab shopping: one short row of store chips per day + a photo-grid sheet per store.
-   No MutationObserver: re-applies after renderDaysTab() runs. */
+   No MutationObserver: re-applies after renderDaysTab() runs.
+   Ticking an item updates the open sheet and chip in place and saves once after a short pause. */
 
 const CHAINS = [
   ['Donki', /donki|don[ ]*quijote|ドン・?キホーテ|ドンキ|唐吉訶德|唐吉诃德|驚安/i],
@@ -15,9 +16,12 @@ const CHAINS = [
   ['Duty Free 免稅店', /duty[ ]*free|免稅|免税/i],
   ['便利店 Konbini', /7-?11|seven[ -]*eleven|lawson|family[ ]*mart|便利/i]
 ];
-const LEGACY_RE = /^(🛍[^a-zA-Z0-9購必]*)?(購物清單|必買|shopping[ ]*list|to[ ]*buy)/i;
+const LEGACY_RE = /^(🛍[^a-zA-Z0-9購必]*)?(購物清單|必買|當日必買|shopping[ ]*list|to[ ]*buy|buy[ ]*today)/i;
 
 let SHEET = { dayId: '', key: '' };
+let saveTimer = 0;
+let pendingTr = null;
+let shopDirty = false;
 
 const zh = () => window.language === 'zh';
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -85,12 +89,16 @@ function sigFor(tr, dayId) {
 }
 
 function hideLegacy(body) {
-  body.querySelectorAll('div, section, details').forEach((el) => {
-    if (el.classList.contains('tp-dshop-legacy') || el.closest('.tp-dshop') || el.closest('li')) return;
-    if (!el.firstElementChild) return;
+  body.querySelectorAll(':scope > .day-shop-box, :scope > div, :scope > section, :scope > details').forEach((el) => {
+    if (el.classList.contains('tp-dshop') || el.classList.contains('tp-dshop-legacy')) return;
+    if (el.classList.contains('day-shop-box')) {
+      el.classList.add('tp-dshop-legacy');
+      return;
+    }
     if (el.querySelector('.compact-stop, .stop-event-card')) return;
-    const head = (el.firstElementChild.textContent || '').trim();
-    if (LEGACY_RE.test(head)) el.classList.add('tp-dshop-legacy');
+    const first = el.firstElementChild;
+    if (!first) return;
+    if (LEGACY_RE.test((first.textContent || '').trim())) el.classList.add('tp-dshop-legacy');
   });
 }
 
@@ -102,7 +110,7 @@ function enhanceDays() {
     if (!(tr.days || []).some((d) => d.id === dayId)) return;
     const body = document.getElementById('body-' + dayId) || sec;
     hideLegacy(body);
-    let blk = [...body.querySelectorAll('.tp-dshop')].find((el) => el.dataset.day === dayId);
+    let blk = [...body.querySelectorAll(':scope > .tp-dshop')].find((el) => el.dataset.day === dayId);
     if (!blk) {
       blk = document.createElement('div');
       blk.className = 'tp-dshop';
@@ -134,7 +142,7 @@ function cardHtml(it, dayTag) {
   const photo = it.imgUrl
     ? `<img src="${esc(it.imgUrl)}" alt="">`
     : `<span class="ph">📷<small>${zh() ? '加圖' : 'Add photo'}</small></span>`;
-  return `<article class="tp-dcard${it.bought ? ' is-bought' : ''}"><button type="button" class="tp-dcard-chk" data-dshop-buy="${esc(it.id)}" aria-pressed="${Boolean(it.bought)}" aria-label="Bought">${it.bought ? '✓' : ''}</button><button type="button" class="tp-dcard-img" data-dshop-staff="${esc(it.id)}">${photo}<em class="tp-dcard-ask">🙋</em></button><div class="tp-dcard-info"><b>${esc(main)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}${dayTag ? `<small>📅 ${esc(dayTag)}</small>` : ''}<div class="tp-dcard-row"><span>${it.qty > 1 ? '×' + it.qty : ''}</span><span>${esc(tot)}</span></div></div></article>`;
+  return `<article class="tp-dcard${it.bought ? ' is-bought' : ''}" data-card="${esc(it.id)}"><button type="button" class="tp-dcard-chk" data-dshop-buy="${esc(it.id)}" aria-pressed="${Boolean(it.bought)}" aria-label="Bought">${it.bought ? '✓' : ''}</button><button type="button" class="tp-dcard-img" data-dshop-staff="${esc(it.id)}">${photo}<em class="tp-dcard-ask">🙋</em></button><div class="tp-dcard-info"><b>${esc(main)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}${dayTag ? `<small>📅 ${esc(dayTag)}</small>` : ''}<div class="tp-dcard-row"><span>${it.qty > 1 ? '×' + it.qty : ''}</span><span>${esc(tot)}</span></div></div></article>`;
 }
 
 function paintSheet() {
@@ -156,6 +164,76 @@ function paintSheet() {
   if (sc) sc.scrollTop = top;
 }
 
+function paintProgress(tr) {
+  const p = document.querySelector('#tp-dsheet .tp-dsheet-prog');
+  if (!p) return;
+  const today = (tr.shopping || []).filter((it) => chainOf(it.store).key === SHEET.key && it.dayId === SHEET.dayId);
+  const nb = today.filter((it) => it.bought).length;
+  const rem = remainingText(today);
+  const prog = zh() ? `已買 ${nb} / ${today.length}` : `${nb} of ${today.length} bought`;
+  p.textContent = prog + (rem ? ' · ≈ ' + rem : '');
+}
+
+function paintCard(it) {
+  document.querySelectorAll('#tp-dsheet .tp-dcard').forEach((card) => {
+    if (card.dataset.card !== it.id) return;
+    card.classList.toggle('is-bought', Boolean(it.bought));
+    const chk = card.querySelector('.tp-dcard-chk');
+    if (chk) {
+      chk.setAttribute('aria-pressed', String(Boolean(it.bought)));
+      chk.textContent = it.bought ? '✓' : '';
+    }
+  });
+}
+
+function paintChip(tr) {
+  const blk = [...document.querySelectorAll('.tp-dshop')].find((el) => el.dataset.day === SHEET.dayId);
+  if (!blk) return;
+  const groups = groupsFor(tr, SHEET.dayId);
+  const g = groups.find((x) => x.key === SHEET.key);
+  const chip = [...blk.querySelectorAll('.tp-dchip')].find((c) => c.dataset.chain === SHEET.key);
+  if (g && chip) {
+    const done = g.items.every((x) => x.bought);
+    const nb = g.items.filter((x) => x.bought).length;
+    chip.classList.toggle('done', done);
+    const small = chip.querySelector('small');
+    if (small) small.textContent = `${done ? '✓ ' : ''}${nb}/${g.items.length}`;
+  }
+  const total = groups.reduce((n, x) => n + x.items.length, 0);
+  const bought = groups.reduce((n, x) => n + x.items.filter((y) => y.bought).length, 0);
+  const span = blk.querySelector('.tp-dshop-head span');
+  if (span) span.textContent = `${bought} / ${total}`;
+  blk.dataset.sig = sigFor(tr, SHEET.dayId);
+}
+
+function flushSave() {
+  if (!saveTimer) return;
+  clearTimeout(saveTimer);
+  saveTimer = 0;
+  const tr = pendingTr;
+  pendingTr = null;
+  try {
+    if (tr && tr._vaultId && window.__tpVault?.persist) window.__tpVault.persist(tr);
+    window.saveDb?.();
+  } catch (err) {
+    console.warn('day shop save', err);
+  }
+}
+
+function queueSave(tr) {
+  pendingTr = tr;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    saveTimer = setTimeout(() => {}, 0);
+    flushSave();
+  }, 500);
+}
+
+function refreshShopTab() {
+  if (/\/shop$/.test(location.hash)) window.renderShoppingTab?.();
+  else shopDirty = true;
+}
+
 function toggleBought(id) {
   const tr = getTrip();
   const it = (tr?.shopping || []).find((x) => x.id === id);
@@ -164,12 +242,13 @@ function toggleBought(id) {
   it.bought = !it.bought;
   it.updatedAt = Date.now();
   tr.updatedAt = Date.now();
-  if (tr._vaultId && window.__tpVault?.persist) window.__tpVault.persist(tr);
-  window.saveDb?.();
+  queueSave(tr);
   try { navigator.vibrate?.(10); } catch {}
-  paintSheet();
-  enhanceDays();
-  window.renderShoppingTab?.();
+  paintCard(it);
+  paintProgress(tr);
+  if (it.dayId === SHEET.dayId) paintChip(tr);
+  else enhanceDays();
+  refreshShopTab();
 }
 
 function openStaff(id) {
@@ -281,7 +360,7 @@ function wrapRender() {
   const w = function () {
     const r = f.apply(this, arguments);
     try { enhanceDays(); } catch (err) { console.warn('day shop chips', err); }
-    setTimeout(() => { try { enhanceDays(); } catch {} }, 60);
+    requestAnimationFrame(() => { try { enhanceDays(); } catch {} });
     return r;
   };
   w.__tpDshop = true;
@@ -295,7 +374,18 @@ function boot() {
   ensureStyles();
   if (!wrapRender()) setTimeout(wrapRender, 600);
   document.addEventListener('click', onDocClick, true);
-  window.addEventListener('tp:route-change', () => setTimeout(enhanceDays, 80));
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushSave();
+  });
+  window.addEventListener('pagehide', flushSave);
+  window.addEventListener('tp:route-change', (ev) => {
+    setTimeout(enhanceDays, 80);
+    const tab = ev && ev.detail ? ev.detail.tab : '';
+    if (shopDirty && (tab === 'shop' || /\/shop$/.test(location.hash))) {
+      shopDirty = false;
+      setTimeout(() => window.renderShoppingTab?.(), 0);
+    }
+  });
   window.addEventListener('langchange', () => setTimeout(enhanceDays, 30));
   setTimeout(enhanceDays, 150);
 }
