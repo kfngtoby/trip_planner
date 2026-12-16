@@ -13,8 +13,16 @@ const SHOP_UI = {
   expandedId: '',
   storeFilter: 'all',
   whoFilter: 'all',
+  dayFilter: 'all',
   hideBought: false
 };
+
+export function setShopDayFilter(tripId, dayId) {
+  if (tripId) SHOP_UI.tripId = tripId;
+  SHOP_UI.dayFilter = dayId || 'all';
+  SHOP_UI.storeFilter = 'all';
+  SHOP_UI.whoFilter = 'all';
+}
 
 const JAPAN_STORE_PRESETS = [
   'Donki 唐吉訶德',
@@ -200,10 +208,24 @@ export function openStaffCard(item, zh = isZhLang()) {
   document.body.appendChild(ov);
 }
 
+function dayShortLabel(tr, dayId, zh) {
+  if (!dayId) return '';
+  const idx = (tr.days || []).findIndex(d => d.id === dayId);
+  if (idx < 0) return '';
+  return zh ? `第 ${idx + 1} 天` : `Day ${idx + 1}`;
+}
+
+function dayOptionLabel(d, idx, zh) {
+  const base = zh ? `第 ${idx + 1} 天` : `Day ${idx + 1}`;
+  const dt = d.date ? (typeof window.fmtDate === 'function' ? window.fmtDate(d.date) : d.date) : '';
+  const ttl = (typeof window.L === 'function' ? (window.L(d, 'title') || window.L(d, 'place')) : (d.title || d.place)) || '';
+  return [base, dt, ttl ? `(${ttl})` : ''].filter(Boolean).join(' · ');
+}
+
 /**
  * Add / Edit Shopping Item Modal Sheet.
  */
-function openShopItemForm(tr, existing = null) {
+export function openShopItemForm(tr, existing = null, opts = {}) {
   if (typeof window.guardTripUnlocked === 'function' && !window.guardTripUnlocked(tr)) return;
   const zh = isZhLang();
   const editing = Boolean(existing);
@@ -213,6 +235,10 @@ function openShopItemForm(tr, existing = null) {
   let imgDataUrl = existing?.imgUrl || '';
 
   const defaultFor = editing ? (existing.forWho || '') : (viewerId || '');
+  const defaultDayId = editing
+    ? (existing.dayId || '')
+    : (opts.dayId || (SHOP_UI.dayFilter !== 'all' && SHOP_UI.dayFilter !== 'unassigned' ? SHOP_UI.dayFilter : ''));
+  const days = tr.days || [];
 
   window.openSheet({
     title: editing ? (zh ? '編輯購物項目' : 'Edit item') : (zh ? '新增必買項目' : 'Add shopping item'),
@@ -231,6 +257,14 @@ function openShopItemForm(tr, existing = null) {
         <input name="store" list="shop-store-list" maxlength="100" value="${escHtml(existing?.store || (SHOP_UI.storeFilter !== 'all' ? SHOP_UI.storeFilter : ''))}" placeholder="${zh ? '例如：松本清、Donki、Beams' : 'e.g. Matsumoto Kiyoshi, Donki, Beams'}">
         <datalist id="shop-store-list">${storeOptions.map(s => `<option value="${escHtml(s)}"></option>`).join('')}</datalist>
       </label>
+      ${days.length ? `
+        <label class="full">
+          <span>${zh ? '預計購買日 (連結行程)' : 'Planned trip day (links to Days)'}</span>
+          <select name="dayId">
+            <option value="">${zh ? '未指定日數 (隨時買)' : 'Any day (unscheduled)'}</option>
+            ${days.map((d, i) => `<option value="${escHtml(d.id)}" ${defaultDayId === d.id ? 'selected' : ''}>${escHtml(dayOptionLabel(d, i, zh))}</option>`).join('')}
+          </select>
+        </label>` : ''}
       <div class="pair">
         <label>
           <span>${zh ? '數量' : 'Qty'}</span>
@@ -317,6 +351,8 @@ function openShopItemForm(tr, existing = null) {
         window.saveDb?.();
         window.closeSheet?.();
         renderShoppingTab();
+        if (typeof window.renderDaysTab === 'function') window.renderDaysTab();
+        opts.onSaved?.();
         window.toast?.(zh ? '已刪除' : 'Deleted');
       });
     },
@@ -331,6 +367,7 @@ function openShopItemForm(tr, existing = null) {
         name: name || jpName,
         jpName,
         store: String(f.get('store') || '').trim(),
+        dayId: String(f.get('dayId') || '').trim(),
         qty: Math.max(1, Math.min(999, Math.round(Number(f.get('qty')) || 1))),
         estPrice: Math.max(0, Number(f.get('estPrice')) || 0),
         estCur: String(f.get('estCur') || 'JPY').trim().toUpperCase() || 'JPY',
@@ -353,6 +390,8 @@ function openShopItemForm(tr, existing = null) {
       window.saveDb?.();
       window.closeSheet?.();
       renderShoppingTab();
+      if (typeof window.renderDaysTab === 'function') window.renderDaysTab();
+      opts.onSaved?.();
       window.toast?.(zh ? '已儲存' : 'Saved');
     }
   });
@@ -371,27 +410,40 @@ export function renderShoppingTab() {
     SHOP_UI.expandedId = '';
     SHOP_UI.storeFilter = 'all';
     SHOP_UI.whoFilter = 'all';
+    SHOP_UI.dayFilter = 'all';
   }
   if (!Array.isArray(tr.shopping)) tr.shopping = [];
 
   const zh = isZhLang();
-  const { members, viewerId } = orderedMembersForViewer(tr);
+  const { viewerId } = orderedMembersForViewer(tr);
   const allItems = tr.shopping;
   const stores = [...new Set(allItems.map(x => x.store || '').filter(Boolean))];
   const whoTags = [...new Set(allItems.map(x => x.forWho || '').filter(Boolean))];
-  // Order whoTags with viewerId first
   whoTags.sort((a, b) => (a === viewerId ? -1 : b === viewerId ? 1 : 0));
+
+  const validDayIds = new Set((tr.days || []).map(d => d.id));
+  if (SHOP_UI.dayFilter !== 'all' && SHOP_UI.dayFilter !== 'unassigned' && !validDayIds.has(SHOP_UI.dayFilter)) {
+    SHOP_UI.dayFilter = 'all';
+  }
+  const linkedDayIds = (tr.days || [])
+    .map(d => d.id)
+    .filter(id => allItems.some(it => it.dayId === id) || SHOP_UI.dayFilter === id);
+  const hasUnassigned = allItems.some(it => !it.dayId || !validDayIds.has(it.dayId));
 
   const filtered = allItems.filter(it => {
     if (SHOP_UI.storeFilter !== 'all' && (it.store || '') !== SHOP_UI.storeFilter) return false;
     if (SHOP_UI.whoFilter !== 'all' && (it.forWho || '') !== SHOP_UI.whoFilter) return false;
+    if (SHOP_UI.dayFilter === 'unassigned') {
+      if (it.dayId && validDayIds.has(it.dayId)) return false;
+    } else if (SHOP_UI.dayFilter !== 'all') {
+      if (it.dayId !== SHOP_UI.dayFilter) return false;
+    }
     if (SHOP_UI.hideBought && it.bought) return false;
     return true;
   });
 
   const remaining = allItems.filter(x => !x.bought);
   const boughtCount = allItems.length - remaining.length;
-  // Subtotal of remaining items grouped by currency
   const estByCur = new Map();
   remaining.forEach(x => {
     if (x.estPrice > 0) {
@@ -415,7 +467,7 @@ export function renderShoppingTab() {
     const isOpen = SHOP_UI.expandedId === it.id;
     const totalEst = it.estPrice > 0 ? fmtShopPrice(it.estPrice * (it.qty || 1), it.estCur) : '';
     const whoLbl = resolveWhoLabel(tr, it.forWho, viewerId, zh);
-    const hasStaffInfo = Boolean(it.jpName || it.imgUrl);
+    const dayLbl = dayShortLabel(tr, it.dayId, zh);
 
     return `
       <li class="shop-item ${it.bought ? 'is-bought' : ''} ${isOpen ? 'is-expanded' : ''}">
@@ -431,7 +483,10 @@ export function renderShoppingTab() {
           <div class="shop-main">
             <strong class="user-text">${escHtml(it.name)}</strong>
             ${it.jpName && it.jpName !== it.name ? `<small class="shop-jp">${escHtml(it.jpName)}</small>` : ''}
-            ${whoLbl ? `<span class="shop-who-tag">${escHtml(whoLbl)}</span>` : ''}
+            ${(whoLbl || dayLbl) ? `<div class="shop-tags">
+              ${dayLbl ? `<button type="button" class="shop-day-badge" data-shop-jump-day="${escHtml(it.dayId)}">📅 ${escHtml(dayLbl)}</button>` : ''}
+              ${whoLbl ? `<span class="shop-who-tag">${escHtml(whoLbl)}</span>` : ''}
+            </div>` : ''}
           </div>
           <div class="shop-right">
             ${it.qty > 1 ? `<span class="shop-qty">×${it.qty}</span>` : ''}
@@ -448,6 +503,7 @@ export function renderShoppingTab() {
             <div class="shop-exp-meta">
               ${it.jpName ? `<div><small>${zh ? '日文原名' : 'Japanese'}</small><b>${escHtml(it.jpName)}</b></div>` : ''}
               ${it.store ? `<div><small>${zh ? '店舖' : 'Store'}</small><span>${escHtml(it.store)}</span></div>` : ''}
+              ${dayLbl ? `<div><small>${zh ? '預計日數' : 'Trip day'}</small><button type="button" class="shop-day-link" data-shop-jump-day="${escHtml(it.dayId)}">📅 ${escHtml(dayLbl)} →</button></div>` : ''}
               ${it.estPrice > 0 ? `<div><small>${zh ? '預估' : 'Estimate'}</small><span>${escHtml(fmtShopPrice(it.estPrice, it.estCur))}${it.qty > 1 ? ` × ${it.qty} = ${escHtml(totalEst)}` : ''}</span></div>` : ''}
               ${it.note ? `<div><small>${zh ? '備註' : 'Notes'}</small><span>${escHtml(it.note)}</span></div>` : ''}
             </div>
@@ -474,6 +530,13 @@ export function renderShoppingTab() {
         <button type="button" class="primary shop-add-btn" id="shop-add-btn">+ ${zh ? '新增' : 'Add'}</button>
       </section>
 
+      ${linkedDayIds.length ? `
+        <div class="shop-filters shop-day-filters">
+          <button type="button" class="shop-chip" data-shop-day="all" aria-pressed="${SHOP_UI.dayFilter === 'all'}">📅 ${zh ? '全部日數' : 'All days'}</button>
+          ${linkedDayIds.map(dId => `<button type="button" class="shop-chip" data-shop-day="${escHtml(dId)}" aria-pressed="${SHOP_UI.dayFilter === dId}">${escHtml(dayShortLabel(tr, dId, zh))}</button>`).join('')}
+          ${hasUnassigned ? `<button type="button" class="shop-chip" data-shop-day="unassigned" aria-pressed="${SHOP_UI.dayFilter === 'unassigned'}">${zh ? '未指定' : 'Any day'}</button>` : ''}
+        </div>` : ''}
+
       ${allItems.length ? `
         <div class="shop-filters">
           <button type="button" class="shop-chip" data-shop-store="all" aria-pressed="${SHOP_UI.storeFilter === 'all'}">${zh ? '全部店舖' : 'All stores'}</button>
@@ -496,7 +559,7 @@ export function renderShoppingTab() {
         <section class="shop-empty">
           <div class="shop-empty-ico" aria-hidden="true">🛍️</div>
           <h3>${zh ? '建立你的日本必買清單' : 'Build your trip shopping list'}</h3>
-          <p>${zh ? '按店舖分類、附上圖片及日文原名，在店內一鍵開啟「問店員卡」直接給店員看！' : 'Group by store with photos and Japanese names — tap Show Staff in any store for instant help.'}</p>
+          <p>${zh ? '按店舖與行程日數分類、附上圖片及日文原名，在店內一鍵開啟「問店員卡」直接給店員看！' : 'Group by store and trip day with photos and Japanese names — tap Show Staff in any store for instant help.'}</p>
           <button type="button" class="primary" id="shop-empty-add">+ ${zh ? '新增第一件商品' : 'Add first item'}</button>
         </section>`}
     </div>`;
@@ -505,6 +568,21 @@ export function renderShoppingTab() {
   host.querySelector('#shop-empty-add')?.addEventListener('click', () => openShopItemForm(tr));
 
   host.onclick = e => {
+    const jumpDayBtn = e.target.closest('[data-shop-jump-day]');
+    if (jumpDayBtn) {
+      e.stopPropagation();
+      const dId = jumpDayBtn.dataset.shopJumpDay;
+      if (dId && typeof window.__tpFocusDay === 'function') window.__tpFocusDay(tr.id, dId);
+      return;
+    }
+
+    const dayBtn = e.target.closest('[data-shop-day]');
+    if (dayBtn) {
+      SHOP_UI.dayFilter = dayBtn.dataset.shopDay;
+      renderShoppingTab();
+      return;
+    }
+
     const storeBtn = e.target.closest('[data-shop-store]');
     if (storeBtn) { SHOP_UI.storeFilter = storeBtn.dataset.shopStore; renderShoppingTab(); return; }
 
@@ -535,6 +613,7 @@ export function renderShoppingTab() {
         window.saveDb?.();
         window.haptic?.();
         renderShoppingTab();
+        if (typeof window.renderDaysTab === 'function') window.renderDaysTab();
       }
       return;
     }
@@ -564,6 +643,7 @@ export function renderShoppingTab() {
         window.expenseForm(null, {
           name: it.name,
           category: 'Shopping',
+          dayId: it.dayId || '',
           billAmount: preAmt,
           billCur: it.estCur || 'JPY',
           note: it.store ? `${it.store}${it.note ? ' · ' + it.note : ''}` : it.note

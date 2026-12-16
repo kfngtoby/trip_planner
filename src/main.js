@@ -61,6 +61,19 @@ if (typeof window !== 'undefined') {
     const mod = await import('./shopping/shopping-tab.js');
     return mod.renderShoppingTab();
   };
+  window.__tpOpenShopFormForDay = async (tr, dayId, onSaved) => {
+    const mod = await import('./shopping/shopping-tab.js');
+    return mod.openShopItemForm(tr, null, { dayId, onSaved });
+  };
+  window.__tpJumpToShopDay = async (tr, dayId) => {
+    const mod = await import('./shopping/shopping-tab.js');
+    mod.setShopDayFilter(tr.id, dayId);
+    if (typeof window.go === 'function') window.go(`#/trip/${tr.id}/shop`);
+  };
+  window.__tpOpenStaffCard = async (item) => {
+    const mod = await import('./shopping/shopping-tab.js');
+    return mod.openStaffCard(item);
+  };
   window.renderExpensesTab = lazyExp('renderExpensesTab');
   window.expenseForm = lazyExp('expenseForm');
   window.membersSheet = lazyExp('membersSheet');

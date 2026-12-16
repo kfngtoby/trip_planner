@@ -427,21 +427,22 @@ function shopXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export', expMet
   });
   ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
 
-  // Bug #18 fix: Add Converted (cur) column (C_CONV) right after Subtotal so JPY & HKD never mix in totals
-  const C_STAT = 1, C_STORE = 2, C_NAME = 3, C_JP = 4, C_QTY = 5, C_PRICE = 6, C_CUR = 7, C_SUB = 8, C_CONV = 9, C_FOR = 10, C_NOTE = 11, C_IMG = 12, C_ID = 13;
-  const C_HELP = 15;
+  // Bug #18 fix: Add Converted (cur) column (C_CONV) right after Subtotal + optional Day column (C_DAY) for Days↔Shopping link
+  const C_STAT = 1, C_STORE = 2, C_NAME = 3, C_JP = 4, C_QTY = 5, C_PRICE = 6, C_CUR = 7, C_SUB = 8, C_CONV = 9, C_FOR = 10, C_DAY = 11, C_NOTE = 12, C_IMG = 13, C_ID = 14;
+  const C_HELP = 16;
   const hL0 = expXlsxColLetter(C_HELP), hL1 = expXlsxColLetter(C_HELP + 1), hL2 = expXlsxColLetter(C_HELP + 2);
 
   let recs = [];
   if (sample) {
     recs = [
-      { id: '', bought: false, store: '松本清 Matsumoto Kiyoshi', name: zh ? 'Loxonin S Premium 止痛藥' : 'Loxonin S Premium Pain Relief', jpName: 'ロキソニンSプレミアム', qty: 2, estPrice: 1200, estCur: 'JPY', forWho: m0, note: zh ? '藍色盒 24錠裝' : 'Blue box, 24 tablets', imgUrl: '' },
-      { id: '', bought: false, store: '松本清 Matsumoto Kiyoshi', name: zh ? '資生堂 Fino 高效滲透護髮膜' : 'Shiseido Fino Hair Mask', jpName: 'フィーノ プレミアムタッチ 浸透美容液ヘアマスク', qty: 2, estPrice: 980, estCur: 'JPY', forWho: m1, note: zh ? '230g 罐裝' : '230g jar', imgUrl: '' },
-      { id: '', bought: false, store: 'Donki 唐吉訶德', name: zh ? '蒸氣眼罩 (無香/薰衣草)' : 'MegRhythm Steam Eye Mask', jpName: 'めぐりズム 蒸気でホットアイマスク', qty: 3, estPrice: 1080, estCur: 'JPY', forWho: zh ? '手信 / 親友' : 'Souvenir', note: zh ? '12片裝 · 滿 ¥5,500 免稅' : '12-pack · Tax-free > ¥5,500', imgUrl: '' },
-      { id: '', bought: true, store: '機場免稅店 Airport Duty Free', name: zh ? '白色戀人 18枚入' : 'Shiroi Koibito (18 pcs)', jpName: '白い恋人 18枚入', qty: 2, estPrice: 1550, estCur: 'JPY', forWho: zh ? '手信 / 親友' : 'Souvenir', note: zh ? '離境禁區買最方便' : 'Buy airside before boarding', imgUrl: '' }
+      { id: '', bought: false, store: '松本清 Matsumoto Kiyoshi', name: zh ? 'Loxonin S Premium 止痛藥' : 'Loxonin S Premium Pain Relief', jpName: 'ロキソニンSプレミアム', qty: 2, estPrice: 1200, estCur: 'JPY', forWho: m0, dayNum: 1, note: zh ? '藍色盒 24錠裝' : 'Blue box, 24 tablets', imgUrl: '' },
+      { id: '', bought: false, store: '松本清 Matsumoto Kiyoshi', name: zh ? '資生堂 Fino 高效滲透護髮膜' : 'Shiseido Fino Hair Mask', jpName: 'フィーノ プレミアムタッチ 浸透美容液ヘアマスク', qty: 2, estPrice: 980, estCur: 'JPY', forWho: m1, dayNum: 1, note: zh ? '230g 罐裝' : '230g jar', imgUrl: '' },
+      { id: '', bought: false, store: 'Donki 唐吉訶德', name: zh ? '蒸氣眼罩 (無香/薰衣草)' : 'MegRhythm Steam Eye Mask', jpName: 'めぐりズム 蒸気でホットアイマスク', qty: 3, estPrice: 1080, estCur: 'JPY', forWho: zh ? '手信 / 親友' : 'Souvenir', dayNum: 2, note: zh ? '12片裝 · 滿 ¥5,500 免稅' : '12-pack · Tax-free > ¥5,500', imgUrl: '' },
+      { id: '', bought: true, store: '機場免稅店 Airport Duty Free', name: zh ? '白色戀人 18枚入' : 'Shiroi Koibito (18 pcs)', jpName: '白い恋人 18枚入', qty: 2, estPrice: 1550, estCur: 'JPY', forWho: zh ? '手信 / 親友' : 'Souvenir', dayNum: '', note: zh ? '離境禁區買最方便' : 'Buy airside before boarding', imgUrl: '' }
     ];
   } else if (!blank) {
     const memberMap = new Map((tr.members || []).map(m => [m.id, m.name]));
+    const dayIndexMap = new Map((tr.days || []).map((d, i) => [d.id, i + 1]));
     recs = (tr.shopping || []).map(x => ({
       id: x.id || '',
       bought: Boolean(x.bought),
@@ -452,6 +453,7 @@ function shopXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export', expMet
       estPrice: x.estPrice || 0,
       estCur: (x.estCur || 'JPY').toUpperCase(),
       forWho: memberMap.get(x.forWho) || x.forWho || '',
+      dayNum: x.dayId ? (dayIndexMap.get(x.dayId) || '') : '',
       note: x.note || '',
       imgUrl: /^https?:\/\//i.test(x.imgUrl || '') ? x.imgUrl : ''
     }));
@@ -462,7 +464,7 @@ function shopXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export', expMet
   const totalRows = Math.max(recs.length + 100, 200);
   const last = dataStart + totalRows - 1;
 
-  [11, 22, 24, 28, 7, 12, 8, 13, 14, 14, 24, 24, 10, 3, 22, 9, 14].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+  [11, 22, 24, 28, 7, 12, 8, 13, 14, 14, 9, 24, 24, 10, 3, 22, 9, 14].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
   ws.getColumn(C_ID).hidden = true;
 
   const headers = [
@@ -476,6 +478,7 @@ function shopXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export', expMet
     zh ? '原幣小計' : 'Subtotal',
     zh ? `換算 (${cur})` : `Converted (${cur})`,
     zh ? '幫邊個買' : 'For',
+    zh ? '日數' : 'Day',
     zh ? '備註 / 規格' : 'Notes / Variant',
     zh ? '圖片連結' : 'Image URL',
     '_id'
@@ -487,7 +490,7 @@ function shopXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export', expMet
     cell.value = lbl;
     cell.fill = xlFill(fill);
     cell.font = xlFont({ bold: true, color: { argb: 'FFFFFFFF' } });
-    cell.alignment = { vertical: 'middle', horizontal: [C_QTY, C_PRICE, C_SUB, C_CONV].includes(ci) ? 'right' : [C_STAT, C_CUR].includes(ci) ? 'center' : 'left' };
+    cell.alignment = { vertical: 'middle', horizontal: [C_QTY, C_PRICE, C_SUB, C_CONV].includes(ci) ? 'right' : [C_STAT, C_CUR, C_DAY].includes(ci) ? 'center' : 'left' };
     cell.border = xlBorder();
   });
 
@@ -568,10 +571,11 @@ function shopXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export', expMet
       cell.alignment = {
         vertical: 'middle',
         wrapText: [C_NAME, C_JP, C_NOTE].includes(ci),
-        horizontal: [C_QTY, C_PRICE, C_SUB, C_CONV].includes(ci) ? 'right' : [C_STAT, C_CUR].includes(ci) ? 'center' : 'left'
+        horizontal: [C_QTY, C_PRICE, C_SUB, C_CONV].includes(ci) ? 'right' : [C_STAT, C_CUR, C_DAY].includes(ci) ? 'center' : 'left'
       };
     }
     ws.getCell(r, C_QTY).numFmt = '0';
+    ws.getCell(r, C_DAY).numFmt = '0';
     ws.getCell(r, C_PRICE).numFmt = '#,##0.##';
     ws.getCell(r, C_SUB).numFmt = '#,##0.##';
     ws.getCell(r, C_CONV).numFmt = curFmt;
@@ -596,6 +600,7 @@ function shopXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export', expMet
     if (rec.estPrice > 0) ws.getCell(r, C_PRICE).value = rec.estPrice;
     ws.getCell(r, C_CUR).value = rec.estCur || 'JPY';
     if (rec.forWho) ws.getCell(r, C_FOR).value = rec.forWho;
+    if (rec.dayNum) ws.getCell(r, C_DAY).value = rec.dayNum;
     if (rec.note) ws.getCell(r, C_NOTE).value = rec.note;
     if (rec.imgUrl) {
       ws.getCell(r, C_IMG).value = rec.imgUrl;

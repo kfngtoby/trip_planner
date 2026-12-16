@@ -544,15 +544,16 @@ async function runUnitTests() {
   assert.ok(wsExp.getCell('G202').value?.formula, '#17 Expenses must have at least 200 formula rows');
   assert.equal(wsExp.getCell(3, 21).value, 0.049, '#17 Default JPY rate must be 0.049');
 
-  // #18-#21: Shopping checks
+  // #18-#21: Shopping checks (+ Day link column K)
   assert.equal(wsShop.getCell('I1').value, '換算 (HKD)', '#18 Shopping must have Converted (HKD) column');
+  assert.equal(wsShop.getCell('K1').value, '日數', 'Shopping must include optional Day column for Days↔Shopping link');
   assert.equal(wsShop.getCell('H2').value, '—', '#18 Mixed-currency Subtotal row 2 must not sum raw currencies');
   assert.ok(wsShop.getCell('I3').value.formula.includes("'開支'!"), '#18 Shopping Converted must reference Expenses FX table');
-  assert.equal(wsShop.getCell('O10').value, '其他店舖', '#19 By-Store summary must include Other stores catch-all row');
+  assert.equal(wsShop.getCell('P10').value, '其他店舖', '#19 By-Store summary must include Other stores catch-all row');
   assert.ok(wsShop.dataValidations.model['G3:G202'] && wsShop.dataValidations.model['J3:J202'], '#20 Currency & For-whom dropdowns must exist');
   assert.ok(wsShop.getCell('I202').value?.formula, '#21 Shopping must have at least 200 formula rows');
 
-  // Round-trip sample workbook writeBuffer -> readGrid
+  // Round-trip sample workbook writeBuffer -> readGrid -> planShoppingImport dayId resolution
   const sampleWb = xlCtx.xlsxBuild(ExcelJS, trip13, new Date('2026-12-15T00:00:00Z'), 'sample');
   const buf = await sampleWb.xlsx.writeBuffer();
   const rItin = await xlCtx.xlsxReadGrid(ExcelJS, buf);
@@ -562,7 +563,10 @@ async function runUnitTests() {
   assert.ok(!rExp.grid[0].some(h => /^_h_/.test(h)), 'expXlsxReadGrid must exclude hidden _h_* helper columns');
   assert.equal(rExp.fxRates.JPY, 0.049, 'expXlsxReadGrid must read JPY 0.049 from FX box');
   assert.ok(rShop.length >= 5, 'shopXlsxReadGrid must round-trip sample shopping rows');
-  console.log('PASS: Master 3-Tab Excel Workbook 21-Bug Regression Suite (all 21 fixes + full ExcelJS round-trip verified)');
+  const shopDayPlan = shopImp.planShoppingImport(trip13, rShop, { zh: true });
+  assert.equal(shopDayPlan.rows[0].record.dayId, 'd1', 'Shopping Day 1 must resolve to trip13.days[0].id (d1)');
+  assert.equal(shopDayPlan.rows[2].record.dayId, 'd2', 'Shopping Day 2 must resolve to trip13.days[1].id (d2)');
+  console.log('PASS: Master 3-Tab Excel Workbook 21-Bug Regression Suite + Days↔Shopping Link Round-Trip');
 }
 
 /* ==========================================================================

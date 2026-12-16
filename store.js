@@ -415,6 +415,7 @@ function sanitizeTrip(tr) {
       estPrice: Number.isFinite(priceRaw) && priceRaw >= 0 ? priceRaw : 0,
       estCur: String(x.estCur || 'JPY').trim().toUpperCase().slice(0, 5) || 'JPY',
       forWho: String(x.forWho || '').trim().slice(0, 80),
+      dayId: String(x.dayId || '').trim().slice(0, 80),
       imgUrl,
       note: String(x.note || '').trim().slice(0, 400),
       bought: Boolean(x.bought),

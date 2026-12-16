@@ -1048,6 +1048,9 @@ window.renderMapTab = function() {
 function compactDayCard(tr, d, i, isOpen) {
   const color = DAY_COLORS[i % DAY_COLORS.length], spots = daySpots(tr, d), route = gmapsRouteUrl(spots);
   const isToday = d.date === todayIso(), zh = typeof language !== 'undefined' && language === 'zh';
+  const dayShop = (tr.shopping || []).filter(x => x.dayId === d.id);
+  const leftShop = dayShop.filter(x => !x.bought);
+  const sortedShop = [...dayShop].sort((a, b) => Number(a.bought) - Number(b.bought) || (b.created || 0) - (a.created || 0));
   const stopItems = d.items.length ? `<ol class="stops compact-stops">${d.items.map((it, ix) => {
     const s = it.spotId && tr.spots.find(x => x.id === it.spotId), k = stopCat(tr, it);
     const key = `${d.id}|${it.id}`;
@@ -1085,18 +1088,42 @@ function compactDayCard(tr, d, i, isOpen) {
     </li>`;
   }).join('')}</ol>` : `<p class="muted">${t('No stops yet')}</p>`;
 
+  const dayShopHtml = sortedShop.length ? `
+    <div class="day-shop-box">
+      <div class="day-shop-head">
+        <span>🛍️ ${zh ? `當日必買 (${leftShop.length} 待買)` : `Shopping (${leftShop.length} left)`}</span>
+        <button type="button" class="text-btn" data-day-shop-all="${esc(d.id)}">${zh ? '購物清單 →' : 'Open list →'}</button>
+      </div>
+      <ul class="day-shop-list">${sortedShop.map(it => `
+        <li class="day-shop-row ${it.bought ? 'is-bought' : ''}">
+          <button type="button" class="day-shop-chk ${it.bought ? 'is-on' : ''}" data-day-shop-buy="${esc(it.id)}" aria-pressed="${it.bought}" aria-label="${it.bought ? (zh ? '取消已買' : 'Mark unbought') : (zh ? '標記已買' : 'Mark bought')}">${it.bought ? '✓' : ''}</button>
+          <button type="button" class="day-shop-open" data-day-shop-open="${esc(it.id)}">
+            <span class="day-shop-name user-text">${esc(it.name)}</span>
+            ${it.store ? `<small class="day-shop-store">${esc(it.store)}</small>` : ''}
+          </button>
+          ${it.qty > 1 ? `<span class="day-shop-qty">×${it.qty}</span>` : ''}
+        </li>`).join('')}
+      </ul>
+    </div>` : '';
+
+  const shopBadge = dayShop.length
+    ? ` · <span class="day-shop-pill">🛍️ ${leftShop.length ? `${leftShop.length}/${dayShop.length}` : '✓'}</span>`
+    : '';
+
   return `<section class="day compact-day ${isOpen ? 'open' : ''}" id="day-${esc(d.id)}" style="--c:${color}">
     <div class="day-bar"><button class="day-head" data-toggle-day="${esc(d.id)}" aria-expanded="${isOpen}" aria-controls="body-${esc(d.id)}">
       <span class="day-num"><span>${zh ? `第 ${i + 1} 天` : `Day ${i + 1}`}</span><small>${esc(fmtDate(d.date))}</small></span>
       <span class="day-sum"><strong class="user-text">${esc(L(d, 'title') || L(d, 'place') || '—')}</strong>
-        <small>${d.place && d.title ? `<span class="user-text">${esc(L(d, 'place'))}</span> · ` : ''}${d.items.length}\u00A0<span>${t('stops')}</span>${dayStats(tr, d)}${isToday ? ' · <b class="today">●</b>' : ''}</small></span>
+        <small>${d.place && d.title ? `<span class="user-text">${esc(L(d, 'place'))}</span> · ` : ''}${d.items.length}\u00A0<span>${t('stops')}</span>${dayStats(tr, d)}${shopBadge}${isToday ? ' · <b class="today">●</b>' : ''}</small></span>
       <span class="chev" aria-hidden="true"></span>
     </button>
     <span class="day-icons"><button type="button" class="icon-btn" data-edit-day="${esc(d.id)}" aria-label="${t('Edit day')}" title="${t('Edit day')}">${PEN}</button></span></div>
     <div class="day-body" id="body-${esc(d.id)}" ${isOpen ? '' : 'hidden'}>
       ${stopItems}
+      ${dayShopHtml}
       <div class="day-actions compact-day-actions">
         <button data-add-item="${esc(d.id)}" class="primary">+ ${t('Stop')}</button>
+        <button type="button" data-add-day-shop="${esc(d.id)}">+ 🛍️ ${zh ? '必買' : 'Buy'}</button>
         ${route ? `<a class="btn" target="_blank" rel="noopener" href="${esc(route)}">${t('Route')}</a>` : ''}
         ${d.items.length > 1 ? `<button data-sort="${esc(d.id)}">${t('Sort')}</button>` : ''}
       </div>
@@ -1105,6 +1132,13 @@ function compactDayCard(tr, d, i, isOpen) {
 
 /* 9. Dirty-flagged persistent tab panels + bottom-edge header pull-tab + compact Days tab wiring. */
 let mountedTripId = null, mountedTabs = { map: false, days: false, expenses: false };
+window.__tpFocusDay = (trId, dayId) => {
+  if (!dayId) return;
+  daysFilter = dayId;
+  if (typeof openSet === 'function') openSet().add(dayId);
+  if (typeof go === 'function') go(`#/trip/${trId}/days`);
+  else if (typeof renderDaysTab === 'function') renderDaysTab();
+};
 window.destroyMap = function(force = false) {
   if (!force && mountedTripId && $('#trip-panels')) {
     const [, view, id] = location.hash.split('/');
@@ -1126,8 +1160,62 @@ window.destroyMap = function(force = false) {
 window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTab(); }, { passive: true });
 
 (function installTripPanelsAndCompactDays() {
-  /* Direct DOM stop expand/collapse (< 1ms, zero re-render; ignored right after a long-press drag) */
+  /* Direct DOM stop expand/collapse + Day Shopping checklist actions */
   document.addEventListener('click', e => {
+    const addShopBtn = e.target.closest?.('[data-add-day-shop]');
+    if (addShopBtn) {
+      e.stopImmediatePropagation();
+      const tr = trip();
+      if (tr && typeof window.__tpOpenShopFormForDay === 'function') {
+        window.__tpOpenShopFormForDay(tr, addShopBtn.dataset.addDayShop);
+      }
+      return;
+    }
+
+    const allShopBtn = e.target.closest?.('[data-day-shop-all]');
+    if (allShopBtn) {
+      e.stopImmediatePropagation();
+      const tr = trip();
+      if (tr && typeof window.__tpJumpToShopDay === 'function') {
+        window.__tpJumpToShopDay(tr, allShopBtn.dataset.dayShopAll);
+      }
+      return;
+    }
+
+    const buyBtn = e.target.closest?.('[data-day-shop-buy]');
+    if (buyBtn) {
+      e.stopImmediatePropagation();
+      const tr = trip();
+      if (!tr || (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr))) return;
+      const it = (tr.shopping || []).find(x => x.id === buyBtn.dataset.dayShopBuy);
+      if (it) {
+        it.bought = !it.bought;
+        it.updatedAt = Date.now();
+        tr.updatedAt = Date.now();
+        if (tr._vaultId && window.__tpVault?.persist) window.__tpVault.persist(tr);
+        saveDb();
+        window.haptic?.();
+        renderDaysTab();
+        window.renderShoppingTab?.();
+      }
+      return;
+    }
+
+    const openShopBtn = e.target.closest?.('[data-day-shop-open]');
+    if (openShopBtn) {
+      e.stopImmediatePropagation();
+      const tr = trip();
+      const it = (tr?.shopping || []).find(x => x.id === openShopBtn.dataset.dayShopOpen);
+      if (it) {
+        if ((it.jpName || it.imgUrl) && typeof window.__tpOpenStaffCard === 'function') {
+          window.__tpOpenStaffCard(it);
+        } else if (typeof window.__tpJumpToShopDay === 'function') {
+          window.__tpJumpToShopDay(tr, it.dayId || 'all');
+        }
+      }
+      return;
+    }
+
     const btn = e.target.closest?.('[data-toggle-stop]');
     if (!btn) return;
     e.stopImmediatePropagation();

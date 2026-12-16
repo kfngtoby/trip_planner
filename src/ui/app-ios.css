@@ -5230,16 +5230,138 @@ dialog.tp-vault-dialog {
 .shop-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .shop-main strong { font-size: 14px; font-weight: 600; color: var(--ink); line-height: 1.3; overflow-wrap: anywhere; }
 .shop-jp { font-size: 12px; color: var(--muted); line-height: 1.25; overflow-wrap: anywhere; }
+.shop-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+}
 .shop-who-tag {
   display: inline-flex;
   width: fit-content;
-  margin-top: 2px;
   padding: 1px 7px;
   border-radius: var(--r-pill, 999px);
   background: var(--bg);
   color: var(--muted);
   font-size: 11px;
   font-weight: 600;
+}
+.shop-day-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 20px;
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill, 999px);
+  background: var(--surface);
+  color: var(--accent, #099250);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.shop-day-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--accent, #099250);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+.day-shop-pill {
+  color: var(--accent, #099250);
+  font-weight: 600;
+}
+.day-shop-box {
+  margin: 10px 0 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+.day-shop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.day-shop-head .text-btn {
+  font-size: 12px;
+  padding: 2px 4px;
+  min-height: 24px;
+}
+.day-shop-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.day-shop-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 2px;
+}
+.day-shop-row.is-bought .day-shop-name {
+  text-decoration: line-through;
+  opacity: 0.5;
+}
+.day-shop-chk {
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid var(--line-strong, #cbd5e1);
+  background: transparent;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.day-shop-chk.is-on {
+  background: #10b981;
+  border-color: #10b981;
+}
+.day-shop-open {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  cursor: pointer;
+  color: var(--ink);
+}
+.day-shop-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.day-shop-store {
+  font-size: 11px;
+  color: var(--muted);
+}
+.day-shop-qty {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  flex: none;
 }
 .shop-right {
   display: grid;
