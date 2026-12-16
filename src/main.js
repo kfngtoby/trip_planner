@@ -107,6 +107,30 @@ if (typeof window !== 'undefined') {
   window.initReceiptScan = lazyOcr('initReceiptScan');
   window.wireLocate = lazyOcr('wireLocate');
 
+  // Ensure Clear all entries also clears trip.shopping[] (with deletedIds tombstones for cloud sync)
+  if (typeof window.undoToast === 'function') {
+    const origUndoToast = window.undoToast;
+    window.undoToast = function patchedUndoToast(msg, snap, ...rest) {
+      if (msg === 'Cleared all entries') {
+        const tr = typeof window.trip === 'function' ? window.trip() : null;
+        if (tr) {
+          if (Array.isArray(tr.shopping) && tr.shopping.length) {
+            if (!tr.deletedIds || typeof tr.deletedIds !== 'object') tr.deletedIds = {};
+            const delAt = Date.now();
+            tr.shopping.forEach((it) => { if (it?.id) tr.deletedIds[it.id] = delAt; });
+          }
+          tr.shopping = [];
+          tr._clearedEntries = true;
+          tr.updatedAt = Date.now();
+          if (tr._vaultId && window.__tpVault?.persist) window.__tpVault.persist(tr);
+          if (typeof window.saveDb === 'function') window.saveDb();
+          if (typeof window.renderShoppingTab === 'function') window.renderShoppingTab();
+        }
+      }
+      return origUndoToast.call(this, msg, snap, ...rest);
+    };
+  }
+
   // If initial URL opens directly on Expenses or Shop tab, render once the chunk resolves
   if ((window.location.hash || '').endsWith('/expenses')) {
     window.__tpEnsureLegacyExpenses().then(() => {
