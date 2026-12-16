@@ -1,4 +1,4 @@
-/* Collapsible 購物清單 (Shopping List) + Days & Shopping scroll preservation:
+/* Collapsible 購物清單 (Shopping List) + Days scroll preservation:
    1. Days tab (#panel-days / #view): single top-level crisp SVG collapse arrow on each day's 購物清單 header
    2. Shopping tab (main[data-panel="shop"]): Days-tab-standard .toolbar + .text-btn "收起全部 / 展開全部" + per-group collapse
    3. Preserves Days tab scroll position across tab switches (guards against route()'s scrollTo(0,0) and horizontal day-pill scrolls) */
@@ -162,9 +162,10 @@ function enhanceShoppingTabGroups() {
     const set = loadCollapsed();
     const allCollapsed = keys.every((k) => set.has(`shop:${k}`));
     const zh = isZhLang();
-    btn.textContent = allCollapsed
+    const label = allCollapsed
       ? (zh ? '展開全部' : 'Expand all')
       : (zh ? '收起全部' : 'Collapse all');
+    if (btn.textContent !== label) btn.textContent = label;
   };
 
   groups.forEach((grp, i) => {
@@ -265,13 +266,31 @@ function enhanceShoppingCollapsibles() {
   enhanceShoppingTabGroups();
 }
 
+let rafId = 0;
 function boot() {
   installDaysScrollMemory();
   const app = document.getElementById('app') || document.body;
   if (!app) return;
-  const obs = new MutationObserver(() => enhanceShoppingCollapsibles());
-  obs.observe(app, { childList: true, subtree: true });
-  enhanceShoppingCollapsibles();
+
+  const obs = new MutationObserver(() => {
+    if (rafId) return;
+    rafId = requestAnimationFrame(() => {
+      rafId = 0;
+      obs.disconnect();
+      try {
+        enhanceShoppingCollapsibles();
+      } finally {
+        obs.observe(app, { childList: true, subtree: true });
+      }
+    });
+  });
+
+  obs.disconnect();
+  try {
+    enhanceShoppingCollapsibles();
+  } finally {
+    obs.observe(app, { childList: true, subtree: true });
+  }
 }
 
 if (typeof window !== 'undefined') {
