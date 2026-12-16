@@ -4,6 +4,7 @@
    3. Preserves Days tab scroll position across tab switches (guards against route()'s scrollTo(0,0) and horizontal day-pill scrolls) */
 
 import './day-store-chips.js';
+import './shop-day-memory.js';
 
 const STORAGE_KEY = 'tp_shop_collapsed_v1';
 const DAYS_SCROLL_KEY = 'tp_days_scroll_v1';
