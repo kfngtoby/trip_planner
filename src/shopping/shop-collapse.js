@@ -1,6 +1,15 @@
-/* Collapsible 購物清單 (Shopping List) — top-level container only per Day / Group */
+/* Collapsible 購物清單 (Shopping List) + Days tab scroll preservation:
+   1. Days tab (#panel-days / #view): single top-level collapse arrow on each day's 購物清單 header
+   2. Shopping tab (main[data-panel="shop"]): Days-tab-style .text-btn "Collapse all / Expand all" button + per-group toggle
+   3. Preserve Days tab scroll position when switching tabs so returning to Days does not jump back to Day 1 */
 
 const STORAGE_KEY = 'tp_shop_collapsed_v1';
+const DAYS_SCROLL_KEY = 'tp_days_scroll_v1';
+
+function isZhLang() {
+  return (typeof window !== 'undefined' && window.language === 'zh') ||
+    (typeof localStorage !== 'undefined' && localStorage.getItem('tp_lang') === 'zh');
+}
 
 function loadCollapsed() {
   try {
@@ -37,6 +46,10 @@ function ensureCollapseStyles() {
     }
     .tp-shop-is-collapsed > .tp-shop-coll-head .tp-shop-coll-btn svg { transform: rotate(-90deg); }
     .tp-shop-is-collapsed > :not(.tp-shop-coll-head) { display: none !important; }
+    .tp-shop-toolbar {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; margin: 6px 0 8px; padding: 0 2px;
+    }
   `;
   document.head.appendChild(style);
 }
@@ -57,7 +70,7 @@ function makeChevronSvg() {
   return svg;
 }
 
-function wireCollapsibleBox(box, key) {
+function wireCollapsibleBox(box, key, onChange) {
   if (!box || box.dataset.tpShopCollWired === key) return;
   const head = box.firstElementChild;
   if (!head || box.children.length < 2) return;
@@ -76,12 +89,11 @@ function wireCollapsibleBox(box, key) {
     titleTarget.appendChild(btn);
   }
 
-  const collapsed = loadCollapsed();
   const applyState = (isCollapsed) => {
     box.classList.toggle('tp-shop-is-collapsed', isCollapsed);
     btn.setAttribute('aria-expanded', String(!isCollapsed));
   };
-  applyState(collapsed.has(key));
+  applyState(loadCollapsed().has(key));
 
   const toggle = () => {
     const set = loadCollapsed();
@@ -90,6 +102,7 @@ function wireCollapsibleBox(box, key) {
     else set.delete(key);
     saveCollapsed(set);
     applyState(next);
+    onChange?.();
   };
 
   btn.addEventListener('click', (ev) => {
@@ -107,18 +120,18 @@ function keepOutermostOnly(elements) {
   return arr.filter((el) => !arr.some((other) => other !== el && other.contains(el)));
 }
 
-function enhanceShoppingCollapsibles() {
-  ensureCollapseStyles();
+function enhanceDaysShoppingBlocks() {
+  const daysRoots = document.querySelectorAll('#panel-days, #view.view-days, .view-days, #view');
+  if (!daysRoots.length) return;
 
-  // 1) Days tab (#view): only the outermost 購物清單 container per day (never individual items)
-  const root = document.getElementById('view') || document.getElementById('app') || document.body;
-  if (root) {
+  daysRoots.forEach((root) => {
+    if (root.closest('main[data-panel="shop"]')) return;
     const candidates = new Set([
       ...root.querySelectorAll('.day-shop, .day-shopping, [data-day-shop]')
     ]);
     root.querySelectorAll('section, div').forEach((el) => {
       if (el.children.length < 2) return;
-      if (el.closest('li')) return;
+      if (el.closest('li') || el.closest('.shop-shell')) return;
       const headTxt = (el.firstElementChild?.textContent || '').trim();
       if (/^(🛍️?\s*)?(購物清單|必買|Shopping\s*list|To\s*buy)/i.test(headTxt)) {
         candidates.add(el);
@@ -127,22 +140,122 @@ function enhanceShoppingCollapsibles() {
     const topLevelBoxes = keepOutermostOnly(candidates);
     let idx = 0;
     topLevelBoxes.forEach((box) => {
-      if (box.closest('.shop-shell')) return;
       const dayEl = box.closest('[id^="day-"], [data-day-id], .day');
       const dayKey = dayEl?.dataset?.dayId || dayEl?.id || `day-${idx++}`;
       wireCollapsibleBox(box, `days:${dayKey}`);
     });
-  }
+  });
+}
 
-  // 2) Shopping tab: only top-level Day / Store group headers
+function enhanceShoppingTabGroups() {
   const shopPanel = document.querySelector('main[data-panel="shop"]');
-  if (shopPanel) {
-    const groups = keepOutermostOnly(shopPanel.querySelectorAll('.shop-group, section.shop-sec'));
-    groups.forEach((grp, i) => {
-      const key = grp.dataset.shopGroup || grp.firstElementChild?.textContent?.trim() || `grp-${i}`;
-      wireCollapsibleBox(grp, `shop:${key}`);
+  if (!shopPanel) return;
+
+  const groups = keepOutermostOnly(shopPanel.querySelectorAll('.shop-group, section.shop-sec'));
+  if (!groups.length) return;
+
+  const keys = groups.map((grp, i) => grp.dataset.shopGroup || grp.firstElementChild?.textContent?.trim() || `grp-${i}`);
+
+  const syncToggleAllLabel = () => {
+    const btn = shopPanel.querySelector('#tp-shop-toggle-all');
+    if (!btn) return;
+    const set = loadCollapsed();
+    const allCollapsed = keys.every((k) => set.has(`shop:${k}`));
+    const zh = isZhLang();
+    btn.textContent = allCollapsed
+      ? (zh ? '展開全部' : 'Expand all')
+      : (zh ? '收起全部' : 'Collapse all');
+  };
+
+  groups.forEach((grp, i) => {
+    wireCollapsibleBox(grp, `shop:${keys[i]}`, syncToggleAllLabel);
+  });
+
+  const viewSeg = shopPanel.querySelector('.shop-view-seg');
+  if (viewSeg && !shopPanel.querySelector('#tp-shop-toggle-all')) {
+    const toolbar = document.createElement('div');
+    toolbar.className = 'toolbar tp-shop-toolbar';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'tp-shop-toggle-all';
+    btn.className = 'text-btn';
+    btn.addEventListener('click', () => {
+      const set = loadCollapsed();
+      const allCollapsed = keys.every((k) => set.has(`shop:${k}`));
+      const next = !allCollapsed;
+      keys.forEach((k, i) => {
+        const fullKey = `shop:${k}`;
+        if (next) set.add(fullKey);
+        else set.delete(fullKey);
+        groups[i].classList.toggle('tp-shop-is-collapsed', next);
+        const chevBtn = groups[i].querySelector('.tp-shop-coll-btn');
+        if (chevBtn) chevBtn.setAttribute('aria-expanded', String(!next));
+      });
+      saveCollapsed(set);
+      syncToggleAllLabel();
     });
+    toolbar.appendChild(btn);
+    viewSeg.insertAdjacentElement('afterend', toolbar);
   }
+  syncToggleAllLabel();
+}
+
+/* Preserve Days tab scroll position across tab switches (prevents jumping back to Day 1) */
+function installDaysScrollMemory() {
+  if (window.__tpDaysScrollWired) return;
+  window.__tpDaysScrollWired = true;
+
+  let lastTripId = '';
+  let lastTab = '';
+
+  const saveDaysScroll = (tripId) => {
+    if (!tripId) return;
+    const panel = document.getElementById('panel-days') || document.getElementById('view');
+    const panelTop = panel ? panel.scrollTop : 0;
+    const winTop = window.scrollY || 0;
+    try {
+      sessionStorage.setItem(`${DAYS_SCROLL_KEY}:${tripId}`, JSON.stringify({ panelTop, winTop }));
+    } catch {}
+  };
+
+  const restoreDaysScroll = (tripId) => {
+    if (!tripId) return;
+    let saved = null;
+    try {
+      saved = JSON.parse(sessionStorage.getItem(`${DAYS_SCROLL_KEY}:${tripId}`) || 'null');
+    } catch {}
+    if (!saved) return;
+    requestAnimationFrame(() => {
+      const panel = document.getElementById('panel-days') || document.getElementById('view');
+      if (panel && saved.panelTop > 0) panel.scrollTop = saved.panelTop;
+      if (saved.winTop > 0) window.scrollTo(0, saved.winTop);
+    });
+  };
+
+  const trackScroll = () => {
+    const [, view, id, tab] = (location.hash || '').split('/');
+    if (view === 'trip' && id && tab === 'days') saveDaysScroll(id);
+  };
+  window.addEventListener('scroll', trackScroll, { passive: true, capture: true });
+
+  window.addEventListener('tp:route-change', (ev) => {
+    const detail = ev.detail || {};
+    const { tripId, tab } = detail;
+    if (lastTab === 'days' && lastTripId && (tab !== 'days' || tripId !== lastTripId)) {
+      saveDaysScroll(lastTripId);
+    }
+    if (tab === 'days' && tripId) {
+      restoreDaysScroll(tripId);
+    }
+    lastTripId = tripId || '';
+    lastTab = tab || '';
+  });
+}
+
+function enhanceShoppingCollapsibles() {
+  ensureCollapseStyles();
+  enhanceDaysShoppingBlocks();
+  enhanceShoppingTabGroups();
 }
 
 let rafId = 0;
@@ -155,6 +268,7 @@ function scheduleEnhance() {
 }
 
 function boot() {
+  installDaysScrollMemory();
   const app = document.getElementById('app') || document.body;
   if (!app) return;
   const obs = new MutationObserver(scheduleEnhance);
