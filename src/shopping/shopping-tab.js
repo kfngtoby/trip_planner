@@ -471,10 +471,7 @@ export function renderShoppingTab() {
           </div>
           ${allItems.length ? `<small class="shop-hero-prog">${zh ? `已買 ${boughtCount} / ${allItems.length} 件` : `${boughtCount} of ${allItems.length} bought`}</small>` : ''}
         </div>
-        <div class="shop-hero-btns">
-          <button type="button" class="shop-io-btn" id="shop-io-btn" aria-label="${zh ? '匯入 / 匯出 Excel' : 'Import / Export Excel'}" title="${zh ? '從 Excel 匯入或匯出購物清單' : 'Import or export Shopping Excel'}">Excel</button>
-          <button type="button" class="primary shop-add-btn" id="shop-add-btn">+ ${zh ? '新增' : 'Add'}</button>
-        </div>
+        <button type="button" class="primary shop-add-btn" id="shop-add-btn">+ ${zh ? '新增' : 'Add'}</button>
       </section>
 
       ${allItems.length ? `
@@ -506,9 +503,6 @@ export function renderShoppingTab() {
 
   host.querySelector('#shop-add-btn')?.addEventListener('click', () => openShopItemForm(tr));
   host.querySelector('#shop-empty-add')?.addEventListener('click', () => openShopItemForm(tr));
-  host.querySelector('#shop-io-btn')?.addEventListener('click', () => {
-    if (typeof window.tripXlsxImportSheet === 'function') return window.tripXlsxImportSheet(tr);
-  });
 
   host.onclick = e => {
     const storeBtn = e.target.closest('[data-shop-store]');

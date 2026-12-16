@@ -1189,13 +1189,6 @@ async function shopXlsxReadGrid(ExcelJS, buf) {
   return grid;
 }
 
-async function shopXlsxReadFile(f) {
-  if (f.size > 8e6) throw Error('File is too large.');
-  await xlsxLoad();
-  return shopXlsxReadGrid(window.ExcelJS, await f.arrayBuffer());
-}
-window.shopXlsxReadFile = shopXlsxReadFile;
-
 async function masterXlsxReadFile(f) {
   if (f.size > 8e6) throw Error('File is too large.');
   await xlsxLoad();
