@@ -74,7 +74,8 @@ const PATCHABLE_GLOBALS = new Set([
   'renderDaysTab',
   'tripForm',
   'tripMenu',
-  'importTrip'
+  'importTrip',
+  'undoToast'
 ]);
 
 const PATCHABLE_DECL_RE = new RegExp(
