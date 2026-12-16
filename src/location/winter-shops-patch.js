@@ -134,6 +134,8 @@ function isWinterTrip(tr) {
 function applyWinterShopsPatch() {
   const tr = typeof window.trip === 'function' ? window.trip() : null;
   if (!tr || !Array.isArray(tr.spots) || !isWinterTrip(tr)) return;
+  const isClearedTrip = tr.spots.length === 0 && tr.days.every((d) => !(d.items && d.items.length));
+  if (tr._clearedEntries || isClearedTrip) return;
   const existing = new Set(tr.spots.map((s) => s.id));
   let added = 0;
   WINTER_SHOP_SPOTS.forEach((spot) => {
