@@ -79,32 +79,80 @@ function xlsxHeadRow(ws, row, labels, firstCol = 1, fillOf = () => XL.green) {
 const VISIBLE_INPUT_COLS = new Set(['Day', 'Time', 'Stop', 'Location', 'Notes']);
 const REQUIRED_INPUT_COLS = new Set(['Day', 'Stop']);
 
-const ITIN_CAT_ZH_MAP = { sights: '景點', eat: '餐飲', shop: '購物', stay: '住宿', transit: '交通', relax: '放鬆' };
-const ITIN_CAT_EN_MAP = { sights: 'Sights', eat: 'Eat', shop: 'Shop', stay: 'Stay', transit: 'Transit', relax: 'Relax' };
+const ITIN_CAT_ZH_MAP = {
+  flight: '航班',
+  train: '鐵路 / 新幹線',
+  transfer: '交通接駁',
+  base: '住宿',
+  food: '餐飲',
+  sights: '景點',
+  activity: '活動 / 門票',
+  shopping: '購物',
+  fashion: '服飾 / 美妝',
+  pokemon: '動漫 / 卡牌',
+  slowpoke: '主題巡禮',
+  free: '自由 / 放鬆',
+  other: '其他'
+};
+const ITIN_CAT_EN_MAP = {
+  flight: 'Flight',
+  train: 'Train',
+  transfer: 'Transfer',
+  base: 'Hotel & stay',
+  food: 'Food & drink',
+  sights: 'Sights & culture',
+  activity: 'Activity & tour',
+  shopping: 'Shopping',
+  fashion: 'Fashion & cosmetics',
+  pokemon: 'Hobby & collectibles',
+  slowpoke: 'Special interest',
+  free: 'Free time',
+  other: 'Other'
+};
+const ITIN_LEGACY_KEY_MAP = { eat: 'food', shop: 'shopping', stay: 'base', transit: 'transfer', relax: 'free' };
+
+function xlsxNormItinCatKey(raw) {
+  const k = String(raw || '').trim();
+  if (!k) return 'sights';
+  const low = k.toLowerCase();
+  if (ITIN_CAT_ZH_MAP[low]) return low;
+  if (ITIN_LEGACY_KEY_MAP[low]) return ITIN_LEGACY_KEY_MAP[low];
+  if (typeof catFromText === 'function') {
+    const hit = catFromText(k);
+    if (hit && ITIN_CAT_ZH_MAP[hit]) return hit;
+  }
+  const byLbl = Object.keys(ITIN_CAT_ZH_MAP).find(key =>
+    ITIN_CAT_ZH_MAP[key].toLowerCase() === low || ITIN_CAT_EN_MAP[key].toLowerCase() === low
+  );
+  return byLbl || 'sights';
+}
 
 function xlsxItinRecords(tr, sample = false, blank = false) {
   const zh = xlsxIsZh();
-  const catLbl = k => (zh ? (ITIN_CAT_ZH_MAP[k] || '景點') : (ITIN_CAT_EN_MAP[k] || 'Sights'));
+  const catLbl = k => {
+    const key = xlsxNormItinCatKey(k);
+    return zh ? (ITIN_CAT_ZH_MAP[key] || '景點') : (ITIN_CAT_EN_MAP[key] || 'Sights & culture');
+  };
   if (sample) {
     return [
-      { id: '', day: 1, time: '09:30', title: zh ? '淺草寺與仲見世通' : 'Senso-ji Temple', place: zh ? '淺草寺 東京' : 'Senso-ji Temple, Tokyo', gUrl: 'https://www.google.com/maps/place/Senso-ji/@35.714765,139.796655,17z/data=!3m1!4b1!4m6!3m5!1s0x0:0x0!8m2!3d35.714765!4d139.796655', cat: catLbl('sights'), note: zh ? '早點去避開人潮' : 'Go early to beat crowds' },
-      { id: '', day: 1, time: '12:30', title: zh ? '一蘭拉麵 淺草店' : 'Ichiran Ramen Asakusa', place: zh ? '一蘭拉麵 淺草' : 'Ichiran Asakusa', gUrl: '', cat: catLbl('eat'), note: zh ? '無需貼連結也可自動定位' : 'Auto-locates even without a link' },
-      { id: '', day: 1, time: '17:00', title: zh ? 'Shibuya Sky 展望台' : 'Shibuya Sky', place: 'Shibuya Sky', gUrl: 'https://maps.apple.com/?ll=35.658462,139.702247&q=Shibuya+Sky', cat: catLbl('sights'), note: zh ? '已預約日落時段' : 'Sunset slot booked' },
-      { id: '', day: 2, time: '10:00', title: zh ? '明治神宮' : 'Meiji Jingu Shrine', place: zh ? '明治神宮' : 'Meiji Jingu, Tokyo', gUrl: '', cat: catLbl('sights'), note: '' },
-      { id: '', day: 2, time: '14:00', title: zh ? '表參道逛街 & 咖啡' : 'Omotesando shopping & cafe', place: zh ? '表參道' : 'Omotesando', gUrl: '', cat: catLbl('shop'), note: '' }
+      { id: '', day: 1, time: '09:30', title: zh ? '淺草寺與仲見世通' : 'Senso-ji Temple', place: zh ? '淺草寺 東京' : 'Senso-ji Temple, Tokyo', gUrl: 'https://www.google.com/maps/place/Senso-ji/@35.714765,139.796655,17z/data=!3m1!4b1!4m6!3m5!1s0x0:0x0!8m2!3d35.714765!4d139.796655', coords: '35.714765, 139.796655', cat: catLbl('sights'), note: zh ? '早點去避開人潮' : 'Go early to beat crowds' },
+      { id: '', day: 1, time: '12:30', title: zh ? '一蘭拉麵 淺草店' : 'Ichiran Ramen Asakusa', place: zh ? '一蘭拉麵 淺草' : 'Ichiran Asakusa', gUrl: '', coords: '', cat: catLbl('food'), note: zh ? '無需貼連結也可自動定位' : 'Auto-locates even without a link' },
+      { id: '', day: 1, time: '17:00', title: zh ? 'Shibuya Sky 展望台' : 'Shibuya Sky', place: 'Shibuya Sky', gUrl: 'https://maps.apple.com/?ll=35.658462,139.702247&q=Shibuya+Sky', coords: '35.658462, 139.702247', cat: catLbl('sights'), note: zh ? '已預約日落時段' : 'Sunset slot booked' },
+      { id: '', day: 2, time: '10:00', title: zh ? '明治神宮' : 'Meiji Jingu Shrine', place: zh ? '明治神宮' : 'Meiji Jingu, Tokyo', gUrl: '', coords: '35.676398, 139.699326', cat: catLbl('sights'), note: '' },
+      { id: '', day: 2, time: '14:00', title: zh ? '表參道逛街 & 咖啡' : 'Omotesando shopping & cafe', place: zh ? '表參道' : 'Omotesando', gUrl: '', coords: '', cat: catLbl('shopping'), note: '' }
     ];
   }
-  if (blank) {
-    const days = tr.days.length ? tr.days : [{ date: todayIso() }];
-    return days.flatMap((d, i) => Array.from({ length: 4 }, () => ({ id: '', day: i + 1, blank: true })));
-  }
+  // Bug #1 fix: Blank template MUST NOT pre-fill Day numbers in empty rows
+  if (blank) return [];
+
   const spotMap = new Map((tr.spots || []).map(s => [s.id, s]));
   const out = [];
   (tr.days || []).forEach((d, di) => {
     (d.items || []).forEach(it => {
       const sp = it.spotId ? spotMap.get(it.spotId) : null;
       const hasLL = sp && Number.isFinite(sp.lat) && Number.isFinite(sp.lon);
-      const gUrl = sp?.gmaps || (hasLL ? `https://www.google.com/maps/search/?api=1&query=${sp.lat},${sp.lon}` : '');
+      const gUrl = sp?.gmaps || '';
+      const coords = hasLL ? `${Number(sp.lat).toFixed(6)}, ${Number(sp.lon).toFixed(6)}` : '';
       out.push({
         id: it.id || '',
         day: di + 1,
@@ -112,6 +160,7 @@ function xlsxItinRecords(tr, sample = false, blank = false) {
         title: it.title || '',
         place: sp?.name || '',
         gUrl,
+        coords,
         cat: catLbl(it.cat || sp?.cat || 'sights'),
         note: it.note || ''
       });
@@ -120,9 +169,10 @@ function xlsxItinRecords(tr, sample = false, blank = false) {
   return out;
 }
 
-/* Google-Sheets-first 2-Tab Bilingual Workbook:
-   Tab 1: 行程 / Itinerary (Row 1 headers, Row 2 frozen totals, visible Map Link, auto Map Preview HYPERLINK, hidden _id, right-side Trip Setup/By Day/Categories)
-   Tab 2: 開支 / Expenses (same Google-Sheets-first layout via expXlsxPopulateSheet) */
+/* Google-Sheets-first 3-Tab Bilingual Workbook:
+   Tab 1: 行程 / Itinerary (Row 1 headers, Row 2 frozen totals, Map Link + Coordinates, http-validated Map Preview, hidden _id, right-side Trip Setup / dynamic By Day / 13 Canonical Categories)
+   Tab 2: 開支 / Expenses (Google-Sheets-first layout via expXlsxPopulateSheet)
+   Tab 3: 購物清單 / Shopping (Japan-ready bilingual layout with live FX conversion referencing Expenses FX table) */
 function xlsxBuild(ExcelJS, tr, now = new Date(), mode = 'export') {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Trips';
@@ -141,15 +191,17 @@ function xlsxBuild(ExcelJS, tr, now = new Date(), mode = 'export') {
   });
   ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
 
-  const C_DAY = 1, C_DATE = 2, C_TIME = 3, C_STOP = 4, C_LOC = 5, C_LINK = 6, C_CAT = 7, C_NOTE = 8, C_PREV = 9, C_ID = 10;
-  const C_HELP = 12; // 1 spacer col (11) before right-side helper panel
+  // Bug #6 fix: Add dedicated visible Coordinates column right after Map link
+  const C_DAY = 1, C_DATE = 2, C_TIME = 3, C_STOP = 4, C_LOC = 5, C_LINK = 6, C_COORDS = 7, C_CAT = 8, C_NOTE = 9, C_PREV = 10, C_ID = 11;
+  const C_HELP = 13; // 1 spacer col (12) before right-side helper panel
   const hL0 = expXlsxColLetter(C_HELP), hL1 = expXlsxColLetter(C_HELP + 1);
 
   const dataStart = 3;
-  const totalRows = Math.max(recs.length + (blank || sample ? 30 : 20), 40);
+  // Bug #3 fix: 300 rows minimum (or recs.length + 100) so 201+ stops fit easily with all formula ranges aligned
+  const totalRows = Math.max(recs.length + 100, 300);
   const last = dataStart + totalRows - 1;
 
-  [8, 13, 9, 26, 22, 26, 11, 28, 12, 10, 3, 15, 18].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+  [8, 13, 9, 26, 22, 26, 21, 16, 28, 12, 10, 3, 16, 18].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
   ws.getColumn(C_ID).hidden = true;
 
   // Row 1: Clean Bilingual Headers
@@ -160,6 +212,7 @@ function xlsxBuild(ExcelJS, tr, now = new Date(), mode = 'export') {
     zh ? '行程' : 'Stop',
     zh ? '地點' : 'Location',
     zh ? '地圖連結 (選填)' : 'Map link (opt.)',
+    zh ? '座標 (選填)' : 'Coordinates (opt.)',
     zh ? '類別' : 'Type',
     zh ? '備註' : 'Notes',
     zh ? '地圖預覽' : 'Map preview',
@@ -168,7 +221,7 @@ function xlsxBuild(ExcelJS, tr, now = new Date(), mode = 'export') {
   ws.getRow(1).height = 24;
   headers.forEach((lbl, i) => {
     const ci = i + 1, cell = ws.getCell(1, ci);
-    const fill = [C_DAY, C_TIME, C_STOP, C_LOC, C_LINK].includes(ci) ? XL.green : (ci === C_DATE || ci === C_PREV) ? XL.auto : XL.dark;
+    const fill = [C_DAY, C_TIME, C_STOP, C_LOC, C_LINK, C_COORDS].includes(ci) ? XL.green : (ci === C_DATE || ci === C_PREV) ? XL.auto : XL.dark;
     cell.value = lbl;
     cell.fill = xlFill(fill);
     cell.font = xlFont({ bold: true, color: { argb: 'FFFFFFFF' } });
@@ -176,7 +229,9 @@ function xlsxBuild(ExcelJS, tr, now = new Date(), mode = 'export') {
     cell.border = xlBorder();
   });
 
-  // Row 2: Frozen Top Summary Row
+  // Row 2: Frozen Top Summary Row (Bug #1 fix: 0 days when no stops filled)
+  const filledStops = recs.filter(r => r.title);
+  const maxFilledDay = filledStops.reduce((m, r) => Math.max(m, r.day || 0), 0);
   ws.getRow(2).height = 22;
   for (let ci = 1; ci <= C_PREV; ci++) {
     const cell = ws.getCell(2, ci);
@@ -186,9 +241,22 @@ function xlsxBuild(ExcelJS, tr, now = new Date(), mode = 'export') {
   }
   ws.getCell(2, C_DAY).value = zh ? '合計' : 'Total';
   ws.getCell(2, C_DAY).alignment = { horizontal: 'center', vertical: 'middle' };
-  ws.getCell(2, C_DATE).value = { formula: `IF(MAX(A${dataStart}:A${last})>0,MAX(A${dataStart}:A${last})&"${zh ? ' 天' : ' days'}","")`, result: `${days.length}${zh ? ' 天' : ' days'}` };
-  ws.getCell(2, C_STOP).value = { formula: `COUNTA(D${dataStart}:D${last})&"${zh ? ' 個景點' : ' stops'}"`, result: `${recs.filter(r => r.title).length}${zh ? ' 個景點' : ' stops'}` };
-  ws.getCell(2, C_LINK).value = { formula: `COUNTIF(F${dataStart}:F${last},"http*")&"${zh ? ' 個連結' : ' links'}"`, result: '' };
+  ws.getCell(2, C_DATE).value = {
+    formula: `IF(COUNTA(D${dataStart}:D${last})=0,"0${zh ? ' 天' : ' days'}",IF(MAX(A${dataStart}:A${last})>0,MAX(A${dataStart}:A${last})&"${zh ? ' 天' : ' days'}","0${zh ? ' 天' : ' days'}"))`,
+    result: `${maxFilledDay}${zh ? ' 天' : ' days'}`
+  };
+  ws.getCell(2, C_STOP).value = {
+    formula: `COUNTA(D${dataStart}:D${last})&"${zh ? ' 個景點' : ' stops'}"`,
+    result: `${filledStops.length}${zh ? ' 個景點' : ' stops'}`
+  };
+  ws.getCell(2, C_LINK).value = {
+    formula: `COUNTIF(F${dataStart}:F${last},"http*")&"${zh ? ' 個連結' : ' links'}"`,
+    result: `${filledStops.filter(r => /^https?:\/\//i.test(r.gUrl || '')).length}${zh ? ' 個連結' : ' links'}`
+  };
+  ws.getCell(2, C_COORDS).value = {
+    formula: `COUNTA(G${dataStart}:G${last})&"${zh ? ' 個座標' : ' pins'}"`,
+    result: `${filledStops.filter(r => r.coords).length}${zh ? ' 個座標' : ' pins'}`
+  };
 
   // === Right-Side Helper Box 1: Trip Info (Start Date drives all auto-dates!) ===
   ws.getCell(1, C_HELP).value = zh ? '行程設定' : 'Trip Setup';
@@ -199,8 +267,8 @@ function xlsxBuild(ExcelJS, tr, now = new Date(), mode = 'export') {
   const infoRows = [
     [zh ? '出發日期' : 'Start date', xlsxDate(start), 'yyyy-mm-dd'],
     [zh ? '行程名稱' : 'Trip name', tr.name || '', null],
-    [zh ? '總天數' : 'Total days', { formula: `MAX(A${dataStart}:A${last})`, result: days.length }, '0'],
-    [zh ? '總景點' : 'Total stops', { formula: `COUNTA(D${dataStart}:D${last})`, result: recs.filter(r => r.title).length }, '0']
+    [zh ? '總天數' : 'Total days', { formula: `IF(COUNTA(D${dataStart}:D${last})=0,0,MAX(A${dataStart}:A${last}))`, result: maxFilledDay }, '0'],
+    [zh ? '總景點' : 'Total stops', { formula: `COUNTA(D${dataStart}:D${last})`, result: filledStops.length }, '0']
   ];
   infoRows.forEach(([lbl, val, fmt], i) => {
     const rr = 2 + i;
@@ -212,22 +280,24 @@ function xlsxBuild(ExcelJS, tr, now = new Date(), mode = 'export') {
   });
   const startDateRef = `$${hL1}$2`;
 
-  // === Right-Side Helper Box 2: Day Stop Counts ===
+  // === Right-Side Helper Box 2: Day Stop Counts (Bug #1 COUNTIFS non-empty Stop + Bug #2 no 10-day cap) ===
   const dayHeadRow = 7;
   ws.getCell(dayHeadRow, C_HELP).value = zh ? '每日統計' : 'By Day';
   ws.getCell(dayHeadRow, C_HELP).fill = xlFill(XL.green); ws.getCell(dayHeadRow, C_HELP).font = xlFont({ bold: true, color: { argb: 'FFFFFFFF' } });
   ws.getCell(dayHeadRow, C_HELP + 1).value = zh ? '景點數' : 'Stops';
   ws.getCell(dayHeadRow, C_HELP + 1).fill = xlFill(XL.green); ws.getCell(dayHeadRow, C_HELP + 1).font = xlFont({ bold: true, color: { argb: 'FFFFFFFF' } });
-  const dayShow = Math.min(Math.max(days.length, 4), 10);
+  const dayShow = Math.min(Math.max(days.length, maxFilledDay, 5), 60);
   for (let i = 0; i < dayShow; i++) {
     const rr = dayHeadRow + 1 + i, dNum = i + 1;
+    const cnt = filledStops.filter(r => r.day === dNum).length;
     const c0 = ws.getCell(rr, C_HELP), c1 = ws.getCell(rr, C_HELP + 1);
     c0.value = zh ? `第 ${dNum} 天` : `Day ${dNum}`; c0.font = xlFont(); c0.border = xlBorder();
-    c1.value = { formula: `COUNTIF($A$${dataStart}:$A$${last},${dNum})`, result: 0 }; c1.numFmt = '0'; c1.font = xlFont({ bold: true }); c1.border = xlBorder();
+    c1.value = { formula: `COUNTIFS($A$${dataStart}:$A$${last},${dNum},$D$${dataStart}:$D$${last},"<>")`, result: cnt };
+    c1.numFmt = '0'; c1.font = xlFont({ bold: true }); c1.border = xlBorder();
     if (i % 2) { c0.fill = xlFill(XL.band); c1.fill = xlFill(XL.band); }
   }
 
-  // === Right-Side Helper Box 3: Localized Category List (feeds Type dropdown) ===
+  // === Right-Side Helper Box 3: Full Canonical Category List (Bug #4 fix: all 13 CATS keys) ===
   const catHeadRow = dayHeadRow + dayShow + 2;
   const catRow0 = catHeadRow + 1;
   const catValues = Object.keys(ITIN_CAT_ZH_MAP).map(k => (zh ? ITIN_CAT_ZH_MAP[k] : ITIN_CAT_EN_MAP[k]));
@@ -244,12 +314,12 @@ function xlsxBuild(ExcelJS, tr, now = new Date(), mode = 'export') {
   const tipRow = catLast + 2;
   const tips = zh ? [
     '💡 填寫貼士：',
-    '• 貼上 Google Maps / Apple Maps 連結會自動擷取座標；留空亦可在匯入時一鍵自動搜尋定位。',
-    '• 修改「出發日期」會自動更新所有日期；點「地圖預覽」可直接開啟 Google Maps 核對。'
+    '• 可直接填寫「座標 (lat, lon)」或貼上 Google/Apple Maps 連結，避免同名地點定錯位。',
+    '• 修改「出發日期」會自動更新日期；時間請填 24 小時制 (如 09:30)；類別同時相容中英文。'
   ] : [
     '💡 Quick tips:',
-    '• Paste Google/Apple Maps links for instant pins — or leave blank and tap Auto-locate on import.',
-    '• Edit Start date to shift all dates; click Map preview to check any stop on Google Maps.'
+    '• Fill Coordinates (lat, lon) or paste a Google/Apple Maps link for exact pins even on duplicate place names.',
+    '• Edit Start date to shift all dates; use 24h time (e.g. 09:30); Type accepts both EN & ZH names.'
   ];
   tips.forEach((txt, i) => {
     const cell = ws.getCell(tipRow + i, C_HELP);
@@ -276,8 +346,16 @@ function xlsxBuild(ExcelJS, tr, now = new Date(), mode = 'export') {
     ws.getCell(r, C_TIME).numFmt = 'hh:mm';
     ws.getCell(r, C_DATE).value = { formula: `IF(A${r}="","",${startDateRef}+A${r}-1)`, result: rec?.day ? xlsxDate(addDays(start, rec.day - 1)) : '' };
 
-    const mapPrevFormula = `IF(F${r}<>"",HYPERLINK(F${r},"${zh ? '🗺 開啟' : '🗺 Open'}"),IF(E${r}<>"",HYPERLINK("https://www.google.com/maps/search/?api=1&query="&ENCODEURL(E${r}),"${zh ? '🗺 搜尋' : '🗺 Map'}"),IF(D${r}<>"",HYPERLINK("https://www.google.com/maps/search/?api=1&query="&ENCODEURL(D${r}),"${zh ? '🗺 搜尋' : '🗺 Map'}"), "")))`;
-    ws.getCell(r, C_PREV).value = { formula: mapPrevFormula, result: rec?.title ? (zh ? '🗺 搜尋' : '🗺 Map') : '' };
+    // Bug #5 fix: Map Preview validates LEFT(F,4)="http" (matching COUNTIF http* 100%), then falls back to exact Coordinates (G), then Location (E), then Stop (D)
+    const mapPrevFormula = `IF(LEFT(F${r},4)="http",HYPERLINK(F${r},"${zh ? '🗺 開啟' : '🗺 Open'}"),IF(G${r}<>"",HYPERLINK("https://www.google.com/maps/search/?api=1&query="&ENCODEURL(G${r}),"${zh ? '📍 座標' : '📍 Pin'}"),IF(E${r}<>"",HYPERLINK("https://www.google.com/maps/search/?api=1&query="&ENCODEURL(E${r}),"${zh ? '🗺 搜尋' : '🗺 Map'}"),IF(D${r}<>"",HYPERLINK("https://www.google.com/maps/search/?api=1&query="&ENCODEURL(D${r}),"${zh ? '🗺 搜尋' : '🗺 Map'}"), ""))))`;
+    const prevResult = rec?.gUrl && /^https?:\/\//i.test(rec.gUrl)
+      ? (zh ? '🗺 開啟' : '🗺 Open')
+      : rec?.coords
+        ? (zh ? '📍 座標' : '📍 Pin')
+        : rec?.title
+          ? (zh ? '🗺 搜尋' : '🗺 Map')
+          : '';
+    ws.getCell(r, C_PREV).value = { formula: mapPrevFormula, result: prevResult };
     ws.getCell(r, C_PREV).font = xlFont({ color: { argb: XL.link }, underline: true });
 
     if (!rec) continue;
@@ -291,33 +369,57 @@ function xlsxBuild(ExcelJS, tr, now = new Date(), mode = 'export') {
     if (rec.place) ws.getCell(r, C_LOC).value = rec.place;
     if (rec.gUrl) {
       ws.getCell(r, C_LINK).value = rec.gUrl;
-      ws.getCell(r, C_LINK).font = xlFont({ color: { argb: XL.link }, underline: true });
+      if (/^https?:\/\//i.test(rec.gUrl)) ws.getCell(r, C_LINK).font = xlFont({ color: { argb: XL.link }, underline: true });
     }
+    if (rec.coords) ws.getCell(r, C_COORDS).value = rec.coords;
     if (rec.cat) ws.getCell(r, C_CAT).value = rec.cat;
     if (rec.note) ws.getCell(r, C_NOTE).value = rec.note;
     if (rec.id) ws.getCell(r, C_ID).value = rec.id;
   }
 
-  // Same-sheet Category dropdown
-  ws.dataValidations.add(`G${dataStart}:G${last}`, {
+  // Bug #8 fix: Time column validation warning for non-time text (allows override via warning style)
+  ws.dataValidations.add(`C${dataStart}:C${last}`, {
+    type: 'time',
+    operator: 'between',
+    allowBlank: true,
+    formulae: [0, 0.99999],
+    showInputMessage: true,
+    promptTitle: zh ? '時間格式' : 'Time format',
+    prompt: zh ? '請輸入 24 小時制時間 (例如 09:30 或 14:00)' : 'Enter 24h time (e.g. 09:30 or 14:00)',
+    showErrorMessage: true,
+    errorStyle: 'warning',
+    errorTitle: zh ? '時間格式提示' : 'Time format warning',
+    error: zh ? '建議輸入標準時間格式 HH:MM (例如 09:30)，亦可按確定保留文字。' : 'Recommended format: HH:MM (e.g. 09:30). Click OK to keep custom text.'
+  });
+
+  // Same-sheet Category dropdown (Col H = C_CAT)
+  ws.dataValidations.add(`H${dataStart}:H${last}`, {
     type: 'list', allowBlank: true, formulae: [`$${hL0}$${catRow0}:$${hL0}$${catLast}`], showErrorMessage: false
   });
   ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: last, column: C_PREV } };
 
   /* ================= TAB 2: EXPENSES (NEW GOOGLE-SHEETS-FIRST LAYOUT) ================= */
-  expXlsxPopulateSheet(wb, tr, now, mode);
+  const expMeta = expXlsxPopulateSheet(wb, tr, now, mode);
 
   /* ================= TAB 3: SHOPPING LIST (JAPAN-READY BILINGUAL LAYOUT) ================= */
-  shopXlsxPopulateSheet(wb, tr, now, mode);
+  shopXlsxPopulateSheet(wb, tr, now, mode, expMeta);
 
   return wb;
 }
 
-function shopXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export') {
+function shopXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export', expMeta = null) {
   const zh = xlsxIsZh();
   const sample = mode === 'sample', blank = mode === 'blank';
-  const m0 = tr.members?.[0]?.name || (zh ? '你' : 'You');
-  const m1 = tr.members?.[1]?.name || (zh ? '旅伴' : 'Partner');
+  const cur = (tr.currency || 'HKD').toUpperCase();
+  const zeroDec = ['JPY', 'KRW', 'TWD', 'VND', 'IDR'].includes(cur);
+  const curFmt = zeroDec ? '#,##0' : '#,##0.00';
+
+  const baseMembers = tr.members?.length ? tr.members : [{ id: 'm1', name: zh ? '你' : 'You' }, { id: 'm2', name: zh ? '旅伴' : 'Partner' }];
+  const m0 = baseMembers[0]?.name || (zh ? '你' : 'You');
+  const m1 = baseMembers[1]?.name || (zh ? '旅伴' : 'Partner');
+  const expTabName = expMeta?.sheetName || (zh ? '開支' : 'Expenses');
+  const expFxCurRef = expMeta?.fxCurRef ? `'${expTabName}'!${expMeta.fxCurRef}` : null;
+  const expFxRateRef = expMeta?.fxRateRef ? `'${expTabName}'!${expMeta.fxRateRef}` : null;
 
   const ws = wb.addWorksheet(zh ? '購物清單' : 'Shopping', {
     properties: { tabColor: { argb: XL.green } },
@@ -325,8 +427,9 @@ function shopXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export') {
   });
   ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
 
-  const C_STAT = 1, C_STORE = 2, C_NAME = 3, C_JP = 4, C_QTY = 5, C_PRICE = 6, C_CUR = 7, C_SUB = 8, C_FOR = 9, C_NOTE = 10, C_IMG = 11, C_ID = 12;
-  const C_HELP = 14;
+  // Bug #18 fix: Add Converted (cur) column (C_CONV) right after Subtotal so JPY & HKD never mix in totals
+  const C_STAT = 1, C_STORE = 2, C_NAME = 3, C_JP = 4, C_QTY = 5, C_PRICE = 6, C_CUR = 7, C_SUB = 8, C_CONV = 9, C_FOR = 10, C_NOTE = 11, C_IMG = 12, C_ID = 13;
+  const C_HELP = 15;
   const hL0 = expXlsxColLetter(C_HELP), hL1 = expXlsxColLetter(C_HELP + 1), hL2 = expXlsxColLetter(C_HELP + 2);
 
   let recs = [];
@@ -347,7 +450,7 @@ function shopXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export') {
       jpName: x.jpName || '',
       qty: x.qty || 1,
       estPrice: x.estPrice || 0,
-      estCur: x.estCur || 'JPY',
+      estCur: (x.estCur || 'JPY').toUpperCase(),
       forWho: memberMap.get(x.forWho) || x.forWho || '',
       note: x.note || '',
       imgUrl: /^https?:\/\//i.test(x.imgUrl || '') ? x.imgUrl : ''
@@ -355,10 +458,11 @@ function shopXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export') {
   }
 
   const dataStart = 3;
-  const totalRows = Math.max(recs.length + 30, 40);
+  // Bug #21 fix: 200 rows minimum (or recs.length + 100)
+  const totalRows = Math.max(recs.length + 100, 200);
   const last = dataStart + totalRows - 1;
 
-  [11, 22, 24, 28, 7, 12, 8, 13, 13, 24, 24, 10, 3, 20, 9, 13].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+  [11, 22, 24, 28, 7, 12, 8, 13, 14, 14, 24, 24, 10, 3, 22, 9, 14].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
   ws.getColumn(C_ID).hidden = true;
 
   const headers = [
@@ -369,7 +473,8 @@ function shopXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export') {
     zh ? '數量' : 'Qty',
     zh ? '預估單價' : 'Est. price',
     zh ? '幣別' : 'Cur',
-    zh ? '小計' : 'Subtotal',
+    zh ? '原幣小計' : 'Subtotal',
+    zh ? `換算 (${cur})` : `Converted (${cur})`,
     zh ? '幫邊個買' : 'For',
     zh ? '備註 / 規格' : 'Notes / Variant',
     zh ? '圖片連結' : 'Image URL',
@@ -378,15 +483,15 @@ function shopXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export') {
   ws.getRow(1).height = 24;
   headers.forEach((lbl, i) => {
     const ci = i + 1, cell = ws.getCell(1, ci);
-    const fill = [C_STORE, C_NAME, C_JP, C_QTY, C_PRICE].includes(ci) ? XL.green : ci === C_SUB ? XL.auto : XL.dark;
+    const fill = [C_STORE, C_NAME, C_JP, C_QTY, C_PRICE, C_CUR].includes(ci) ? XL.green : (ci === C_SUB || ci === C_CONV) ? XL.auto : XL.dark;
     cell.value = lbl;
     cell.fill = xlFill(fill);
     cell.font = xlFont({ bold: true, color: { argb: 'FFFFFFFF' } });
-    cell.alignment = { vertical: 'middle', horizontal: [C_QTY, C_PRICE, C_SUB].includes(ci) ? 'right' : [C_STAT, C_CUR].includes(ci) ? 'center' : 'left' };
+    cell.alignment = { vertical: 'middle', horizontal: [C_QTY, C_PRICE, C_SUB, C_CONV].includes(ci) ? 'right' : [C_STAT, C_CUR].includes(ci) ? 'center' : 'left' };
     cell.border = xlBorder();
   });
 
-  // Row 2: Frozen Top Totals
+  // Row 2: Frozen Top Totals (Bug #18 fix: do NOT sum mixed-currency Subtotal; sum Converted (cur) in Col I)
   ws.getRow(2).height = 22;
   for (let ci = 1; ci <= C_IMG; ci++) {
     const cell = ws.getCell(2, ci);
@@ -401,8 +506,11 @@ function shopXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export') {
   ws.getCell(2, C_NAME).value = { formula: `COUNTA(C${dataStart}:C${last})&"${zh ? ' 件商品' : ' items'}"`, result: `${recs.length}${zh ? ' 件商品' : ' items'}` };
   ws.getCell(2, C_QTY).value = { formula: `SUM(E${dataStart}:E${last})`, result: 0 };
   ws.getCell(2, C_QTY).numFmt = '0';
-  ws.getCell(2, C_SUB).value = { formula: `SUM(H${dataStart}:H${last})`, result: 0 };
-  ws.getCell(2, C_SUB).numFmt = '#,##0';
+  ws.getCell(2, C_SUB).value = '—';
+  ws.getCell(2, C_SUB).alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getCell(2, C_CONV).value = { formula: `SUM(I${dataStart}:I${last})`, result: 0 };
+  ws.getCell(2, C_CONV).numFmt = curFmt;
+  ws.getCell(2, C_CONV).alignment = { horizontal: 'right', vertical: 'middle' };
 
   // Right-side Helper Box 1: Status options (drives dropdown)
   ws.getCell(1, C_HELP).value = zh ? '狀態選項' : 'Status';
@@ -412,21 +520,44 @@ function shopXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export') {
     cell.value = st; cell.font = xlFont(); cell.border = xlBorder();
   });
 
-  // Right-side Helper Box 2: By Store Summary
+  // Right-side Helper Box 2: By Store Summary (Bug #18 Converted total + Bug #19 dynamic stores up to 15 + Other catch-all row)
   const stHead = 5;
-  const stores = [...new Set([...recs.map(r => r.store).filter(Boolean), '松本清 Matsumoto Kiyoshi', 'Donki 唐吉訶德', 'Bic Camera', '機場免稅店 Airport Duty Free'])].slice(0, 8);
-  (zh ? ['店舖統計', '件數', '預估小計'] : ['By Store', 'Items', 'Est. Total']).forEach((lbl, i) => {
+  const stRow0 = stHead + 1;
+  const stores = [...new Set([...recs.map(r => r.store).filter(Boolean), '松本清 Matsumoto Kiyoshi', 'Donki 唐吉訶德', 'Bic Camera', '機場免稅店 Airport Duty Free'])].slice(0, 15);
+  (zh ? ['店舖統計', '件數', `換算 (${cur})`] : ['By Store', 'Items', `Est. (${cur})`]).forEach((lbl, i) => {
     const cell = ws.getCell(stHead, C_HELP + i);
     cell.value = lbl; cell.fill = xlFill(XL.green); cell.font = xlFont({ bold: true, color: { argb: 'FFFFFFFF' } }); cell.border = xlBorder();
+    cell.alignment = { horizontal: i === 0 ? 'left' : 'right', vertical: 'middle' };
   });
   stores.forEach((st, i) => {
-    const rr = stHead + 1 + i;
+    const rr = stRow0 + i;
     const c0 = ws.getCell(rr, C_HELP), c1 = ws.getCell(rr, C_HELP + 1), c2 = ws.getCell(rr, C_HELP + 2);
     c0.value = st; c0.font = xlFont(); c0.border = xlBorder();
     c1.value = { formula: `COUNTIF($B$${dataStart}:$B$${last},${hL0}${rr})`, result: 0 }; c1.numFmt = '0'; c1.font = xlFont({ bold: true }); c1.border = xlBorder();
-    c2.value = { formula: `SUMIF($B$${dataStart}:$B$${last},${hL0}${rr},$H$${dataStart}:$H$${last})`, result: 0 }; c2.numFmt = '#,##0'; c2.font = xlFont(); c2.border = xlBorder();
+    c2.value = { formula: `SUMIF($B$${dataStart}:$B$${last},${hL0}${rr},$I$${dataStart}:$I$${last})`, result: 0 }; c2.numFmt = curFmt; c2.font = xlFont(); c2.border = xlBorder();
     if (i % 2) [c0, c1, c2].forEach(c => { c.fill = xlFill(XL.band); });
   });
+  const stLast = stRow0 + stores.length - 1;
+  const otherRow = stLast + 1;
+  const co0 = ws.getCell(otherRow, C_HELP), co1 = ws.getCell(otherRow, C_HELP + 1), co2 = ws.getCell(otherRow, C_HELP + 2);
+  co0.value = zh ? '其他店舖' : 'Other stores'; co0.font = xlFont({ italic: true, color: { argb: XL.mute } }); co0.border = xlBorder();
+  co1.value = { formula: `MAX(0,COUNTA($C$${dataStart}:$C$${last})-SUM(${hL1}${stRow0}:${hL1}${stLast}))`, result: 0 };
+  co1.numFmt = '0'; co1.font = xlFont({ bold: true }); co1.border = xlBorder();
+  co2.value = { formula: `MAX(0,$I$2-SUM(${hL2}${stRow0}:${hL2}${stLast}))`, result: 0 };
+  co2.numFmt = curFmt; co2.font = xlFont(); co2.border = xlBorder();
+
+  // Right-side Helper Box 3: For-whom dropdown options (Bug #20 fix)
+  const forHead = otherRow + 2;
+  const forRow0 = forHead + 1;
+  const forList = [...new Set([...baseMembers.map(m => m.name).filter(Boolean), zh ? '手信 / 親友' : 'Souvenir', zh ? '自用' : 'Self'])];
+  ws.getCell(forHead, C_HELP).value = zh ? '對象清單' : 'For Options';
+  ws.getCell(forHead, C_HELP).fill = xlFill(XL.dark); ws.getCell(forHead, C_HELP).font = xlFont({ bold: true, color: { argb: 'FFFFFFFF' } });
+  forList.forEach((lbl, i) => {
+    const cell = ws.getCell(forRow0 + i, C_HELP);
+    cell.value = lbl; cell.font = xlFont(); cell.border = xlBorder();
+    if (i % 2) cell.fill = xlFill(XL.band);
+  });
+  const forLast = forRow0 + forList.length - 1;
 
   for (let r = dataStart; r <= last; r++) {
     const idx = r - dataStart, rec = recs[idx], band = idx % 2 === 1;
@@ -437,13 +568,24 @@ function shopXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export') {
       cell.alignment = {
         vertical: 'middle',
         wrapText: [C_NAME, C_JP, C_NOTE].includes(ci),
-        horizontal: [C_QTY, C_PRICE, C_SUB].includes(ci) ? 'right' : [C_STAT, C_CUR].includes(ci) ? 'center' : 'left'
+        horizontal: [C_QTY, C_PRICE, C_SUB, C_CONV].includes(ci) ? 'right' : [C_STAT, C_CUR].includes(ci) ? 'center' : 'left'
       };
     }
     ws.getCell(r, C_QTY).numFmt = '0';
     ws.getCell(r, C_PRICE).numFmt = '#,##0.##';
     ws.getCell(r, C_SUB).numFmt = '#,##0.##';
-    ws.getCell(r, C_SUB).value = { formula: `IF(F${r}="","",ROUND(IF(E${r}="",1,E${r})*F${r},2))`, result: rec && rec.estPrice ? rec.estPrice * (rec.qty || 1) : '' };
+    ws.getCell(r, C_CONV).numFmt = curFmt;
+
+    const subVal = rec && rec.estPrice ? +(rec.estPrice * (rec.qty || 1)).toFixed(2) : '';
+    ws.getCell(r, C_SUB).value = { formula: `IF(F${r}="","",ROUND(IF(E${r}="",1,E${r})*F${r},2))`, result: subVal };
+
+    const convFormula = expFxCurRef && expFxRateRef
+      ? `IF(H${r}="","",IF(G${r}="","",IF(ISNA(MATCH(G${r},${expFxCurRef},0)),"",ROUND(H${r}*INDEX(${expFxRateRef},MATCH(G${r},${expFxCurRef},0)),${zeroDec ? 0 : 2}))))`
+      : `IF(H${r}="","",ROUND(H${r},2))`;
+    const convRes = rec && rec.estPrice
+      ? +(subVal * expXlsxSeedRate(rec.estCur || 'JPY', cur)).toFixed(zeroDec ? 0 : 2)
+      : '';
+    ws.getCell(r, C_CONV).value = { formula: convFormula, result: convRes };
 
     if (!rec) continue;
     ws.getCell(r, C_STAT).value = rec.bought ? doneTok : todoTok;
@@ -462,8 +604,20 @@ function shopXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export') {
     if (rec.id) ws.getCell(r, C_ID).value = rec.id;
   }
 
+  // Bug #20 fix: Dropdown validations for Status (A), Currency (G), and For whom (J)
   ws.dataValidations.add(`A${dataStart}:A${last}`, {
     type: 'list', allowBlank: true, formulae: [`$${hL0}$2:$${hL0}$3`], showErrorMessage: false
+  });
+  if (expFxCurRef) {
+    ws.dataValidations.add(`G${dataStart}:G${last}`, {
+      type: 'list', allowBlank: true, formulae: [expFxCurRef], showErrorMessage: true,
+      errorStyle: 'warning',
+      errorTitle: zh ? '幣別提示' : 'Currency warning',
+      error: zh ? '請從開支頁匯率表選擇幣別 (例如 JPY、HKD)' : 'Pick a currency from the Expenses FX table (e.g. JPY, HKD).'
+    });
+  }
+  ws.dataValidations.add(`J${dataStart}:J${last}`, {
+    type: 'list', allowBlank: true, formulae: [`$${hL0}$${forRow0}:$${hL0}$${forLast}`], showErrorMessage: false
   });
   ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: last, column: C_IMG } };
 }
@@ -486,7 +640,7 @@ function xlsxCellText(v, kind) {
   }
   return String(v).trim();
 }
-/* .xlsx -> { grid, exportedAt } (prefers 行程/Itinerary/Input sheet, 100% backward-compatible with older templates). */
+/* .xlsx -> { grid, exportedAt, startDate } (prefers 行程/Itinerary/Input sheet, 100% backward-compatible with older templates). */
 async function xlsxReadGrid(ExcelJS, buf) {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buf);
@@ -499,7 +653,7 @@ async function xlsxReadGrid(ExcelJS, buf) {
     const n = String(ws.name || '').trim();
     if (/^(?:行程|itinerary)$/i.test(n)) return 3;
     if (n === 'Input') return 2;
-    if (/^(?:expenses|開支|开支)$/i.test(n)) return -1;
+    if (/^(?:expenses|開支|开支|shopping|購物清單|购物清单)$/i.test(n)) return -1;
     return 0;
   };
   for (const ws of [...wb.worksheets].sort((a, b) => priority(b) - priority(a))) {
@@ -511,7 +665,7 @@ async function xlsxReadGrid(ExcelJS, buf) {
         const txt = xlsxCellText(c.value).trim();
         if (!txt) return;
         rawRow[ci] = txt;
-        if (xlsxDayHeadOf(txt) || /^(?:_id|_tp_id|地圖連結|map\s*link|地圖預覽|map\s*preview)/i.test(txt)) known++;
+        if (xlsxDayHeadOf(txt) || /^(?:_id|_tp_id|地圖連結|map\s*link|座標|coordinates|地圖預覽|map\s*preview)/i.test(txt)) known++;
       });
       if (known >= 3) pick = { ws, r, rawRow };
     }
@@ -521,11 +675,25 @@ async function xlsxReadGrid(ExcelJS, buf) {
 
   const { ws, r: hr, rawRow } = pick;
   const cols = [];
+  let helpCol = -1;
   const maxC = Math.max(ws.columnCount || 0, rawRow.length);
   for (let ci = 1; ci <= maxC; ci++) {
     const h = rawRow[ci];
-    if (h && /^(?:行程設定|trip\s*setup)/i.test(h)) break;
+    if (h && /^(?:行程設定|trip\s*setup)/i.test(h)) { helpCol = ci; break; }
     if (h) cols.push(ci);
+  }
+
+  // Bug #7 fix: Read Start Date from Trip Setup helper box so uncached Date formulas still resolve accurately
+  let startDate = '';
+  if (helpCol > 0) {
+    for (let r = hr + 1; r <= Math.min(hr + 6, ws.rowCount); r++) {
+      const lbl = xlsxCellText(ws.getRow(r).getCell(helpCol).value).trim();
+      if (/^(?:出發日期|出发日期|start\s*date)/i.test(lbl)) {
+        const dt = xlsxCellText(ws.getRow(r).getCell(helpCol + 1).value, 'Date').trim();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(dt)) startDate = dt;
+        break;
+      }
+    }
   }
 
   const grid = [cols.map(ci => rawRow[ci])];
@@ -540,7 +708,7 @@ async function xlsxReadGrid(ExcelJS, buf) {
     if (vals.some(x => x)) grid.push(vals);
   }
   if (grid.length < 2) throw Error('The file has no rows.');
-  return { grid, exportedAt };
+  return { grid, exportedAt, startDate };
 }
 
 /* ---------- UI ---------- */
@@ -626,8 +794,20 @@ function expFormatSplitDetails(tr, e) {
   return '';
 }
 
-const EXP_CAT_ZH_MAP = { Food: '餐飲', Transport: '交通', Stay: '住宿', Shopping: '購物', Activity: '活動', Other: '其他' };
-const EXP_FX_DEFAULTS_TO_HKD = { HKD: 1, JPY: 0.052, USD: 7.78, TWD: 0.24, KRW: 0.0056, EUR: 8.45, GBP: 9.85, THB: 0.225, SGD: 5.82, CNY: 1.07 };
+// Bug #15 fix: Align 100% with canonical store.js EXPENSE_CATS (plus legacy Stay/Activity aliases)
+const EXP_CAT_ZH_MAP = {
+  Accommodation: '住宿',
+  Flights: '機票',
+  Transport: '交通',
+  Food: '餐飲',
+  Shopping: '購物',
+  Attractions: '景點活動',
+  Other: '其他',
+  Stay: '住宿',
+  Activity: '景點活動'
+};
+// Bug #17 fix: Default JPY fallback updated to 0.049
+const EXP_FX_DEFAULTS_TO_HKD = { HKD: 1, JPY: 0.049, USD: 7.78, TWD: 0.24, KRW: 0.0056, EUR: 8.45, GBP: 9.85, THB: 0.225, SGD: 5.82, CNY: 1.07 };
 
 function expXlsxColLetter(n) {
   let s = '';
@@ -649,7 +829,11 @@ function expXlsxSeedRate(from, to) {
 function expXlsxRecords(tr) {
   const dayDate = id => tr.days.find(d => d.id === id)?.date || '';
   const zh = xlsxIsZh();
-  const catLabel = c => (zh ? (EXP_CAT_ZH_MAP[c] || c || '其他') : (c || 'Other'));
+  const canonCat = c => ({ Stay: 'Accommodation', Activity: 'Attractions' }[c] || c || 'Other');
+  const catLabel = c => {
+    const k = canonCat(c);
+    return zh ? (EXP_CAT_ZH_MAP[k] || k || '其他') : k;
+  };
   const mIds = (tr.members || []).map(m => m.id);
   const tripCur = tr.currency || 'HKD';
   const zeroDec = c => ['JPY', 'KRW', 'TWD', 'VND', 'IDR'].includes(String(c || '').toUpperCase());
@@ -670,7 +854,8 @@ function expXlsxRecords(tr) {
           owedIds.forEach(id => { personVals[id] = '✓'; });
         }
       } else if (mode === 'percent' && e.weights) {
-        owedIds.forEach(id => { personVals[id] = `${e.weights[id] ?? 0}%`; });
+        // Write numeric fraction (e.g. 0.6 with 0% numFmt) so Sheets/Excel SUM & SUMPRODUCT work natively
+        owedIds.forEach(id => { personVals[id] = { pct: (Number(e.weights[id] ?? 0) || 0) / 100 }; });
       } else {
         // Exact or Shares -> write exact amounts in bill currency so user can edit directly in Sheets
         const totalTrip = e.amount || 1;
@@ -710,10 +895,10 @@ function expXlsxSampleRecords(tr) {
 
   return [
     { id: '', date: d0, item: zh ? '機場快線 / 交通' : 'Airport Express', category: cat('Transport'), amount: cur === 'JPY' ? 3200 : 200, whoPaid: m1.name, currency: cur, rate: 1, personVals: {} },
-    { id: '', date: d0, item: zh ? '酒店住宿 (2晚)' : 'Hotel stay (2 nights)', category: cat('Stay'), amount: cur === 'JPY' ? 28000 : 1800, whoPaid: m1.name, currency: cur, rate: 1, personVals: {} },
+    { id: '', date: d0, item: zh ? '酒店住宿 (2晚)' : 'Hotel stay (2 nights)', category: cat('Accommodation'), amount: cur === 'JPY' ? 28000 : 1800, whoPaid: m1.name, currency: cur, rate: 1, personVals: {} },
     { id: '', date: d1, item: zh ? '一蘭拉麵晚餐' : 'Ichiran Ramen dinner', category: cat('Food'), amount: fxCur === 'JPY' ? 4200 : 220, whoPaid: m2.name, currency: fxCur, rate: fxRate, personVals: { [m1.id]: '✓', [m2.id]: '✓' } },
     { id: '', date: d1, item: zh ? '手信與藥妝' : 'Souvenirs & drugstore', category: cat('Shopping'), amount: fxCur === 'JPY' ? 10000 : 500, whoPaid: m1.name, currency: fxCur, rate: fxRate, personVals: { [m1.id]: fxCur === 'JPY' ? 6000 : 300, [m2.id]: fxCur === 'JPY' ? 4000 : 200 } },
-    { id: '', date: d2, item: zh ? '景點門票' : 'Attraction tickets', category: cat('Activity'), amount: fxCur === 'JPY' ? 5400 : 280, whoPaid: m2.name, currency: fxCur, rate: fxRate, personVals: { [m1.id]: '60%', [m2.id]: '40%' } }
+    { id: '', date: d2, item: zh ? '景點門票' : 'Attraction tickets', category: cat('Attractions'), amount: fxCur === 'JPY' ? 5400 : 280, whoPaid: m2.name, currency: fxCur, rate: fxRate, personVals: { [m1.id]: { pct: 0.6 }, [m2.id]: { pct: 0.4 } } }
   ];
 }
 
@@ -752,23 +937,34 @@ function expXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export') {
   });
   ex.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
 
-  // Main table column indices (1-based)
+  // Main table column indices (1-based) + 2 hidden helper columns for exact Google-Sheets-native settlement math
   const C_DATE = 1, C_ITEM = 2, C_AMT = 3, C_CUR = 4, C_PAID = 5, C_CAT = 6, C_CONV = 7;
   const C_P0 = 8;
   const C_P1 = C_P0 + M - 1;
   const C_CHECK = C_P1 + 1;
-  const C_ID = C_CHECK + 1; // hidden column for Tier-1 diff tracking
-  const C_HELP = C_ID + 2;  // right-side helper boxes start after 1 spacer column
+  const C_ID = C_CHECK + 1;      // hidden column for Tier-1 diff tracking
+  const C_H_UNIT = C_ID + 1;     // hidden: per-✓ converted share for subset equal splits (Bug #9)
+  const C_H_MULT = C_ID + 2;     // hidden: per-row numeric multiplier into trip currency (Bugs #10, #11)
+  const C_HELP = C_H_MULT + 2;   // right-side helper boxes start after 1 spacer column
 
   const p0L = expXlsxColLetter(C_P0), p1L = expXlsxColLetter(C_P1);
   const ckL = expXlsxColLetter(C_CHECK);
+  const hUnitL = expXlsxColLetter(C_H_UNIT), hMultL = expXlsxColLetter(C_H_MULT);
   const fxCurCol = expXlsxColLetter(C_HELP), fxRateCol = expXlsxColLetter(C_HELP + 1);
   const balCol0 = C_HELP, balL0 = expXlsxColLetter(balCol0), balL1 = expXlsxColLetter(balCol0 + 1), balL2 = expXlsxColLetter(balCol0 + 2), balL3 = expXlsxColLetter(balCol0 + 3);
 
   const recs = sample ? expXlsxSampleRecords(tr) : blank ? [] : expXlsxRecords(tr);
   const dataStart = 3;
-  const totalDataRows = Math.max(recs.length + (blank || sample ? 35 : 25), 40);
+  // Bug #17 fix: 200 rows minimum (or recs.length + 100)
+  const totalDataRows = Math.max(recs.length + 100, 200);
   const last = dataStart + totalDataRows - 1;
+
+  // Pre-compute helper box row positions so Row 2 totals can reference Settlement Box cleanly (Bug #16)
+  const usedCurs = [...new Set([cur, ...recs.map(r => (r.currency || cur).toUpperCase()), ...EXP_XLSX_CURS])].slice(0, 12);
+  const fxRow0 = 2, fxLast = fxRow0 + usedCurs.length - 1;
+  const balHeadRow = fxLast + 2;
+  const balRow0 = balHeadRow + 1;
+  const balLast = balRow0 + M - 1;
 
   // Set column widths
   const colWidths = [
@@ -777,19 +973,23 @@ function expXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export') {
     13, // Amount
     9,  // Currency
     14, // Paid by
-    12, // Category
+    13, // Category
     15, // Converted
-    ...members.map(() => 11),
-    18, // Check
+    ...members.map(() => 12),
+    20, // Check
     10, // _id (hidden)
+    10, // _h_unit (hidden)
+    10, // _h_mult (hidden)
     3,  // spacer
-    14, // Helper col 1
+    15, // Helper col 1
     14, // Helper col 2
     14, // Helper col 3
     14  // Helper col 4
   ];
   colWidths.forEach((w, i) => { ex.getColumn(i + 1).width = w; });
   ex.getColumn(C_ID).hidden = true;
+  ex.getColumn(C_H_UNIT).hidden = true;
+  ex.getColumn(C_H_MULT).hidden = true;
 
   // Row 1: Clean Bilingual Headers
   const headers = [
@@ -802,7 +1002,9 @@ function expXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export') {
     zh ? `換算 (${cur})` : `Converted (${cur})`,
     ...members.map(m => m.name),
     zh ? '核對' : 'Check',
-    '_id'
+    '_id',
+    '_h_unit',
+    '_h_mult'
   ];
   ex.getRow(1).height = 24;
   headers.forEach((label, i) => {
@@ -816,7 +1018,7 @@ function expXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export') {
     cell.border = xlBorder();
   });
 
-  // Row 2: Frozen Top Totals Row (always visible, never overwritten when adding rows)
+  // Row 2: Frozen Top Totals Row (Bug #16 fix: per-person totals reference live Settlement Share in trip currency)
   ex.getRow(2).height = 22;
   for (let ci = 1; ci <= C_CHECK; ci++) {
     const cell = ex.getCell(2, ci);
@@ -830,17 +1032,15 @@ function expXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export') {
   ex.getCell(2, C_CONV).numFmt = curFmt;
   ex.getCell(2, C_CONV).alignment = { horizontal: 'right', vertical: 'middle' };
   members.forEach((m, i) => {
-    const ci = C_P0 + i, colL = expXlsxColLetter(ci);
+    const ci = C_P0 + i;
     const cell = ex.getCell(2, ci);
-    cell.value = { formula: `SUM(${colL}${dataStart}:${colL}${last})`, result: 0 };
-    cell.numFmt = '#,##0.##';
+    cell.value = { formula: `${balL2}${balRow0 + i}`, result: 0 };
+    cell.numFmt = curFmt;
     cell.alignment = { horizontal: 'right', vertical: 'middle' };
   });
   ex.getCell(2, C_CHECK).value = { formula: `IF(COUNTIF(${ckL}${dataStart}:${ckL}${last},"⚠*")=0,"${zh ? '✓ 全部正常' : '✓ All OK'}","⚠ "&COUNTIF(${ckL}${dataStart}:${ckL}${last},"⚠*")&"${zh ? ' 項異常' : ' issues'}")`, result: zh ? '✓ 全部正常' : '✓ All OK' };
 
   // === Right-Side Helper Box 1: Live FX Rate Table ===
-  const usedCurs = [...new Set([cur, ...recs.map(r => (r.currency || cur).toUpperCase()), ...EXP_XLSX_CURS])].slice(0, 10);
-  const fxRow0 = 2, fxLast = fxRow0 + usedCurs.length - 1;
   ex.getCell(1, C_HELP).value = zh ? '匯率表 (可修改)' : 'FX Rates (Editable)';
   ex.getCell(1, C_HELP).fill = xlFill(XL.dark); ex.getCell(1, C_HELP).font = xlFont({ bold: true, color: { argb: 'FFFFFFFF' } });
   ex.getCell(1, C_HELP + 1).value = zh ? `1 外幣 → ${cur}` : `1 Unit → ${cur}`;
@@ -855,15 +1055,14 @@ function expXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export') {
     if (idx % 2) { cCell.fill = xlFill(XL.band); rCell.fill = xlFill(XL.band); }
   });
 
-  // === Right-Side Helper Box 2: Live Settlement Summary (Paid / Est. Share / Net) ===
-  const balHeadRow = fxLast + 2;
-  const balRow0 = balHeadRow + 1;
-  const balHeaders = zh ? ['成員', '已付', '平均+指定', '參考結餘'] : ['Member', 'Paid', 'Share (est.)', 'Est. Net'];
+  // === Right-Side Helper Box 2: Live Settlement Summary (Bugs #9, #10, #11, #14 fixed!) ===
+  const balHeaders = zh ? ['成員', '已付', `應付 (${cur})`, '參考結餘'] : ['Member', 'Paid', `Share (${cur})`, 'Est. Net'];
   balHeaders.forEach((lbl, i) => {
     const cell = ex.getCell(balHeadRow, balCol0 + i);
     cell.value = lbl; cell.fill = xlFill(XL.green); cell.font = xlFont({ bold: true, color: { argb: 'FFFFFFFF' } }); cell.border = xlBorder();
     cell.alignment = { horizontal: i === 0 ? 'left' : 'right', vertical: 'middle' };
   });
+  const memberCountExpr = `MAX(1,COUNTA($${balL0}$${balRow0}:$${balL0}$${balLast}))`;
   members.forEach((m, idx) => {
     const rr = balRow0 + idx;
     const pColL = expXlsxColLetter(C_P0 + idx);
@@ -874,16 +1073,18 @@ function expXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export') {
     cName.value = m.name; cName.font = xlFont({ bold: true }); cName.border = xlBorder();
     cPaid.value = { formula: `SUMIF($E$${dataStart}:$E$${last},${balL0}${rr},$G$${dataStart}:$G$${last})`, result: 0 };
     cPaid.numFmt = curFmt; cPaid.font = xlFont(); cPaid.border = xlBorder();
-    // Bulletproof non-array formula: equal-row share + exact column sum (approximate if mixed FX exact, exact when home currency)
-    cShare.value = { formula: `ROUND(SUMIF($${ckL}$${dataStart}:$${ckL}$${last},"${zh ? '✓ 平均' : '✓ Equal'}",$G$${dataStart}:$G$${last})/${M}+SUM(${pColL}${dataStart}:${pColL}${last}),${zeroDec ? 0 : 2})`, result: 0 };
+    // 100% Google-Sheets-native non-array formula: Equal (dynamic member count) + ✓ subset (SUMIFS on _h_unit) + Exact/Percent in bill or trip currency (SUMPRODUCT with _h_mult)
+    cShare.value = {
+      formula: `ROUND(SUMIF($${ckL}$${dataStart}:$${ckL}$${last},"${zh ? '✓ 平均' : '✓ Equal'}",$G$${dataStart}:$G$${last})/${memberCountExpr}+SUMIFS($${hUnitL}$${dataStart}:$${hUnitL}$${last},${pColL}${dataStart}:${pColL}${last},"✓")+SUMPRODUCT(${pColL}${dataStart}:${pColL}${last},$${hMultL}$${dataStart}:$${hMultL}$${last}),${zeroDec ? 0 : 2})`,
+      result: 0
+    };
     cShare.numFmt = curFmt; cShare.font = xlFont(); cShare.border = xlBorder();
     cNet.value = { formula: `${balL1}${rr}-${balL2}${rr}`, result: 0 };
     cNet.numFmt = `+${curFmt};-${curFmt};0`; cNet.font = xlFont({ bold: true }); cNet.border = xlBorder();
     if (idx % 2) [cName, cPaid, cShare, cNet].forEach(c => { c.fill = xlFill(XL.band); });
   });
-  const balLast = balRow0 + M - 1;
 
-  // === Right-Side Helper Box 3: Live Category Summary ===
+  // === Right-Side Helper Box 3: Live Category Summary (Bug #15: all canonical EXPENSE_CATS localized consistently) ===
   const catHeadRow = balLast + 2;
   const catRow0 = catHeadRow + 1;
   const catList = EXPENSE_CATS.map(c => (zh ? (EXP_CAT_ZH_MAP[c] || c) : c));
@@ -905,16 +1106,16 @@ function expXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export') {
   });
   const catLast = catRow0 + catList.length - 1;
 
-  // Quick 3-line guide tucked neatly below Category Summary (no extra tab needed!)
+  // Quick 3-line guide tucked neatly below Category Summary
   const tipRow = catLast + 2;
   const tips = zh ? [
     '💡 填寫貼士 (無需手動輸入公式)：',
-    '• 個人欄位留空 = 全員平均；輸入 ✓ = 指定人平分；輸入金額/百分比 = 自訂分攤。',
-    '• 修改右上「匯率表」會自動重算所有同幣別開支，匯入時亦會自動偵測修改項目。'
+    `• 個人欄留空 = 全員平均；輸入 ✓ = 指定人平分；輸入原幣 / ${cur} 金額或百分比 (如 50%) = 自訂分攤 (勿混用 ✓ 與數字)。`,
+    '• 修改右上「匯率表」會同步重算開支頁及購物清單頁；幣別留空或打錯會於核對欄提示。'
   ] : [
     '💡 Quick tips (no formulas to type):',
-    '• Person columns: blank = equal split, ✓ = split among checked, numbers/pct = exact/percent.',
-    '• Edit FX Rates on the right to recalculate all rows; re-importing shows a clean diff preview.'
+    `• Person cols: blank = equal, ✓ = split among checked, bill or ${cur} amounts or % (e.g. 50%) = custom (do not mix ✓ & numbers).`,
+    '• Edit FX Rates on the right to recalculate both Expenses & Shopping tabs; unknown/blank currencies are flagged in Check.'
   ];
   tips.forEach((txt, i) => {
     const cell = ex.getCell(tipRow + i, balCol0);
@@ -942,13 +1143,33 @@ function expXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export') {
     ex.getCell(r, C_AMT).numFmt = '#,##0.##';
     ex.getCell(r, C_CONV).numFmt = curFmt;
 
-    const convFormula = `IF(C${r}="","",ROUND(C${r}*IF(D${r}="",1,IFERROR(INDEX(${fxRateRef},MATCH(D${r},${fxCurRef},0)),1)),${zeroDec ? 0 : 2}))`;
+    // Bug #13 fix: Do NOT silently assume FX rate 1 when Currency is blank or unknown
+    const convFormula = `IF(C${r}="","",IF(D${r}="","",IF(ISNA(MATCH(D${r},${fxCurRef},0)),"",ROUND(C${r}*INDEX(${fxRateRef},MATCH(D${r},${fxCurRef},0)),${zeroDec ? 0 : 2}))))`;
     const convResult = rec ? +(rec.converted != null ? rec.converted : +(rec.amount * (rec.rate || 1)).toFixed(zeroDec ? 0 : 2)) : '';
     ex.getCell(r, C_CONV).value = { formula: convFormula, result: convResult };
 
     const pRange = `${p0L}${r}:${p1L}${r}`;
-    const checkFormula = `IF(AND(B${r}="",C${r}=""),"",IF(E${r}="","${zh ? '⚠ 缺付款人' : '⚠ Missing payer'}",IF(COUNTA(${pRange})=0,"${zh ? '✓ 平均' : '✓ Equal'}",IF(COUNT(${pRange})=0,"✓ "&COUNTA(${pRange})&"${zh ? '人平分' : ' split'}",IF(ABS(SUM(${pRange})-C${r})<=0.02,"${zh ? '✓ 吻合' : '✓ OK'}","⚠ ${zh ? '差 ' : 'Off '}"&ROUND(C${r}-SUM(${pRange}),2))))))`;
+    // Bugs #10, #11, #12, #13 fix: Check missing currency, unknown currency, missing payer, mixed ✓+numbers, percent (50%/50%), exact in bill currency OR converted currency
+    const checkFormula = [
+      `IF(AND(B${r}="",C${r}=""),"",`,
+      `IF(D${r}="","${zh ? '⚠ 缺幣別' : '⚠ Missing cur'}",`,
+      `IF(ISNA(MATCH(D${r},${fxCurRef},0)),"${zh ? '⚠ 未知幣別' : '⚠ Unknown cur'}",`,
+      `IF(E${r}="","${zh ? '⚠ 缺付款人' : '⚠ Missing payer'}",`,
+      `IF(COUNTA(${pRange})=0,"${zh ? '✓ 平均' : '✓ Equal'}",`,
+      `IF(AND(COUNT(${pRange})>0,COUNTA(${pRange})>COUNT(${pRange})),"${zh ? '⚠ 勿混用 ✓ 與數字' : '⚠ Do not mix ✓ & nums'}",`,
+      `IF(COUNT(${pRange})=0,"✓ "&COUNTA(${pRange})&"${zh ? '人平分' : ' split'}",`,
+      `IF(AND(ABS(SUM(${pRange})-1)<=0.001,C${r}>1.5),"${zh ? '✓ 百分比' : '✓ Percent'}",`,
+      `IF(ABS(SUM(${pRange})-C${r})<=0.02,"${zh ? '✓ 吻合' : '✓ OK'}",`,
+      `IF(AND(G${r}<>"",ABS(SUM(${pRange})-G${r})<=0.02),"${zh ? `✓ 吻合 (${cur})` : `✓ OK (${cur})`}",`,
+      `"⚠ ${zh ? '差 ' : 'Off '}"&ROUND(C${r}-SUM(${pRange}),2)))))))))))`
+    ].join('');
     ex.getCell(r, C_CHECK).value = { formula: checkFormula, result: rec ? (zh ? '✓ 平均' : '✓ Equal') : '' };
+
+    // Hidden helper columns for Settlement Box (Bugs #9, #10, #11)
+    const unitFormula = `IF(OR(C${r}="",G${r}=""),0,IF(AND(COUNT(${pRange})=0,COUNTA(${pRange})>0),G${r}/COUNTA(${pRange}),0))`;
+    const multFormula = `IF(OR(C${r}="",G${r}="",COUNT(${pRange})=0,COUNTA(${pRange})>COUNT(${pRange})),0,IF(AND(ABS(SUM(${pRange})-1)<=0.001,C${r}>1.5),G${r},IF(AND(ABS(SUM(${pRange})-G${r})<=0.02,ABS(SUM(${pRange})-C${r})>0.02),1,IF(C${r}>0,G${r}/C${r},0))))`;
+    ex.getCell(r, C_H_UNIT).value = { formula: unitFormula, result: 0 };
+    ex.getCell(r, C_H_MULT).value = { formula: multFormula, result: 0 };
 
     if (!rec) continue;
     if (rec.date) ex.getCell(r, C_DATE).value = xlsxDate(rec.date);
@@ -960,25 +1181,35 @@ function expXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export') {
     if (rec.personVals) {
       members.forEach((m, mi) => {
         const pv = rec.personVals[m.id];
-        if (pv !== undefined && pv !== '') ex.getCell(r, C_P0 + mi).value = pv;
+        if (pv !== undefined && pv !== '') {
+          const pCell = ex.getCell(r, C_P0 + mi);
+          if (typeof pv === 'object' && pv !== null && 'pct' in pv) {
+            pCell.value = pv.pct;
+            pCell.numFmt = '0%';
+          } else {
+            pCell.value = pv;
+          }
+        }
       });
     }
     if (rec.id) ex.getCell(r, C_ID).value = rec.id;
   }
 
   // Same-sheet Google-Sheets-native dropdowns (zero external Lists tab!)
-  const addPick = (ci, formulaRef) => {
+  const addPick = (ci, formulaRef, warn = false) => {
     const colL = expXlsxColLetter(ci);
     ex.dataValidations.add(`${colL}${dataStart}:${colL}${last}`, {
-      type: 'list', allowBlank: true, formulae: [formulaRef], showErrorMessage: false
+      type: 'list', allowBlank: true, formulae: [formulaRef],
+      showErrorMessage: warn,
+      ...(warn ? { errorStyle: 'warning', errorTitle: zh ? '幣別提示' : 'Currency warning', error: zh ? '請從匯率表選擇幣別 (或先將新幣別加入右側匯率表)' : 'Pick a currency from the FX table on the right.' } : {})
     });
   };
-  addPick(C_CUR, fxCurRef);
+  addPick(C_CUR, fxCurRef, true);
   addPick(C_PAID, `$${balL0}$${balRow0}:$${balL0}$${balLast}`);
   addPick(C_CAT, `$${balL0}$${catRow0}:$${balL0}$${catLast}`);
   ex.autoFilter = { from: { row: 1, column: 1 }, to: { row: last, column: C_CHECK } };
 
-  return wb;
+  return { sheetName, fxCurRef, fxRateRef };
 }
 
 async function expXlsxReadGrid(ExcelJS, buf) {
@@ -1018,7 +1249,7 @@ async function expXlsxReadGrid(ExcelJS, buf) {
   if (!pick) throw Error('Header row not recognised. Use the Expenses template columns.');
 
   const { ws, r: hr, rawRow } = pick;
-  // Determine main table columns (stop before right-side FX / Helper box separated by an empty column)
+  // Determine main table columns (skip internal _h_* hidden helper columns and stop before right-side FX box)
   const cols = [];
   let seenMain = false;
   let fxBoxCol = -1;
@@ -1026,12 +1257,11 @@ async function expXlsxReadGrid(ExcelJS, buf) {
   for (let ci = 1; ci <= maxC; ci++) {
     const h = rawRow[ci];
     if (h && /^(?:fx\s*rates|匯率表|汇率表)/i.test(h)) { fxBoxCol = ci; break; }
+    if (h && /^_h_/i.test(h)) continue;
     if (h) { cols.push(ci); seenMain = true; }
     else if (seenMain && !rawRow[ci + 1] && rawRow[ci + 2]) {
-      // Blank spacer column before right-side helper panel
       continue;
     } else if (seenMain && !h) {
-      // Check if next non-empty cell is the FX helper box
       const nextH = rawRow[ci + 1] || '';
       if (/^(?:fx\s*rates|匯率表|汇率表)/i.test(nextH)) { fxBoxCol = ci + 1; break; }
     }
@@ -1052,7 +1282,13 @@ async function expXlsxReadGrid(ExcelJS, buf) {
     const row = ws.getRow(r);
     const vals = cols.map(ci => {
       const h = xlsxExpHeadOf(rawRow[ci]);
-      return xlsxCellText(row.getCell(ci).value, h === 'Date' ? 'Date' : '').trim();
+      const cell = row.getCell(ci);
+      const v = cell.value;
+      // Preserve Excel/Sheets percentage formatting (e.g. 0.5 with 0% numFmt -> "50%")
+      if (!h && typeof v === 'number' && typeof cell.numFmt === 'string' && cell.numFmt.includes('%')) {
+        return `${+(v * 100).toFixed(4)}%`;
+      }
+      return xlsxCellText(v, h === 'Date' ? 'Date' : '').trim();
     });
     if (vals.some(x => x)) grid.push(vals);
   }

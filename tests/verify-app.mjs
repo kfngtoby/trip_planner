@@ -343,7 +343,7 @@ async function runUnitTests() {
     ],
     expenses: [
       { id: 'e_ramen', name: '一蘭拉麵', amount: 12000, category: 'Food', dayId: 'd1', paid: { m2: 12000 }, owed: { m1: 4000, m2: 4000, m3: 4000 }, mode: 'equal', updatedAt: 1000 },
-      { id: 'e_hotel', name: 'Hotel', amount: 180000, category: 'Stay', dayId: 'd1', paid: { m1: 180000 }, owed: { m1: 60000, m2: 60000, m3: 60000 }, mode: 'equal', updatedAt: 9000 },
+      { id: 'e_hotel', name: 'Hotel', amount: 180000, category: 'Accommodation', dayId: 'd1', paid: { m1: 180000 }, owed: { m1: 60000, m2: 60000, m3: 60000 }, mode: 'equal', updatedAt: 9000 },
       { id: 'e_711', name: '7-Eleven', amount: 2600, category: 'Food', dayId: 'd2', paid: { m1: 2600 }, owed: { m1: 1300, m2: 1300 }, mode: 'equal', updatedAt: 1000 }
     ]
   };
@@ -361,7 +361,7 @@ async function runUnitTests() {
     // 4. Safe fuzzy match: second 7-Eleven on same day without _id -> MUST default action to 'add', NEVER auto-overwrite!
     ['Dec 16', '7-Eleven', '¥600', 'JPY', 'Kiko', '餐飲', '', '300', '300', '', '✓ 吻合', ''],
     // 5. Exact per-person percent split
-    ['Day 2', '門票', '1000', 'HKD', 'Yume', '活動', '1000', '50%', '30%', '20%', '✓ 吻合', '']
+    ['Day 2', '門票', '1000', 'HKD', 'Yume', '景點活動', '1000', '50%', '30%', '20%', '✓ 百分比', '']
   ];
   const plan = await impMod.planExpenseImport(impTrip, zhGrid, {
     exportedAt: 5000,
@@ -381,6 +381,7 @@ async function runUnitTests() {
   assert.equal(plan.rows[3].status, 'fuzzy', 'Second 7-Eleven on same day must be fuzzy');
   assert.equal(plan.rows[3].action, 'add', 'Fuzzy match MUST default safely to add (never auto-overwrite)');
   assert.deepEqual(plan.rows[4].record.owed, { m1: 50000, m2: 30000, m3: 20000 }, 'Per-person percent columns must allocate cleanly');
+  assert.equal(plan.rows[4].record.category, 'Attractions', '景點活動 must map to canonical Attractions');
 
   const applied = impMod.applyExpenseImportPlan(impTrip, plan);
   assert.equal(applied.updated, 1, 'Should apply 1 update (e_ramen)');
@@ -413,27 +414,30 @@ async function runUnitTests() {
     spots: [{ id: 'p1', name: '淺草寺', lat: 35.714765, lon: 139.796655, cat: 'sights', days: ['d1'] }]
   };
   const itinGrid = [
-    ['日數', '日期', '時間', '行程', '地點', '地圖連結 (選填)', '類別', '備註', '地圖預覽', '_id'],
-    ['合計', '2 天', '', '3 個景點', '', '2 個連結', '', '', '', ''],
+    ['日數', '日期', '時間', '行程', '地點', '地圖連結 (選填)', '座標 (選填)', '類別', '備註', '地圖預覽', '_id'],
+    ['合計', '2 天', '', '3 個景點', '', '2 個連結', '1 個座標', '', '', '', ''],
     // 1. Tier-1 _id update: time changed 09:30 -> 10:00
-    ['1', '2026-12-15', '10:00', '淺草寺', '淺草寺', '', '景點', '早點去', '', 'i_senso'],
+    ['1', '2026-12-15', '10:00', '淺草寺', '淺草寺', '', '35.714765, 139.796655', '景點', '早點去', '', 'i_senso'],
     // 2. Duplicate-ID guard -> treated as NEW, plus short link resolved via async callback!
-    ['1', '2026-12-15', '17:00', 'Shibuya Sky', 'Shibuya Sky', 'https://maps.app.goo.gl/fake123', '景點', '', '', 'i_senso'],
+    ['1', '2026-12-15', '17:00', 'Shibuya Sky', 'Shibuya Sky', 'https://maps.app.goo.gl/fake123', '', 'Flight', '', '', 'i_senso'],
     // 3. Unpinned place name only (offline-safe, still importable!)
-    ['2', '2026-12-16', '12:00', '一蘭拉麵', '一蘭拉麵 澀谷', '', '餐飲', '', '', '']
+    ['2', '', '12:00', '一蘭拉麵', '一蘭拉麵 澀谷', '', '', '餐飲', '', '', '']
   ];
   const iPlan = await itinMod.planItineraryImport(itinTrip, itinGrid, {
     zh: true,
+    startDate: '2026-12-15',
     resolveShortLink: async () => ({ lat: 35.658462, lon: 139.702247 })
   });
   assert.equal(iPlan.rows.length, 3, 'Summary row must be skipped leaving 3 itinerary rows');
   assert.equal(iPlan.rows[0].status, 'update');
   assert.ok(iPlan.rows[0].changes.some(c => c.field === 'time'), 'Time edit must appear in diff');
   assert.equal(iPlan.rows[1].status, 'new', 'Duplicate _id row must be treated as NEW');
+  assert.equal(iPlan.rows[1].record.cat, 'flight', 'Legacy English Flight category must map to canonical flight');
   assert.equal(iPlan.rows[1].pinStatus, 'resolved', 'Short link must resolve to coordinates');
   assert.equal(iPlan.rows[1].record.coords.lat, 35.658462);
   assert.equal(iPlan.rows[2].pinStatus, 'unpinned', 'Place without link must be marked unpinned without error');
-  assert.equal(iPlan.rows[2].record.cat, 'eat', 'Chinese category 餐飲 must map to eat');
+  assert.equal(iPlan.rows[2].record.cat, 'food', 'Chinese category 餐飲 must map to canonical food');
+  assert.equal(iPlan.rows[2].record.isoDate, '2026-12-16', 'Uncached blank Date must resolve from Day + startDate');
 
   const iApplied = itinMod.applyItineraryImportPlan(itinTrip, iPlan);
   assert.equal(iApplied.updated, 1);
@@ -441,7 +445,7 @@ async function runUnitTests() {
   assert.equal(iApplied.newDays, 1);
   assert.equal(itinTrip.days[0].items.find(x => x.id === 'i_senso').time, '10:00');
   assert.ok(itinTrip.spots.some(s => s.name === 'Shibuya Sky' && s.lat === 35.658462), 'Resolved spot must get real map pin');
-  console.log('PASS: itinerary/import-engine.js (!3d!4d pin priority, Apple ?ll=, short-link resolve, ZH/EN, _id diff, dup-ID guard, unpinned offline-safe)');
+  console.log('PASS: itinerary/import-engine.js (!3d!4d pin priority, Apple ?ll=, short-link resolve, ZH/EN, canonical CATS, uncached Date fallback, _id diff, dup-ID guard)');
 
   // 2i. Shopping List Diff & Reconciliation Engine unit tests
   const shopImp = await import(new URL('../src/shopping/import-engine.js', import.meta.url).href);
@@ -450,10 +454,10 @@ async function runUnitTests() {
     shopping: [{ id: 'sh1', name: 'Loxonin S', jpName: 'ロキソニンS', store: '松本清', qty: 1, estPrice: 1200, estCur: 'JPY', bought: false, note: '' }]
   };
   const shopGrid = [
-    ['狀態', '店舖 / 地點', '商品名稱', '日文原名 (問店員用)', '數量', '預估單價', '幣別', '小計', '幫邊個買', '備註 / 規格', '圖片連結', '_id'],
-    ['1/2', '', '2 件商品', '', '3', '', '', '3600', '', '', '', ''],
-    ['✅ 已買', '松本清', 'Loxonin S', 'ロキソニンS', '2', '1200', 'JPY', '2400', 'Toby', '24錠', '', 'sh1'],
-    ['⬜ 待買', 'Donki', '蒸氣眼罩', 'めぐりズム', '1', '1080', 'JPY', '1080', 'Toby', '', '', 'sh1']
+    ['狀態', '店舖 / 地點', '商品名稱', '日文原名 (問店員用)', '數量', '預估單價', '幣別', '原幣小計', '換算 (HKD)', '幫邊個買', '備註 / 規格', '圖片連結', '_id'],
+    ['1/2', '', '2 件商品', '', '3', '', '', '—', '176.40', '', '', '', ''],
+    ['✅ 已買', '松本清', 'Loxonin S', 'ロキソニンS', '2', '1200', 'JPY', '2400', '117.60', 'Toby', '24錠', '', 'sh1'],
+    ['⬜ 待買', 'Donki', '蒸氣眼罩', 'めぐりズム', '1', '1080', 'JPY', '1080', '52.92', 'Toby', '', '', 'sh1']
   ];
   const sPlan = shopImp.planShoppingImport(shopTrip, shopGrid, { zh: true });
   assert.equal(sPlan.rows.length, 2, 'Totals row must be skipped leaving 2 shopping items');
@@ -466,6 +470,99 @@ async function runUnitTests() {
   assert.equal(shopTrip.shopping.find(x => x.id === 'sh1').bought, true);
   assert.equal(shopTrip.shopping.find(x => x.id === 'sh1').qty, 2);
   console.log('PASS: shopping/import-engine.js (bilingual ZH/EN, _id diff, dup-ID guard, bought/qty delta, totals row skip)');
+
+  // 2j. Master 3-Tab Excel Workbook 21-Bug Regression Suite (using real ExcelJS)
+  const vmMod = await import('node:vm');
+  const xlCtx = {
+    window: {},
+    Buffer, Uint8Array, ArrayBuffer, DataView, setTimeout, clearTimeout, TextEncoder, TextDecoder, Promise, URL,
+    language: 'zh',
+    EXPENSE_CATS: ['Accommodation', 'Flights', 'Transport', 'Food', 'Shopping', 'Attractions', 'Other'],
+    CSV_NOTE_TAGS: [],
+    todayIso: () => '2026-12-15',
+    addDays: (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); },
+    memberName: (tr, id) => (tr.members || []).find(m => m.id === id)?.name || id,
+    console
+  };
+  xlCtx.self = xlCtx.window;
+  xlCtx.globalThis = xlCtx;
+  vmMod.createContext(xlCtx);
+  vmMod.runInContext(fs.readFileSync(path.join(ROOT, 'exceljs.min.js'), 'utf8'), xlCtx);
+  vmMod.runInContext(fs.readFileSync(path.join(ROOT, 'xlsx.js'), 'utf8'), xlCtx);
+  const ExcelJS = xlCtx.window.ExcelJS;
+  assert.ok(ExcelJS?.Workbook, 'ExcelJS must load in test VM');
+
+  // Test 1: Blank template with 13 days & 7 members
+  const trip13 = {
+    name: 'Japan 13D',
+    currency: 'HKD',
+    days: Array.from({ length: 13 }, (_, i) => ({ id: `d${i + 1}`, date: xlCtx.addDays('2026-12-15', i), items: [] })),
+    spots: [],
+    members: ['Toby', 'Kiko', 'Yume', 'M4', 'M5', 'M6', 'M7'].map((name, i) => ({ id: `m${i + 1}`, name })),
+    expenses: [],
+    shopping: []
+  };
+  const blankWb = xlCtx.xlsxBuild(ExcelJS, trip13, new Date('2026-12-15T00:00:00Z'), 'blank');
+  const wsItin = blankWb.getWorksheet('行程');
+  const wsExp = blankWb.getWorksheet('開支');
+  const wsShop = blankWb.getWorksheet('購物清單');
+  assert.ok(wsItin && wsExp && wsShop, 'Master workbook must contain all 3 ZH tabs');
+  // #1: Blank template has NO pre-filled day in A3, Row 2 Days formula returns 0 天 when D is empty, By-Day uses COUNTIFS
+  assert.equal(wsItin.getCell('A3').value, null, '#1 Blank template must NOT pre-fill Day numbers in A3');
+  assert.ok(wsItin.getCell('B2').value.formula.includes('COUNTA(D3:D302)=0'), '#1 Row 2 days formula must check COUNTA(D)=0');
+  assert.ok(wsItin.getCell('N8').value.formula.includes('COUNTIFS($A$3:$A$302,1,$D$3:$D$302,"<>")'), '#1 By-Day must use COUNTIFS non-empty Stop');
+  // #2: By-Day covers Day 11-13 (not capped at 10)
+  assert.equal(wsItin.getCell('M20').value, '第 13 天', '#2 By-Day must include Day 13');
+  // #3: Capacity >= 300 rows (rows 3..302)
+  assert.ok(wsItin.getCell('B302').value?.formula, '#3 Itinerary must have at least 300 formula rows');
+  // #4: All 13 canonical CATS in Category list
+  assert.equal(wsItin.getCell('M23').value, '航班', '#4 Category list must include Flight (航班)');
+  assert.equal(wsItin.getCell('M24').value, '鐵路 / 新幹線', '#4 Category list must include Train (鐵路 / 新幹線)');
+  // #5 & #6: Coordinates col G + Map Preview checks LEFT(F,4)="http"
+  assert.equal(wsItin.getCell('G1').value, '座標 (選填)', '#6 Coordinates column must exist at G1');
+  assert.ok(wsItin.getCell('J3').value.formula.includes('LEFT(F3,4)="http"'), '#5 Map preview must validate http URLs');
+  // #8: Time validation warning on C3:C302
+  assert.ok(wsItin.dataValidations.model['C3:C302']?.type === 'time', '#8 Time column must have time validation');
+
+  // #9-#17: Expenses checks
+  assert.ok(wsExp.getCell('G3').value.formula.includes('ISNA(MATCH(D3,'), '#13 Converted formula must reject unknown/blank currency');
+  assert.ok(wsExp.getCell('O3').value.formula.includes('勿混用 ✓ 與數字'), '#12 Check formula must warn on mixed ✓ and numbers');
+  assert.ok(wsExp.getCell('O3').value.formula.includes('百分比'), '#11 Check formula must accept 50%/50% percent splits');
+  assert.ok(wsExp.getCell('O3').value.formula.includes('ABS(SUM(H3:N3)-G3)<=0.02'), '#10 Check formula must accept converted currency splits');
+  assert.ok(wsExp.getCell('O3').value.formula.includes('未知幣別'), '#13 Check formula must warn on unknown currency');
+  // Settlement share formula (#9 ✓ SUMIFS + #14 dynamic COUNTA)
+  // M=7: C_P0=8..14, C_CHECK=15(O), C_ID=16(P), C_H_UNIT=17(Q), C_H_MULT=18(R), spacer=19(S), C_HELP=20(T); 11 curs -> fxLast=12, balRow0=15, balLast=21, catRow0=24
+  const shareCell = wsExp.getCell(15, 22); // Col V (balCol0 + 2) for 7 members (balRow0 = 15)
+  assert.ok(shareCell.value.formula.includes('SUMIFS(') && shareCell.value.formula.includes('COUNTA(') && shareCell.value.formula.includes('SUMPRODUCT('), '#9/#14 Settlement share must use SUMIFS (✓), dynamic COUNTA, and SUMPRODUCT');
+  // #15: Canonical EXPENSE_CATS all localized to ZH (no EN/ZH mix)
+  const catRow0 = 24;
+  const zhCats = Array.from({ length: 7 }, (_, i) => wsExp.getCell(catRow0 + i, 20).value);
+  assert.deepEqual(zhCats, ['住宿', '機票', '交通', '餐飲', '購物', '景點活動', '其他'], '#15 Category list must be 100% consistent ZH');
+  // #16: Row 2 person totals reference Settlement Box Share
+  assert.equal(wsExp.getCell('H2').value.formula, 'V15', '#16 Row 2 person total must link to Settlement Share');
+  // #17: Capacity >= 200 rows & JPY default 0.049
+  assert.ok(wsExp.getCell('G202').value?.formula, '#17 Expenses must have at least 200 formula rows');
+  assert.equal(wsExp.getCell(3, 21).value, 0.049, '#17 Default JPY rate must be 0.049');
+
+  // #18-#21: Shopping checks
+  assert.equal(wsShop.getCell('I1').value, '換算 (HKD)', '#18 Shopping must have Converted (HKD) column');
+  assert.equal(wsShop.getCell('H2').value, '—', '#18 Mixed-currency Subtotal row 2 must not sum raw currencies');
+  assert.ok(wsShop.getCell('I3').value.formula.includes("'開支'!"), '#18 Shopping Converted must reference Expenses FX table');
+  assert.equal(wsShop.getCell('O10').value, '其他店舖', '#19 By-Store summary must include Other stores catch-all row');
+  assert.ok(wsShop.dataValidations.model['G3:G202'] && wsShop.dataValidations.model['J3:J202'], '#20 Currency & For-whom dropdowns must exist');
+  assert.ok(wsShop.getCell('I202').value?.formula, '#21 Shopping must have at least 200 formula rows');
+
+  // Round-trip sample workbook writeBuffer -> readGrid
+  const sampleWb = xlCtx.xlsxBuild(ExcelJS, trip13, new Date('2026-12-15T00:00:00Z'), 'sample');
+  const buf = await sampleWb.xlsx.writeBuffer();
+  const rItin = await xlCtx.xlsxReadGrid(ExcelJS, buf);
+  const rExp = await xlCtx.expXlsxReadGrid(ExcelJS, buf);
+  const rShop = await xlCtx.shopXlsxReadGrid(ExcelJS, buf);
+  assert.equal(rItin.startDate, '2026-12-15', '#7 xlsxReadGrid must extract Start date from Trip Setup');
+  assert.ok(!rExp.grid[0].some(h => /^_h_/.test(h)), 'expXlsxReadGrid must exclude hidden _h_* helper columns');
+  assert.equal(rExp.fxRates.JPY, 0.049, 'expXlsxReadGrid must read JPY 0.049 from FX box');
+  assert.ok(rShop.length >= 5, 'shopXlsxReadGrid must round-trip sample shopping rows');
+  console.log('PASS: Master 3-Tab Excel Workbook 21-Bug Regression Suite (all 21 fixes + full ExcelJS round-trip verified)');
 }
 
 /* ==========================================================================

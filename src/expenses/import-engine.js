@@ -41,14 +41,16 @@ const CUR_SYMBOL_MAP = [
 const CAT_ALIASES = {
   food: 'Food', dining: 'Food', meal: 'Food', eat: 'Food', restaurant: 'Food', cafe: 'Food',
   '餐飲': 'Food', '餐饮': 'Food', '飲食': 'Food', '饮食': 'Food', '食': 'Food', '吃': 'Food', '美食': 'Food', '膳食': 'Food',
-  transport: 'Transport', transit: 'Transport', travel: 'Transport', flight: 'Transport', train: 'Transport', taxi: 'Transport',
-  '交通': 'Transport', '車費': 'Transport', '车费': 'Transport', '機票': 'Transport', '机票': 'Transport', '鐵路': 'Transport',
-  stay: 'Stay', hotel: 'Stay', lodging: 'Stay', accommodation: 'Stay', airbnb: 'Stay',
-  '住宿': 'Stay', '酒店': 'Stay', '飯店': 'Stay', '饭店': 'Stay', '民宿': 'Stay',
+  flights: 'Flights', flight: 'Flights', airfare: 'Flights', airline: 'Flights',
+  '機票': 'Flights', '机票': 'Flights', '航班': 'Flights',
+  transport: 'Transport', transit: 'Transport', travel: 'Transport', train: 'Transport', taxi: 'Transport',
+  '交通': 'Transport', '車費': 'Transport', '车费': 'Transport', '鐵路': 'Transport',
+  accommodation: 'Accommodation', stay: 'Accommodation', hotel: 'Accommodation', lodging: 'Accommodation', airbnb: 'Accommodation',
+  '住宿': 'Accommodation', '酒店': 'Accommodation', '飯店': 'Accommodation', '饭店': 'Accommodation', '民宿': 'Accommodation',
   shopping: 'Shopping', shop: 'Shopping', retail: 'Shopping', souvenir: 'Shopping',
   '購物': 'Shopping', '购物': 'Shopping', '買嘢': 'Shopping', '手信': 'Shopping', '伴手禮': 'Shopping',
-  activity: 'Activity', activities: 'Activity', ticket: 'Activity', tickets: 'Activity', sightseeing: 'Activity', fun: 'Activity',
-  '活動': 'Activity', '活动': 'Activity', '門票': 'Activity', '门票': 'Activity', '景點': 'Activity', '景点': 'Activity', '玩樂': 'Activity', '娛樂': 'Activity',
+  attractions: 'Attractions', attraction: 'Attractions', activity: 'Attractions', activities: 'Attractions', ticket: 'Attractions', tickets: 'Attractions', sightseeing: 'Attractions', fun: 'Attractions',
+  '景點活動': 'Attractions', '景点活动': 'Attractions', '活動': 'Attractions', '活动': 'Attractions', '門票': 'Attractions', '门票': 'Attractions', '景點': 'Attractions', '景点': 'Attractions', '玩樂': 'Attractions', '娛樂': 'Attractions',
   other: 'Other', misc: 'Other', general: 'Other',
   '其他': 'Other', '雜項': 'Other', '杂项': 'Other'
 };
@@ -94,12 +96,15 @@ const HEADER_ALIASES = {
 };
 
 export const EXP_CAT_ZH = {
-  Food: '餐飲',
+  Accommodation: '住宿',
+  Flights: '機票',
   Transport: '交通',
-  Stay: '住宿',
+  Food: '餐飲',
   Shopping: '購物',
-  Activity: '活動',
-  Other: '其他'
+  Attractions: '景點活動',
+  Other: '其他',
+  Stay: '住宿',
+  Activity: '景點活動'
 };
 
 export const EXP_MODE_ZH = {
@@ -476,7 +481,7 @@ export async function planExpenseImport(tr, grid, opts = {}) {
 
   const personCols = [];
   rawHead.forEach((h, idx) => {
-    if (normHead[idx] || !h) return;
+    if (normHead[idx] || !h || /^_h_/i.test(h)) return;
     // Ignore blank/decorative right-side helper headers (e.g. "FX Rate", "Live FX", "匯率表", "結算", "Category Summary")
     if (/^(?:fx|live|settlement|balance|category|summary|匯率表|結算|分類|總覽|誰付|已付|應付|結餘|佔比)/i.test(h)) return;
     if (memberByName.has(h.toLowerCase())) {
@@ -637,9 +642,12 @@ export async function planExpenseImport(tr, grid, opts = {}) {
 
     const personEntries = personCols.map(pc => ({ member: pc.member, raw: unguard(r[pc.idx]) })).filter(x => x.raw !== '');
     if (personEntries.length > 0) {
-      if (personEntries.every(x => isCheckMark(x.raw))) {
+      const checkCount = personEntries.filter(x => isCheckMark(x.raw)).length;
+      if (checkCount === personEntries.length) {
         mode = 'equal';
         owed = equalQuantum(T, personEntries.map(x => x.member.id), step);
+      } else if (checkCount > 0) {
+        splitErr = zh ? '個人欄不可混用 ✓ 與數字' : 'Do not mix ✓ and numbers in person columns';
       } else if (personEntries.every(x => /%$/.test(x.raw))) {
         mode = 'percent';
         const wMap = {}, ids = [];
@@ -652,8 +660,7 @@ export async function planExpenseImport(tr, grid, opts = {}) {
         if (!splitErr && Math.abs(wSum - 100) > 0.1) splitErr = zh ? `百分比總和為 ${wSum.toFixed(1)}%，應為 100%` : `Percentages sum to ${wSum.toFixed(1)}%, expected 100%`;
         if (!splitErr) { owed = allocateQuantum(T, ids, wMap, step); weights = wMap; }
       } else {
-        // Numeric per-person entries -> Exact split (in bill currency or home currency)
-        mode = 'exact';
+        // Numeric per-person entries -> Decimal percent (e.g. 0.5 + 0.5 = 1) OR Exact split (in bill or home currency)
         const wMap = {}, ids = [];
         let numSum = 0;
         for (const x of personEntries) {
@@ -662,16 +669,24 @@ export async function planExpenseImport(tr, grid, opts = {}) {
           if (val > 0) { ids.push(x.member.id); wMap[x.member.id] = val; numSum += val; }
         }
         if (!splitErr) {
+          const matchDecPct = Math.abs(numSum - 1) <= 0.001 && billAmt > 1.5;
           const matchBill = Math.abs(numSum - billAmt) <= Math.max(0.05, billAmt * 0.002);
           const matchHome = isForeign && Math.abs(numSum - T / 100) <= Math.max(0.05, (T / 100) * 0.002);
           if (!ids.length) {
             owed = equalQuantum(T, allMembers().map(m => m.id), step);
             mode = 'equal';
+          } else if (matchDecPct) {
+            mode = 'percent';
+            const pctMap = {};
+            ids.forEach(id => { pctMap[id] = +(wMap[id] * 100).toFixed(4); });
+            owed = allocateQuantum(T, ids, pctMap, step);
+            weights = pctMap;
           } else if (!matchBill && !matchHome) {
             splitErr = zh
               ? `個人分攤總和 (${numSum}) 與帳單金額 (${billAmt}) 不符`
               : `Person splits total ${numSum}, expected ${billAmt}`;
           } else {
+            mode = 'exact';
             owed = allocateQuantum(T, ids, wMap, step);
           }
         }

@@ -191,7 +191,11 @@ export function openMasterWorkbookImportSheet(tr) {
           const res = await window.masterXlsxReadFile(f);
           const nextPlans = { itin: null, exp: null, shop: null };
           if (res.itin?.grid?.length > 1) {
-            nextPlans.itin = await planItineraryImport(tr, res.itin.grid, { exportedAt: res.exportedAt, zh });
+            nextPlans.itin = await planItineraryImport(tr, res.itin.grid, {
+              exportedAt: res.exportedAt,
+              startDate: res.itin.startDate || '',
+              zh
+            });
           }
           if (res.exp?.grid?.length > 1) {
             const requireApproval = typeof window.needsExpenseApproval === 'function' && window.needsExpenseApproval(tr);

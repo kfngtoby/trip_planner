@@ -10,36 +10,64 @@
  */
 
 export const ITIN_CAT_ZH = {
+  flight: '航班',
+  train: '鐵路 / 新幹線',
+  transfer: '交通接駁',
+  base: '住宿',
+  food: '餐飲',
   sights: '景點',
-  eat: '餐飲',
-  shop: '購物',
-  stay: '住宿',
-  transit: '交通',
-  relax: '放鬆'
+  activity: '活動 / 門票',
+  shopping: '購物',
+  fashion: '服飾 / 美妝',
+  pokemon: '動漫 / 卡牌',
+  slowpoke: '主題巡禮',
+  free: '自由 / 放鬆',
+  other: '其他'
 };
 
 export const ITIN_CAT_EN = {
-  sights: 'Sights',
-  eat: 'Eat',
-  shop: 'Shop',
-  stay: 'Stay',
-  transit: 'Transit',
-  relax: 'Relax'
+  flight: 'Flight',
+  train: 'Train',
+  transfer: 'Transfer',
+  base: 'Hotel & stay',
+  food: 'Food & drink',
+  sights: 'Sights & culture',
+  activity: 'Activity & tour',
+  shopping: 'Shopping',
+  fashion: 'Fashion & cosmetics',
+  pokemon: 'Hobby & collectibles',
+  slowpoke: 'Special interest',
+  free: 'Free time',
+  other: 'Other'
 };
 
 const CAT_ALIASES = {
-  sights: 'sights', sight: 'sights', sightseeing: 'sights', attraction: 'sights', attractions: 'sights', temple: 'sights', shrine: 'sights', museum: 'sights', park: 'sights', activity: 'sights',
-  '景點': 'sights', '景点': 'sights', '觀光': 'sights', '观光': 'sights', '玩樂': 'sights', '活動': 'sights', '寺廟': 'sights', '神社': 'sights',
-  eat: 'eat', food: 'eat', dining: 'eat', restaurant: 'eat', meal: 'eat', lunch: 'eat', dinner: 'eat', breakfast: 'eat', cafe: 'eat', coffee: 'eat', ramen: 'eat', sushi: 'eat',
-  '餐飲': 'eat', '餐饮': 'eat', '美食': 'eat', '食': 'eat', '吃': 'eat', '餐廳': 'eat', '餐厅': 'eat', '飲食': 'eat', '拉麵': 'eat', '燒肉': 'eat', '咖啡': 'eat',
-  shop: 'shop', shopping: 'shop', store: 'shop', mall: 'shop', market: 'shop', souvenir: 'shop',
-  '購物': 'shop', '购物': 'shop', '商店': 'shop', '逛街': 'shop', '買嘢': 'shop', '手信': 'shop', '藥妝': 'shop',
-  stay: 'stay', hotel: 'stay', lodging: 'stay', accommodation: 'stay', airbnb: 'stay', ryokan: 'stay', checkin: 'stay', 'check-in': 'stay',
-  '住宿': 'stay', '酒店': 'stay', '飯店': 'stay', '饭店': 'stay', '民宿': 'stay', '溫泉旅館': 'stay',
-  transit: 'transit', transport: 'transit', travel: 'transit', train: 'transit', flight: 'transit', airport: 'transit', bus: 'transit', metro: 'transit', shinkansen: 'transit',
-  '交通': 'transit', '機場': 'transit', '机场': 'transit', '車站': 'transit', '鐵路': 'transit', '新幹線': 'transit', '機票': 'transit', '搭車': 'transit',
-  relax: 'relax', onsen: 'relax', spa: 'relax', rest: 'relax', walk: 'relax',
-  '放鬆': 'relax', '放松': 'relax', '溫泉': 'relax', '温泉': 'relax', '休息': 'relax', '散步': 'relax'
+  flight: 'flight', flights: 'flight', plane: 'flight', air: 'flight', airport: 'flight',
+  '航班': 'flight', '飛機': 'flight', '飞机': 'flight', '機票': 'flight', '機場': 'flight', '机场': 'flight',
+  train: 'train', rail: 'train', railway: 'train', shinkansen: 'train', jr: 'train',
+  '鐵路': 'train', '鐵路 / 新幹線': 'train', '新幹線': 'train', '火車': 'train', '電車': 'train', '車站': 'train',
+  transfer: 'transfer', transit: 'transfer', transport: 'transfer', travel: 'transfer', bus: 'transfer', taxi: 'transfer', metro: 'transfer', ferry: 'transfer',
+  '交通': 'transfer', '交通接駁': 'transfer', '接駁': 'transfer', '巴士': 'transfer', '搭車': 'transfer', '移動': 'transfer',
+  base: 'base', stay: 'base', hotel: 'base', 'hotel & stay': 'base', lodging: 'base', accommodation: 'base', airbnb: 'base', ryokan: 'base', checkin: 'base', 'check-in': 'base',
+  '住宿': 'base', '酒店': 'base', '飯店': 'base', '饭店': 'base', '民宿': 'base', '溫泉旅館': 'base',
+  food: 'food', 'food & drink': 'food', eat: 'food', dining: 'food', restaurant: 'food', meal: 'food', lunch: 'food', dinner: 'food', breakfast: 'food', cafe: 'food', coffee: 'food', ramen: 'food', sushi: 'food',
+  '餐飲': 'food', '餐饮': 'food', '美食': 'food', '食': 'food', '吃': 'food', '餐廳': 'food', '餐厅': 'food', '飲食': 'food', '拉麵': 'food', '燒肉': 'food', '咖啡': 'food',
+  sights: 'sights', 'sights & culture': 'sights', sight: 'sights', sightseeing: 'sights', attraction: 'sights', attractions: 'sights', temple: 'sights', shrine: 'sights', museum: 'sights', park: 'sights',
+  '景點': 'sights', '景点': 'sights', '觀光': 'sights', '观光': 'sights', '寺廟': 'sights', '神社': 'sights',
+  activity: 'activity', 'activity & tour': 'activity', activities: 'activity', tour: 'activity', tours: 'activity', ticket: 'activity', tickets: 'activity', event: 'activity', show: 'activity', onsen: 'activity', spa: 'activity',
+  '活動': 'activity', '活動 / 門票': 'activity', '門票': 'activity', '體驗': 'activity', '玩樂': 'activity', '溫泉': 'activity',
+  shopping: 'shopping', shop: 'shopping', store: 'shopping', mall: 'shopping', market: 'shopping', souvenir: 'shopping',
+  '購物': 'shopping', '购物': 'shopping', '商店': 'shopping', '逛街': 'shopping', '買嘢': 'shopping', '手信': 'shopping', '藥妝': 'shopping',
+  fashion: 'fashion', 'fashion & cosmetics': 'fashion', cosmetics: 'fashion', beauty: 'fashion',
+  '服飾 / 美妝': 'fashion', '時裝': 'fashion', '美妝': 'fashion',
+  pokemon: 'pokemon', 'hobby & collectibles': 'pokemon', hobby: 'pokemon', collectibles: 'pokemon', cards: 'pokemon', anime: 'pokemon',
+  '動漫 / 卡牌': 'pokemon', '寶可夢': 'pokemon', '動漫': 'pokemon', '卡牌': 'pokemon',
+  slowpoke: 'slowpoke', 'special interest': 'slowpoke', theme: 'slowpoke',
+  '主題巡禮': 'slowpoke', '呆呆獸': 'slowpoke',
+  free: 'free', 'free time': 'free', relax: 'free', rest: 'free', walk: 'free',
+  '自由 / 放鬆': 'free', '放鬆': 'free', '放松': 'free', '自由': 'free', '休息': 'free', '散步': 'free',
+  other: 'other', misc: 'other',
+  '其他': 'other'
 };
 
 const HEADER_ALIASES = {
@@ -94,11 +122,14 @@ export function guessItinCategory(rawCat, title = '', location = '', note = '') 
     if (hit) return hit;
   }
   const blob = `${title} ${location} ${note}`.toLowerCase();
-  if (/(?:ramen|sushi|izakaya|yakiniku|cafe|coffee|bakery|restaurant|lunch|dinner|breakfast|brunch|bar|拉麵|壽司|燒肉|居酒屋|餐廳|咖啡|美食|早餐|午餐|晚餐|甜品|市場)/i.test(blob)) return 'eat';
-  if (/(?:hotel|ryokan|airbnb|check.?in|check.?out|inn|hostel|酒店|飯店|民宿|旅館|入住|退房)/i.test(blob)) return 'stay';
-  if (/(?:airport|flight|shinkansen|station|train|bus|metro|express|transfer|narita|haneda|kansai|機場|航班|新幹線|車站|搭車|鐵路|巴士|機鐵)/i.test(blob)) return 'transit';
-  if (/(?:shop|mall|donki|uniqlo|beams|parco|outlet|market|store|drugstore|購物|逛街|百貨|藥妝|手信|唐吉訶德|outlet)/i.test(blob)) return 'shop';
-  if (/(?:onsen|spa|massage|hot spring|relax|溫泉|按摩|休息|浸溫泉)/i.test(blob)) return 'relax';
+  if (/(?:flight|boarding|airline|airport|narita|haneda|kansai|航班|機場|登機)/i.test(blob)) return 'flight';
+  if (/(?:shinkansen|train|railway|\bjr\b|haruka|新幹線|鐵路|電車|火車|車站)/i.test(blob)) return 'train';
+  if (/(?:bus|metro|subway|taxi|transfer|ferry|巴士|搭車|接駁|地鐵)/i.test(blob)) return 'transfer';
+  if (/(?:hotel|ryokan|airbnb|check.?in|check.?out|inn|hostel|酒店|飯店|民宿|旅館|入住|退房)/i.test(blob)) return 'base';
+  if (/(?:ramen|sushi|izakaya|yakiniku|cafe|coffee|bakery|restaurant|lunch|dinner|breakfast|brunch|bar|拉麵|壽司|燒肉|居酒屋|餐廳|咖啡|美食|早餐|午餐|晚餐|甜品|市場)/i.test(blob)) return 'food';
+  if (/(?:shop|mall|donki|uniqlo|beams|parco|outlet|market|store|drugstore|購物|逛街|百貨|藥妝|手信|唐吉訶德)/i.test(blob)) return 'shopping';
+  if (/(?:onsen|spa|tour|ticket|show|theme park|aquarium|溫泉|門票|體驗|遊園地)/i.test(blob)) return 'activity';
+  if (/(?:free time|relax|rest|自由|休息|散步)/i.test(blob)) return 'free';
   return 'sights';
 }
 
@@ -278,6 +309,7 @@ export function parsePastedItineraryText(rawText) {
 export async function planItineraryImport(tr, grid, opts = {}) {
   const {
     exportedAt = 0,
+    startDate = '',
     resolveShortLink = null,
     zh = false
   } = opts;
@@ -299,7 +331,7 @@ export async function planItineraryImport(tr, grid, opts = {}) {
   }
 
   const tripDays = (tr.days || []).slice();
-  const baseDate = tripDays[0]?.date || new Date().toISOString().slice(0, 10);
+  const baseDate = (/^\d{4}-\d{2}-\d{2}$/.test(startDate) ? startDate : '') || tripDays[0]?.date || new Date().toISOString().slice(0, 10);
   const refYear = parseInt(baseDate.slice(0, 4), 10) || new Date().getFullYear();
 
   // Map existing stops by item.id for Tier-1 diff
