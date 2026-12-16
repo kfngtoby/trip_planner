@@ -108,9 +108,15 @@ export function planShoppingImport(tr, grid, opts = {}) {
       if ((ex.jpName || '') !== record.jpName) diffs.push({ field: 'jpName', label: zh ? '日文原名' : 'Japanese', before: ex.jpName || '—', after: record.jpName || '—' });
       if ((ex.store || '') !== record.store) diffs.push({ field: 'store', label: zh ? '店舖' : 'Store', before: ex.store || '—', after: record.store || '—' });
       if ((ex.dayId || '') !== record.dayId) diffs.push({ field: 'dayId', label: zh ? '日數' : 'Day', before: dayLabelOf(ex.dayId), after: dayLabelOf(record.dayId) });
+      if ((ex.forWho || '') !== record.forWho) diffs.push({ field: 'forWho', label: zh ? '幫邊個買' : 'For', before: ex.forWho || '—', after: record.forWho || '—' });
       if ((ex.qty || 1) !== record.qty) diffs.push({ field: 'qty', label: zh ? '數量' : 'Qty', before: `×${ex.qty || 1}`, after: `×${record.qty}` });
-      if ((ex.estPrice || 0) !== record.estPrice) diffs.push({ field: 'estPrice', label: zh ? '預估價' : 'Price', before: `${ex.estCur || 'JPY'} ${ex.estPrice || 0}`, after: `${record.estCur} ${record.estPrice}` });
+      if ((ex.estPrice || 0) !== record.estPrice || (ex.estCur || 'JPY') !== record.estCur) {
+        diffs.push({ field: 'estPrice', label: zh ? '預估價' : 'Price', before: `${ex.estCur || 'JPY'} ${ex.estPrice || 0}`, after: `${record.estCur} ${record.estPrice}` });
+      }
       if ((ex.note || '') !== record.note) diffs.push({ field: 'note', label: zh ? '備註' : 'Notes', before: ex.note || '—', after: record.note || '—' });
+      if (record.imgUrl && (ex.imgUrl || '') !== record.imgUrl) {
+        diffs.push({ field: 'imgUrl', label: zh ? '圖片' : 'Photo', before: ex.imgUrl ? (zh ? '舊圖' : 'Old') : '—', after: zh ? '已更新連結' : 'Updated URL' });
+      }
       return diffs;
     };
 
@@ -132,14 +138,18 @@ export function planShoppingImport(tr, grid, opts = {}) {
       continue;
     }
 
-    // Tier 2A: Exact match on name + store + qty + estPrice + bought -> Unchanged
+    // Tier 2A: Exact match on all key fields -> Unchanged
     const exactHit = existing.find(ex =>
       !matchedIds.has(ex.id) &&
       (ex.name || '').toLowerCase() === record.name.toLowerCase() &&
       (ex.store || '').toLowerCase() === record.store.toLowerCase() &&
+      (ex.dayId || '') === record.dayId &&
+      (ex.forWho || '') === record.forWho &&
       (ex.qty || 1) === record.qty &&
       (ex.estPrice || 0) === record.estPrice &&
-      Boolean(ex.bought) === record.bought
+      (ex.estCur || 'JPY') === record.estCur &&
+      Boolean(ex.bought) === record.bought &&
+      (!record.imgUrl || (ex.imgUrl || '') === record.imgUrl)
     );
     if (exactHit) {
       matchedIds.add(exactHit.id);

@@ -550,7 +550,7 @@ async function runUnitTests() {
   assert.equal(wsShop.getCell('H2').value, '—', '#18 Mixed-currency Subtotal row 2 must not sum raw currencies');
   assert.ok(wsShop.getCell('I3').value.formula.includes("'開支'!"), '#18 Shopping Converted must reference Expenses FX table');
   assert.equal(wsShop.getCell('P10').value, '其他店舖', '#19 By-Store summary must include Other stores catch-all row');
-  assert.ok(wsShop.dataValidations.model['G3:G202'] && wsShop.dataValidations.model['J3:J202'], '#20 Currency & For-whom dropdowns must exist');
+  assert.ok(wsShop.dataValidations.model['G3:G202'] && wsShop.dataValidations.model['J3:J202'] && wsShop.dataValidations.model['K3:K202']?.type === 'whole', '#20 Currency, For-whom, and Day (1..N) validations must exist');
   assert.ok(wsShop.getCell('I202').value?.formula, '#21 Shopping must have at least 200 formula rows');
 
   // Round-trip sample workbook writeBuffer -> readGrid -> planShoppingImport dayId resolution
@@ -566,7 +566,26 @@ async function runUnitTests() {
   const shopDayPlan = shopImp.planShoppingImport(trip13, rShop, { zh: true });
   assert.equal(shopDayPlan.rows[0].record.dayId, 'd1', 'Shopping Day 1 must resolve to trip13.days[0].id (d1)');
   assert.equal(shopDayPlan.rows[2].record.dayId, 'd2', 'Shopping Day 2 must resolve to trip13.days[1].id (d2)');
-  console.log('PASS: Master 3-Tab Excel Workbook 21-Bug Regression Suite + Days↔Shopping Link Round-Trip');
+
+  // Verify EN workbook stops before 'Status options' helper column and sorts export by Day 1 -> Day 2 -> unassigned
+  xlCtx.language = 'en';
+  const enTrip = {
+    ...trip13,
+    shopping: [
+      { id: 's_none', name: 'AnyDay Item', store: 'Donki', qty: 1, estPrice: 500, estCur: 'JPY', dayId: '', bought: false },
+      { id: 's_d3', name: 'Day3 Item', store: 'Loft', qty: 1, estPrice: 1200, estCur: 'JPY', dayId: 'd3', bought: false },
+      { id: 's_d1', name: 'Day1 Item', store: 'Matsukiyo', qty: 1, estPrice: 900, estCur: 'JPY', dayId: 'd1', bought: false }
+    ]
+  };
+  const enWb = xlCtx.xlsxBuild(ExcelJS, enTrip, new Date('2026-12-15T00:00:00Z'), 'export');
+  const enBuf = await enWb.xlsx.writeBuffer();
+  const enShopGrid = await xlCtx.shopXlsxReadGrid(ExcelJS, enBuf);
+  assert.equal(enShopGrid[0].filter(h => h === 'Status').length, 1, 'EN shopXlsxReadGrid must stop before Status options helper box');
+  assert.equal(enShopGrid[2][2], 'Day1 Item', 'Shopping export must sort Day 1 first');
+  assert.equal(enShopGrid[3][2], 'Day3 Item', 'Shopping export must sort Day 3 second');
+  assert.equal(enShopGrid[4][2], 'AnyDay Item', 'Shopping export must put unassigned day items last');
+  xlCtx.language = 'zh';
+  console.log('PASS: Master 3-Tab Excel Workbook 21-Bug Regression Suite + Days↔Shopping Link & EN/ZH Round-Trip');
 }
 
 /* ==========================================================================

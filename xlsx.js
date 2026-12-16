@@ -456,7 +456,12 @@ function shopXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export', expMet
       dayNum: x.dayId ? (dayIndexMap.get(x.dayId) || '') : '',
       note: x.note || '',
       imgUrl: /^https?:\/\//i.test(x.imgUrl || '') ? x.imgUrl : ''
-    }));
+    })).sort((a, b) => {
+      const da = a.dayNum || 9999, db = b.dayNum || 9999;
+      if (da !== db) return da - db;
+      if (a.bought !== b.bought) return Number(a.bought) - Number(b.bought);
+      return (a.store || '').localeCompare(b.store || '');
+    });
   }
 
   const dataStart = 3;
@@ -486,7 +491,7 @@ function shopXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export', expMet
   ws.getRow(1).height = 24;
   headers.forEach((lbl, i) => {
     const ci = i + 1, cell = ws.getCell(1, ci);
-    const fill = [C_STORE, C_NAME, C_JP, C_QTY, C_PRICE, C_CUR].includes(ci) ? XL.green : (ci === C_SUB || ci === C_CONV) ? XL.auto : XL.dark;
+    const fill = [C_STORE, C_NAME, C_JP, C_QTY, C_PRICE, C_CUR, C_DAY].includes(ci) ? XL.green : (ci === C_SUB || ci === C_CONV) ? XL.auto : XL.dark;
     cell.value = lbl;
     cell.fill = xlFill(fill);
     cell.font = xlFont({ bold: true, color: { argb: 'FFFFFFFF' } });
@@ -515,8 +520,8 @@ function shopXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export', expMet
   ws.getCell(2, C_CONV).numFmt = curFmt;
   ws.getCell(2, C_CONV).alignment = { horizontal: 'right', vertical: 'middle' };
 
-  // Right-side Helper Box 1: Status options (drives dropdown)
-  ws.getCell(1, C_HELP).value = zh ? '狀態選項' : 'Status';
+  // Right-side Helper Box 1: Status options (drives dropdown; distinct EN header 'Status options' so reader stops cleanly)
+  ws.getCell(1, C_HELP).value = zh ? '狀態選項' : 'Status options';
   ws.getCell(1, C_HELP).fill = xlFill(XL.dark); ws.getCell(1, C_HELP).font = xlFont({ bold: true, color: { argb: 'FFFFFFFF' } });
   [todoTok, doneTok].forEach((st, i) => {
     const cell = ws.getCell(2 + i, C_HELP);
@@ -609,7 +614,7 @@ function shopXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export', expMet
     if (rec.id) ws.getCell(r, C_ID).value = rec.id;
   }
 
-  // Bug #20 fix: Dropdown validations for Status (A), Currency (G), and For whom (J)
+  // Dropdown & range validations for Status (A), Currency (G), For whom (J), and Day (K)
   ws.dataValidations.add(`A${dataStart}:A${last}`, {
     type: 'list', allowBlank: true, formulae: [`$${hL0}$2:$${hL0}$3`], showErrorMessage: false
   });
@@ -623,6 +628,20 @@ function shopXlsxPopulateSheet(wb, tr, now = new Date(), mode = 'export', expMet
   }
   ws.dataValidations.add(`J${dataStart}:J${last}`, {
     type: 'list', allowBlank: true, formulae: [`$${hL0}$${forRow0}:$${hL0}$${forLast}`], showErrorMessage: false
+  });
+  const maxDayVal = Math.max((tr.days || []).length, 1);
+  ws.dataValidations.add(`K${dataStart}:K${last}`, {
+    type: 'whole',
+    operator: 'between',
+    allowBlank: true,
+    formulae: [1, maxDayVal],
+    showInputMessage: true,
+    promptTitle: zh ? '行程日數' : 'Trip day',
+    prompt: zh ? `填寫 1–${maxDayVal} 對應行程日，留空代表隨時買` : `Enter 1–${maxDayVal} to link to a trip day, or leave blank for any day`,
+    showErrorMessage: true,
+    errorStyle: 'warning',
+    errorTitle: zh ? '日數超出範圍' : 'Day out of range',
+    error: zh ? `此行程共有 ${maxDayVal} 天，請輸入 1–${maxDayVal} 或留空。` : `This trip has ${maxDayVal} days. Enter 1–${maxDayVal} or leave blank.`
   });
   ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: last, column: C_IMG } };
 }
