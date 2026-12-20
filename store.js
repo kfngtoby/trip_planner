@@ -427,6 +427,7 @@ function sanitizeTrip(tr) {
   if (!Array.isArray(tr.activity)) tr.activity = [];
   else if (tr.activity.length > 40) tr.activity = tr.activity.slice(0, 40);
   if (!tr.deletedIds || typeof tr.deletedIds !== 'object' || Array.isArray(tr.deletedIds)) tr.deletedIds = {};
+  tr.clearedAt = Number.isFinite(Number(tr.clearedAt)) && Number(tr.clearedAt) > 0 ? Number(tr.clearedAt) : 0;
   tr.locked = Boolean(tr.locked);
   if (typeof window !== 'undefined' && window.__tpPinSync?.reconcileTripPins) {
     window.__tpPinSync.reconcileTripPins(tr);

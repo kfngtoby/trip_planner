@@ -280,16 +280,17 @@ function composeExternalMessage(channel, { to = '', subject = '', body = '' } = 
 }
 
 /* ---------- Entity-Level Conflict-Free Merge (Prevents Concurrent Edit Loss) ---------- */
-function mergeByIdList(localArr = [], remoteArr = [], tombstones = {}, preferRemoteItem) {
+function mergeByIdList(localArr = [], remoteArr = [], tombstones = {}, preferRemoteItem, clearedAt = 0) {
+  const isCleared = it => clearedAt > 0 && Number(it?.updatedAt || it?.created || 0) <= clearedAt;
   const byId = new Map();
   const order = [];
   for (const it of localArr) {
-    if (!it?.id || tombstones[it.id]) continue;
+    if (!it?.id || tombstones[it.id] || isCleared(it)) continue;
     byId.set(it.id, it);
     order.push(it.id);
   }
   for (const rIt of remoteArr) {
-    if (!rIt?.id || tombstones[rIt.id]) continue;
+    if (!rIt?.id || tombstones[rIt.id] || isCleared(rIt)) continue;
     const lIt = byId.get(rIt.id);
     if (!lIt) {
       byId.set(rIt.id, rIt);
@@ -309,17 +310,18 @@ function mergeByIdList(localArr = [], remoteArr = [], tombstones = {}, preferRem
 function mergeSharedTrip(local, remote, meta = {}) {
   if (!local) return remote;
   if (!remote) return local;
+  const clearedAt = Math.max(Number(local.clearedAt || 0), Number(remote.clearedAt || 0));
   const tombstones = { ...(local.deletedIds || {}), ...(remote.deletedIds || {}) };
-  const trimTomb = Object.entries(tombstones).sort((a, b) => b[1] - a[1]).slice(0, 120);
+  const trimTomb = Object.entries(tombstones).sort((a, b) => b[1] - a[1]).slice(0, 400);
   const cleanTombs = Object.fromEntries(trimTomb);
 
   const ownerUid = meta.ownerUid || remote.shareOwnerUid || local.shareOwnerUid || '';
   const mergedDays = mergeByIdList(local.days, remote.days, cleanTombs, (lDay, rDay, rNewer) => {
     const base = rNewer ? { ...lDay, ...rDay } : { ...rDay, ...lDay };
-    base.items = mergeByIdList(lDay.items || [], rDay.items || [], cleanTombs);
+    base.items = mergeByIdList(lDay.items || [], rDay.items || [], cleanTombs, undefined, clearedAt);
     return base;
   });
-  const mergedSpots = mergeByIdList(local.spots, remote.spots, cleanTombs);
+  const mergedSpots = mergeByIdList(local.spots, remote.spots, cleanTombs, undefined, clearedAt);
   const mergedMembers = mergeByIdList(local.members, remote.members, cleanTombs);
 
   // Tamper protection: non-owner remote writes cannot self-approve pending expenses/edits/settlements without ownerUid stamp
@@ -330,15 +332,15 @@ function mergeSharedTrip(local, remote, meta = {}) {
       if (lPending && rApproved && rExp.approvedByUid !== ownerUid) return lExp;
     }
     return rNewer ? rExp : lExp;
-  });
+  }, clearedAt);
   const mergedSettlements = mergeByIdList(local.settlements || [], remote.settlements || [], cleanTombs, (lSet, rSet, rNewer) => {
     if (ownerUid && lSet.status === 'pending' && (!rSet.status || rSet.status === 'approved') && rSet.approvedByUid !== ownerUid) {
       return lSet;
     }
     return rNewer ? rSet : lSet;
-  });
+  }, clearedAt);
 
-  const mergedShopping = mergeByIdList(local.shopping || [], remote.shopping || [], cleanTombs, (lSh, rSh, rNewer) => (rNewer ? rSh : lSh));
+  const mergedShopping = mergeByIdList(local.shopping || [], remote.shopping || [], cleanTombs, (lSh, rSh, rNewer) => (rNewer ? rSh : lSh), clearedAt);
 
   const actMap = new Map();
   [...(remote.activity || []), ...(local.activity || [])].forEach(a => {
@@ -357,6 +359,7 @@ function mergeSharedTrip(local, remote, meta = {}) {
     shopping: mergedShopping,
     activity: mergedActivity,
     deletedIds: cleanTombs,
+    clearedAt,
     maxMembers: Number(meta.maxMembers || remote.maxMembers || local.maxMembers || 6),
     joinLocked: meta.joinEnabled !== undefined ? !meta.joinEnabled : Boolean(remoteWinsScalar ? remote.joinLocked : local.joinLocked),
     shareId: meta.code || remote.shareId || local.shareId,

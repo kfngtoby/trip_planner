@@ -163,15 +163,41 @@ function tripMenu(id) {
       if (act === 'io') { tripIoMenu(id); return; }
       if (act === 'clear-entries') {
         if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(trip)) return;
-        if (!confirm(`${t('Clear all entries')}: “${L(trip, 'name')}”?\n${t('Keeps trip name, days/dates, currency and members; clears all stops, places and expenses.')}`)) return;
-        const snap = snapshot(trip);
-        trip.days.forEach(d => { d.title = ''; d.place = ''; d.items = []; delete d.zh; });
-        trip.spots = [];
-        trip.expenses = [];
-        trip.settlements = [];
-        if (trip._vaultId && window.__tpVault?.persist) window.__tpVault.persist(trip);
-        saveDb(); closeSheet(); route();
-        undoToast('Cleared all entries', snap);
+        const zh = typeof language !== 'undefined' && language === 'zh';
+        openSheet({
+          title: t('Clear all entries'),
+          submit: null,
+          body: `<div class="menu">
+            <p class="field-hint">${esc(L(trip, 'name'))}</p>
+            <p class="field-hint">${t('Keeps trip name, days/dates, currency and members; clears all stops, places, expenses and shopping items.')}</p>
+            <button type="button" class="danger" data-clear-confirm="1">${zh ? '確定清除所有項目' : 'Yes, clear all entries'}</button>
+            <button type="button" data-clear-cancel="1">${t('Cancel')}</button>
+          </div>`,
+          onOpen: cRoot => {
+            cRoot.onclick = ev => {
+              if (ev.target.closest('[data-clear-cancel]')) { closeSheet(); return; }
+              if (!ev.target.closest('[data-clear-confirm]')) return;
+              const snap = snapshot(trip);
+              const now = Date.now();
+              trip.days.forEach(d => { d.title = ''; d.place = ''; d.items = []; delete d.zh; d.updatedAt = now; });
+              trip.spots = [];
+              trip.expenses = [];
+              trip.settlements = [];
+              trip.shopping = [];
+              trip.clearedAt = now;
+              trip.updatedAt = now;
+              if (trip._vaultId && window.__tpVault?.persist) window.__tpVault.persist(trip);
+              saveDb(true);
+              closeSheet();
+              if (typeof window.destroyMap === 'function') window.destroyMap(true);
+              route();
+              if (typeof window.renderDaysTab === 'function') window.renderDaysTab();
+              if (typeof window.renderExpensesTab === 'function') window.renderExpensesTab();
+              if (typeof window.renderShoppingTab === 'function') window.renderShoppingTab();
+              undoToast('Cleared all entries', snap);
+            };
+          }
+        });
         return;
       }
       if (act === 'duplicate') {
