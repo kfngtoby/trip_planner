@@ -250,6 +250,7 @@
 
   window.addEventListener('hashchange', () => { closeTimePopover(); setTimeout(runAllEnhancements, 40); });
   window.addEventListener('tp:route-change', () => { closeTimePopover(); setTimeout(runAllEnhancements, 10); });
+  window.addEventListener('tp:days-list-rendered', enhanceDaysTab);
   window.addEventListener('langchange', () => { closeTimePopover(); setTimeout(runAllEnhancements, 20); });
   if (document.readyState === 'loading') {
     window.addEventListener('DOMContentLoaded', () => setTimeout(runAllEnhancements, 40), { once: true });

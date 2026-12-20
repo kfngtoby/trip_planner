@@ -443,6 +443,7 @@ function boot() {
       setTimeout(() => window.renderShoppingTab?.(), 0);
     }
   });
+  window.addEventListener('tp:days-list-rendered', enhanceDays);
   window.addEventListener('langchange', () => setTimeout(enhanceDays, 30));
   setTimeout(enhanceDays, 150);
 }

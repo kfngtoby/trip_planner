@@ -10,19 +10,19 @@ const STORE_KEY = 'trip-companion-v3';
    activity / tour / show) plus sightseeing, shopping and free time. Keys never change (they are stored in saved trips);
    only labels may. `base` keeps its old key but now means "Hotel & stay"; stations and airports have their own types. */
 const CATS = {
-  flight:  { label: 'Flight',              color: '#4b5fd1', hint: 'Flights, airport arrival / departure', icon: '<path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>' },
-  train:   { label: 'Train',               color: '#2a7ab8', hint: 'Trains, shinkansen, rail stations', icon: '<path d="M7 3h10a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zM4 11h16M8 21l2-4M16 21l-2-4"/><circle cx="8.5" cy="14" r=".6"/><circle cx="15.5" cy="14" r=".6"/>' },
-  transfer:{ label: 'Transfer',            color: '#8b6f47', hint: 'Bus, taxi, ferry, metro, rental car, walking transfer', icon: '<path d="M5 17V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v11M3 17h18M5 17v2M19 17v2M5 11h14"/><circle cx="8.5" cy="14" r=".6"/><circle cx="15.5" cy="14" r=".6"/>' },
-  base:    { label: 'Hotel & stay',        color: '#5b6472', hint: 'Hotel, ryokan, Airbnb, check-in / check-out, luggage drop', icon: '<path d="M3 19V6M3 14h18v5M21 14v-2a3 3 0 0 0-3-3h-7v5"/><circle cx="7" cy="11" r="1.6"/>' },
-  food:    { label: 'Food & drink',        color: '#d9692b', hint: 'Meals, cafés, bars, street food, food tours', icon: '<path d="M5 3v5a3 3 0 0 0 6 0V3M8 3v18M17 21V3c-2.7 1.5-3.5 5-3.5 8H17"/>' },
-  sights:  { label: 'Sights & culture',    color: '#2f8a5b', hint: 'Temples, museums, parks, viewpoints, photo spots, festivals, markets', icon: '<path d="M4 8h3l1.5-2.5h7L17 8h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/>' },
-  activity:{ label: 'Activity & tour',     color: '#b5483a', hint: 'Tours, classes, shows, onsen / spa, theme parks, hikes, tickets, events', icon: '<path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/>' },
-  shopping:{ label: 'Shopping',            color: '#397f85', hint: 'Malls, markets, souvenirs, department stores', icon: '<path d="M5 8h14l-1 13H6zM9 8V6a3 3 0 0 1 6 0v2"/>' },
-  fashion: { label: 'Fashion & cosmetics', color: '#8a57c9', hint: 'Clothes, thrift, beauty, drugstores', icon: '<path d="M5 8h14l-1 13H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>' },
-  pokemon: { label: 'Hobby & collectibles',color: '#c99a06', hint: 'Trading cards, anime, games, figures, hobby shops', icon: '<circle cx="12" cy="12" r="9"/><path d="M3 12h5.5M15.5 12H21"/><circle cx="12" cy="12" r="3"/>' },
-  slowpoke:{ label: 'Special interest',    color: '#e0528f', hint: 'A theme you are chasing (stamp rally, manholes, mascots)', icon: '<path d="M12 21s-8-5.5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.5-8 11-8 11z"/>' },
-  free:    { label: 'Free time',           color: '#8d99a6', hint: 'Rest, buffer, free morning / day', icon: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>' },
-  other:   { label: 'Other',               color: '#9aa0a8', hint: 'Anything else (errands, admin, reminders)', icon: '<circle cx="6" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18" cy="12" r="1.3"/>' }
+  flight:  { label: 'Flight',              color: '#2563eb', hint: 'Flights, airport arrival / departure', icon: '<path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>' },
+  train:   { label: 'Train',               color: '#2563eb', hint: 'Trains, shinkansen, rail stations', icon: '<path d="M7 3h10a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zM4 11h16M8 21l2-4M16 21l-2-4"/><circle cx="8.5" cy="14" r=".6"/><circle cx="15.5" cy="14" r=".6"/>' },
+  transfer:{ label: 'Transfer',            color: '#2563eb', hint: 'Bus, taxi, ferry, metro, rental car, walking transfer', icon: '<path d="M5 17V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v11M3 17h18M5 17v2M19 17v2M5 11h14"/><circle cx="8.5" cy="14" r=".6"/><circle cx="15.5" cy="14" r=".6"/>' },
+  base:    { label: 'Hotel & stay',        color: '#6d28d9', hint: 'Hotel, ryokan, Airbnb, check-in / check-out, luggage drop', icon: '<path d="M3 19V6M3 14h18v5M21 14v-2a3 3 0 0 0-3-3h-7v5"/><circle cx="7" cy="11" r="1.6"/>' },
+  food:    { label: 'Food & drink',        color: '#ea580c', hint: 'Meals, cafés, bars, street food, food tours', icon: '<path d="M5 3v5a3 3 0 0 0 6 0V3M8 3v18M17 21V3c-2.7 1.5-3.5 5-3.5 8H17"/>' },
+  sights:  { label: 'Sights & culture',    color: '#16a34a', hint: 'Temples, museums, parks, viewpoints, photo spots, festivals, markets', icon: '<path d="M4 8h3l1.5-2.5h7L17 8h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/>' },
+  activity:{ label: 'Activity & tour',     color: '#16a34a', hint: 'Tours, classes, shows, onsen / spa, theme parks, hikes, tickets, events', icon: '<path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/>' },
+  shopping:{ label: 'Shopping',            color: '#db2777', hint: 'Malls, markets, souvenirs, department stores', icon: '<path d="M5 8h14l-1 13H6zM9 8V6a3 3 0 0 1 6 0v2"/>' },
+  fashion: { label: 'Fashion & cosmetics', color: '#db2777', hint: 'Clothes, thrift, beauty, drugstores', icon: '<path d="M5 8h14l-1 13H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>' },
+  pokemon: { label: 'Hobby & collectibles',color: '#db2777', hint: 'Trading cards, anime, games, figures, hobby shops', icon: '<circle cx="12" cy="12" r="9"/><path d="M3 12h5.5M15.5 12H21"/><circle cx="12" cy="12" r="3"/>' },
+  slowpoke:{ label: 'Special interest',    color: '#db2777', hint: 'A theme you are chasing (stamp rally, manholes, mascots)', icon: '<path d="M12 21s-8-5.5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.5-8 11-8 11z"/>' },
+  free:    { label: 'Free time',           color: '#64748b', hint: 'Rest, buffer, free morning / day', icon: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>' },
+  other:   { label: 'Other',               color: '#64748b', hint: 'Anything else (errands, admin, reminders)', icon: '<circle cx="6" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18" cy="12" r="1.3"/>' }
 };
 // Words people (and older files) use for a type -> key. Labels and keys are matched first; this list covers the rest.
 const CAT_ALIASES = {
@@ -40,18 +40,23 @@ function catFromText(raw) {
   return hit || Object.keys(CAT_ALIASES).find(k => CAT_ALIASES[k].split('|').includes(v)) || '';
 }
 
-/* Display-level Overview & Find Nearby category buckets (keeps all 13 CATS keys intact for Excel & saved trips). */
+/* Display-level Overview & Find Nearby category buckets (keeps all 13 CATS keys intact for Excel & saved trips).
+   Apple Maps-inspired crisp 6-color palette synced across Overview, #spot-card, Days stop mini-badges, and Find Nearby. */
 const OVERVIEW_BUCKETS = [
-  { id: 'food',      label: 'Food',              zh: '美食',       color: '#d9692b', iconCat: 'food',     cats: ['food'] },
-  { id: 'sights',    label: 'Sights & Activity', zh: '景點・活動', color: '#2f8a5b', iconCat: 'sights',   cats: ['sights', 'activity'] },
-  { id: 'shopping',  label: 'Shopping',          zh: '購物',       color: '#397f85', iconCat: 'shopping', cats: ['shopping', 'fashion', 'pokemon', 'slowpoke', 'hobby'] },
-  { id: 'transport', label: 'Transport',         zh: '交通',       color: '#2a7ab8', iconCat: 'train',    cats: ['flight', 'train', 'transfer'] },
-  { id: 'stay',      label: 'Stays',             zh: '住宿',       color: '#5b6472', iconCat: 'base',     cats: ['base'] },
-  { id: 'other',     label: 'Other',             zh: '其他',       color: '#8d99a6', iconCat: 'other',    cats: ['free', 'other'] }
+  { id: 'food',      label: 'Food',              zh: '美食',       color: '#ea580c', iconCat: 'food',     cats: ['food'] },
+  { id: 'sights',    label: 'Sights & Activity', zh: '景點・活動', color: '#16a34a', iconCat: 'sights',   cats: ['sights', 'activity'] },
+  { id: 'shopping',  label: 'Shopping',          zh: '購物',       color: '#db2777', iconCat: 'shopping', cats: ['shopping', 'fashion', 'pokemon', 'slowpoke', 'hobby'] },
+  { id: 'transport', label: 'Transport',         zh: '交通',       color: '#2563eb', iconCat: 'train',    cats: ['flight', 'train', 'transfer'] },
+  { id: 'stay',      label: 'Stays',             zh: '住宿',       color: '#6d28d9', iconCat: 'base',     cats: ['base'] },
+  { id: 'other',     label: 'Other',             zh: '其他',       color: '#64748b', iconCat: 'other',    cats: ['free', 'other'] }
 ];
 function catBucketOf(cat) {
   const c = String(cat || '').trim().toLowerCase();
   return OVERVIEW_BUCKETS.find(b => b.cats.includes(c))?.id || 'other';
+}
+function catBucketColor(cat) {
+  const id = catBucketOf(cat);
+  return OVERVIEW_BUCKETS.find(b => b.id === id)?.color || '#64748b';
 }
 function getUsedSpotIds(tr) {
   const used = new Set();
@@ -641,7 +646,7 @@ function dayColor(trip, dayId) {
   return i < 0 ? '#9aa0a8' : DAY_COLORS[i % DAY_COLORS.length];
 }
 function spotColor(trip, spot, mode) {
-  return mode === 'category' ? (CATS[spot.cat]?.color || '#9aa0a8') : dayColor(trip, spot.days[0]);
+  return mode === 'category' ? catBucketColor(spot?.cat) : dayColor(trip, spot?.days?.[0]);
 }
 // Text for the current language: the Chinese version while it still matches the English it was written for.
 const L = (o, f) => { const z = o && o.zh; return (typeof language !== 'undefined' && language === 'zh' && z && z[f] && z['_' + f] === (o[f] ?? '')) ? z[f] : o[f]; };

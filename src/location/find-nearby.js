@@ -21,12 +21,12 @@ const RASTER_FALLBACK = {
 };
 
 const FALLBACK_BUCKETS = [
-  { id: 'food', label: 'Food', zh: '美食', cats: ['food'] },
-  { id: 'sights', label: 'Sights & Activity', zh: '景點・活動', cats: ['sights', 'activity'] },
-  { id: 'shopping', label: 'Shopping', zh: '購物', cats: ['shopping', 'fashion', 'pokemon', 'slowpoke', 'hobby'] },
-  { id: 'transport', label: 'Transport', zh: '交通', cats: ['flight', 'train', 'transfer'] },
-  { id: 'stay', label: 'Stays', zh: '住宿', cats: ['base'] },
-  { id: 'other', label: 'Other', zh: '其他', cats: ['free', 'other'] }
+  { id: 'food', label: 'Food', zh: '美食', color: '#ea580c', cats: ['food'] },
+  { id: 'sights', label: 'Sights & Activity', zh: '景點・活動', color: '#16a34a', cats: ['sights', 'activity'] },
+  { id: 'shopping', label: 'Shopping', zh: '購物', color: '#db2777', cats: ['shopping', 'fashion', 'pokemon', 'slowpoke', 'hobby'] },
+  { id: 'transport', label: 'Transport', zh: '交通', color: '#2563eb', cats: ['flight', 'train', 'transfer'] },
+  { id: 'stay', label: 'Stays', zh: '住宿', color: '#6d28d9', cats: ['base'] },
+  { id: 'other', label: 'Other', zh: '其他', color: '#64748b', cats: ['free', 'other'] }
 ];
 
 function isZh() {
@@ -61,6 +61,12 @@ function bucketOf(cat) {
   if (typeof window.catBucketOf === 'function') return window.catBucketOf(cat);
   const c = String(cat || '').trim().toLowerCase();
   return FALLBACK_BUCKETS.find((b) => b.cats.includes(c))?.id || 'other';
+}
+
+function bucketColor(cat) {
+  if (typeof window.catBucketColor === 'function') return window.catBucketColor(cat);
+  const id = bucketOf(cat);
+  return FALLBACK_BUCKETS.find((b) => b.id === id)?.color || '#64748b';
 }
 
 function getItinerarySpotDayMap(tr) {
@@ -459,6 +465,7 @@ export function openFindNearby(tr, dayId, initialMode = 'all') {
           const pin = document.createElement('button');
           pin.type = 'button';
           pin.className = 'disc-gl-pin';
+          pin.style.setProperty('--c', bucketColor(item.cat));
           pin.dataset.fnId = item.id;
           pin.textContent = String(idx + 1);
           pin.title = item.name;
@@ -532,7 +539,7 @@ export function openFindNearby(tr, dayId, initialMode = 'all') {
           const subBits = [dayLabels, catLabel, walkStr, it.city].filter(Boolean);
           return `<article class="fn-card${it.id === selectedId ? ' disc-on' : ''}${onThisDay ? ' is-on-day' : ''}" data-fn-id="${escHtml(it.id)}">
             <div class="fn-card-head">
-              <span class="fn-num">${idx + 1}</span>
+              <span class="fn-num" style="--c:${escHtml(bucketColor(it.cat))}">${idx + 1}</span>
               <div class="fn-card-title">
                 <strong class="user-text">${escHtml(it.name)}</strong>
                 <small>${subBits.map(escHtml).join(' · ')}</small>

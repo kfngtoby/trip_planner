@@ -461,7 +461,7 @@ function glSpotsGeoJSON(tr) {
     type: 'FeatureCollection',
     features: list.map(s => {
       const rIdx = routeMode ? routeSeq.indexOf(s.id) : -1;
-      const color = spotColor(tr, s) || '#0a7a5c';
+      const color = spotColor(tr, s, overviewGroupBy === 'day' ? 'day' : 'category') || '#16a34a';
       const selected = s.id === activeSpotId;
       const icon = rIdx >= 0 ? glEnsureRouteSprite(rIdx + 1) : glEnsurePinSprite(s.cat || 'other', color, selected);
       return {
@@ -671,7 +671,7 @@ function glShowSpotCard(id) {
   card.style.transform = '';
   card.innerHTML = `
     <button type="button" class="spot-x" aria-label="${t('Close place')}">✕</button>
-    <div class="spot-head"><span class="cat-badge" style="--c:${spotColor(tr, s)}">${catIcon(s.cat, 18)}</span>
+    <div class="spot-head"><span class="cat-badge" style="--c:${spotColor(tr, s, overviewGroupBy === 'day' ? 'day' : 'category')}">${catIcon(s.cat, 18)}</span>
       <div><strong class="user-text">${esc(L(s, 'name'))}</strong></div></div>
     ${s.note ? `<p class="spot-note user-text">${esc(L(s, 'note'))}</p>` : ''}
     ${tags ? `<div class="tags">${tags}</div>` : ''}
@@ -762,7 +762,7 @@ window.refreshPlaces = function(refit = false) {
         byCity.get(key).push(s);
       });
       [...byCity.entries()].sort((a, b) => b[1].length - a[1].length).forEach(([head, arr]) => {
-        groups.push({ head, color: '#0e7490', iconHtml: '<b class="gb-dot" style="background:#0e7490"></b>', arr });
+        groups.push({ head, color: '#475569', iconHtml: '<b class="gb-dot" style="background:#475569"></b>', arr });
       });
     } else {
       groups = OVERVIEW_BUCKETS.map(b => {
@@ -770,10 +770,11 @@ window.refreshPlaces = function(refit = false) {
         return arr.length ? { head: zh ? b.zh : b.label, color: b.color, iconHtml: `<b class="cat-badge">${catIcon(b.iconCat, 18)}</b>`, arr } : null;
       }).filter(Boolean);
     }
+    const colorMode = overviewGroupBy === 'day' ? 'day' : 'category';
     listEl.innerHTML = groups.length ? groups.map(g => `
       <section class="cat-group" style="--c:${g.color}">
         <h3 class="cat-group-head">${g.iconHtml}<span class="user-text">${esc(g.head)}</span><small>${g.arr.length}</small></h3>
-        <ul>${g.arr.map(s => placeRow(tr, s)).join('')}</ul></section>`).join('')
+        <ul>${g.arr.map(s => placeRow(tr, s, colorMode)).join('')}</ul></section>`).join('')
       : `<p class="empty">${t('No places match. Clear search or filters.')}</p>`;
   }
   glSyncSources(refit);
@@ -1175,6 +1176,7 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
           host.innerHTML = vis.length
             ? vis.map(([d, i]) => compactDayCard(tr, d, i, daysFilter !== 'all' || open.has(d.id))).join('')
             : `<p class="empty">${t('No stops yet')}</p>`;
+          window.dispatchEvent(new CustomEvent('tp:days-list-rendered'));
         }
       };
 

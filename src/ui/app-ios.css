@@ -1868,6 +1868,27 @@ main.home {
   overflow-wrap: anywhere;
 }
 
+.place-days {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 4px;
+  flex: none;
+}
+
+.place-day-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: var(--r-pill);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--dc, var(--muted));
+  background: color-mix(in srgb, var(--dc, var(--muted)) 13%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dc, var(--muted)) 28%, transparent);
+}
+
 .chev-r {
   color: var(--muted);
   font-size: 20px;
@@ -4572,8 +4593,8 @@ dialog#sheet.tp-sheet-settling {
 .disc-map { position: relative; height: 34dvh; min-height: 220px; max-height: 360px; border-radius: var(--r-card); overflow: hidden; }
 .disc-map.disc-map-big { height: 54dvh; max-height: none; }
 .disc-map-toggle { position: absolute; top: 8px; right: 8px; z-index: 1000; min-height: 44px; padding: 0 12px; border-radius: var(--r-pill); }
-.disc-gl-pin { width: 26px; height: 26px; min-height: 0; padding: 0; border-radius: var(--r-pill); border: 2px solid #ffffff; background: #e0528f; color: #ffffff; font-size: 11px; font-weight: 700; box-shadow: var(--shadow-card); }
-.disc-gl-pin.active { background: var(--accent); transform: scale(1.12); }
+.disc-gl-pin { width: 26px; height: 26px; min-height: 0; padding: 0; border-radius: var(--r-pill); border: 2px solid #ffffff; background: var(--c, var(--accent)); color: #ffffff; font-size: 11px; font-weight: 700; box-shadow: var(--shadow-card); }
+.disc-gl-pin.active { transform: scale(1.22); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c, var(--accent)) 30%, transparent), var(--shadow-float); }
 .disc-gl-anchor { width: 12px; height: 12px; border-radius: 50%; border: 2.5px solid #ffffff; background: #2563eb; box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.25); }
 .disc-gl-stop { width: 10px; height: 10px; border-radius: 50%; border: 2px solid #ffffff; background: #0f2544; box-shadow: 0 1px 4px rgba(15, 37, 68, 0.35); }
 
@@ -4597,7 +4618,7 @@ dialog#sheet.tp-sheet-settling {
 .fn-status { margin: 0; font-size: var(--t-sm); min-height: 18px; }
 .fn-results { display: grid; gap: 8px; }
 .fn-card-head { display: flex; align-items: flex-start; gap: 10px; }
-.fn-num { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--accent-tint); color: var(--accent); font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; margin-top: 2px; }
+.fn-num { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--c, var(--accent)); color: #ffffff; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; margin-top: 2px; }
 .fn-card-title { flex: 1; min-width: 0; display: grid; gap: 3px; }
 .fn-card-title strong { font-size: var(--t-base); line-height: 1.3; overflow-wrap: anywhere; }
 .fn-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }

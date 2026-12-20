@@ -65,12 +65,17 @@ function renderLegend() {
 
 const spotDayTags = (tr, s) => s.days.map(did => { const i = tr.days.findIndex(d => d.id === did); return i < 0 ? '' : `<span class="tag" style="--c:${dayColor(tr, did)}">${typeof language !== 'undefined' && language === 'zh' ? `第 ${i + 1} 天` : `Day ${i + 1}`}</span>`; }).join('');
 
-function placeRow(tr, s) {
+function placeRow(tr, s, colorMode = 'category') {
   const city = L(s, 'city');
+  const dPills = (s.days || []).map(did => {
+    const i = tr.days.findIndex(d => d.id === did);
+    return i < 0 ? '' : `<span class="place-day-pill" style="--dc:${dayColor(tr, did)}">D${i + 1}</span>`;
+  }).join('');
   return `<li><button class="place-row" data-open-place="${esc(s.id)}">
-      <span class="cat-badge" style="--c:${spotColor(tr, s)}">${catIcon(s.cat, 18)}</span>
+      <span class="cat-badge" style="--c:${spotColor(tr, s, colorMode)}">${catIcon(s.cat, 18)}</span>
       <span class="place-text"><strong class="user-text">${esc(L(s, 'name'))}</strong>
         <small><span class="user-text">${esc(city)}</span>${city ? ' · ' : ''}<span>${esc(t(CATS[s.cat]?.label || ''))}</span>${hasCoords(s) ? '' : ` · <em>${t('No location yet')}</em>`}</small></span>
+      ${dPills ? `<span class="place-days">${dPills}</span>` : ''}
       <span class="chev-r" aria-hidden="true">›</span></button></li>`;
 }
 function placeDetail(tr, s) {

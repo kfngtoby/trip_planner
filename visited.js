@@ -9,9 +9,9 @@
 
   if (typeof window.spotColor === 'function') {
     const origSpotColor = window.spotColor;
-    window.spotColor = function (tr, s) {
+    window.spotColor = function (tr, s, mode) {
       if (s && s.visited) return GREY;
-      return origSpotColor(tr, s);
+      return origSpotColor(tr, s, mode);
     };
   }
 

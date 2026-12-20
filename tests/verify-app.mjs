@@ -591,13 +591,16 @@ async function runUnitTests() {
   const storeSrcForBuckets = fs.readFileSync(path.join(ROOT, 'store.js'), 'utf8');
   const bucketSandbox = { console, Math, Date, Set, Map, Object, Array, String, Number, Boolean, RegExp };
   const bucketSnippet = storeSrcForBuckets.match(/const CATS = \{[\s\S]*?function getUsedSpotIds\(tr\) \{[\s\S]*?\n\}/);
-  assert.ok(bucketSnippet, 'store.js must define CATS, OVERVIEW_BUCKETS, catBucketOf, and getUsedSpotIds');
-  vm.runInNewContext(bucketSnippet[0] + '\nglobalThis.__out = { CATS, OVERVIEW_BUCKETS, catBucketOf, getUsedSpotIds };', bucketSandbox);
-  const { CATS: bucketCats, OVERVIEW_BUCKETS: ovBuckets, catBucketOf: fnBucket, getUsedSpotIds: fnUsed } = bucketSandbox.__out;
+  assert.ok(bucketSnippet, 'store.js must define CATS, OVERVIEW_BUCKETS, catBucketOf, catBucketColor, and getUsedSpotIds');
+  vm.runInNewContext(bucketSnippet[0] + '\nglobalThis.__out = { CATS, OVERVIEW_BUCKETS, catBucketOf, catBucketColor, getUsedSpotIds };', bucketSandbox);
+  const { CATS: bucketCats, OVERVIEW_BUCKETS: ovBuckets, catBucketOf: fnBucket, catBucketColor: fnBucketColor, getUsedSpotIds: fnUsed } = bucketSandbox.__out;
   assert.equal(ovBuckets.length, 6, 'Overview must have exactly 6 category buckets');
   for (const k of Object.keys(bucketCats)) {
     const bId = fnBucket(k);
-    assert.ok(ovBuckets.some(b => b.id === bId), `CATS key "${k}" must map to a valid Overview bucket (got "${bId}")`);
+    const bucket = ovBuckets.find(b => b.id === bId);
+    assert.ok(bucket, `CATS key "${k}" must map to a valid Overview bucket (got "${bId}")`);
+    assert.equal(bucketCats[k].color, bucket.color, `CATS["${k}"].color must match its bucket "${bId}" color`);
+    assert.equal(fnBucketColor(k), bucket.color, `catBucketColor("${k}") must match bucket "${bId}" color`);
   }
   assert.equal(fnBucket('hobby'), 'shopping', 'Legacy hobby key must map to shopping bucket');
   assert.equal(fnBucket('fashion'), 'shopping', 'fashion must map to shopping bucket');
@@ -625,22 +628,29 @@ async function runUnitTests() {
     assert.ok(!fnSrc.includes(forbidden), `find-nearby.js must not contain "${forbidden}"`);
   }
   assert.ok(fnSrc.includes('On D${dayNum} ✓') && fnSrc.includes('+ Add to D${dayNum}'), 'find-nearby.js must keep cross-day On D# / + Add to D# actions');
+  assert.ok(fnSrc.includes("bucketColor(item.cat)") && fnSrc.includes("bucketColor(it.cat)"), 'find-nearby.js must color pins and badges by 6-bucket color');
 
   const placesSrc = fs.readFileSync(path.join(ROOT, 'places.js'), 'utf8');
   assert.ok(placesSrc.includes('used.has(s.id)') && placesSrc.includes('catBucketOf(s.cat)'), 'places.js filteredSpots must filter strictly by used.has(s.id) and catBucketOf');
   assert.ok(!placesSrc.includes('window.recoHtml(') && !placesSrc.includes('window.drawRecoMarkers'), 'places.js must not render fashion reco box or dots on Overview');
+  assert.ok(placesSrc.includes('place-day-pill') && placesSrc.includes('spotColor(tr, s, colorMode)'), 'placeRow must accept colorMode and show compact D# pills');
 
   const mapEnhSrc = fs.readFileSync(path.join(ROOT, 'map-enhancements.js'), 'utf8');
-  for (const forbidden of ['Move to Backups', 'confirm(q)', 'day-shop-box', 'origRenderLegend', '__tpBackupSpotsForCatalog', 'fashion-guide']) {
+  for (const forbidden of ['Move to Backups', 'confirm(q)', 'day-shop-box', 'origRenderLegend', '__tpBackupSpotsForCatalog', 'fashion-guide', '#0e7490']) {
     assert.ok(!mapEnhSrc.includes(forbidden), `map-enhancements.js must not contain "${forbidden}"`);
   }
   assert.ok(mapEnhSrc.includes('cu-confirm-yes') && mapEnhSrc.includes('cu-confirm-no'), 'cleanUnusedSheet must use in-sheet two-step confirmation');
+  assert.ok(mapEnhSrc.includes("tp:days-list-rendered"), 'renderDayBodyList must emit tp:days-list-rendered');
+
+  const uxFixSrc = fs.readFileSync(path.join(ROOT, 'ux-feedback-fixes.js'), 'utf8');
+  assert.ok(uxFixSrc.includes("tp:days-list-rendered"), 'ux-feedback-fixes.js must re-run enhanceDaysTab on tp:days-list-rendered');
 
   const dshopMod = await import('../src/shopping/day-store-chips.js');
   const dshopSrc = fs.readFileSync(path.join(ROOT, 'src/shopping/day-store-chips.js'), 'utf8');
   assert.ok(!dshopSrc.includes('setInterval('), 'day-store-chips.js must not poll with setInterval');
   assert.ok(!dshopSrc.includes('setTimeout(() => {}, 0)'), 'day-store-chips.js must not contain dead nested setTimeout');
   assert.ok(dshopSrc.includes('data-dshop-edit') && dshopSrc.includes('data-dshop-photo'), 'day-store-chips.js must expose Edit and 1-tap photo actions');
+  assert.ok(dshopSrc.includes("tp:days-list-rendered"), 'day-store-chips.js must re-inject chips on tp:days-list-rendered');
   const prevWindow = globalThis.window;
   globalThis.window = { language: 'en' };
   const baseShopTr = { shopping: [{ id: 'sh1', dayId: 'd1', name: 'Matcha', jpName: '抹茶', store: 'Donki', qty: 1, estPrice: 500, estCur: 'JPY', imgUrl: 'data:image/jpeg;base64,AAAA1111ZZZZ' }] };
