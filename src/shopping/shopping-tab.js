@@ -10,6 +10,7 @@
 
 const SHOP_UI = {
   tripId: '',
+  clearedAt: 0,
   expandedId: '',
   groupBy: 'day', // 'day' | 'store'
   storeFilter: 'all',
@@ -17,6 +18,14 @@ const SHOP_UI = {
   dayFilter: 'all',
   hideBought: false
 };
+
+export function resetShoppingUi() {
+  SHOP_UI.expandedId = '';
+  SHOP_UI.storeFilter = 'all';
+  SHOP_UI.whoFilter = 'all';
+  SHOP_UI.dayFilter = 'all';
+  SHOP_UI.hideBought = false;
+}
 
 export function setShopDayFilter(tripId, dayId) {
   if (tripId) SHOP_UI.tripId = tripId;
@@ -120,7 +129,7 @@ function compressImageFile(file, maxSide = 640, quality = 0.76) {
   });
 }
 
-function quickPickPhotoForItem(tr, item, zh, onDone) {
+export function quickPickPhotoForItem(tr, item, zh, onDone) {
   if (typeof window.guardTripUnlocked === 'function' && !window.guardTripUnlocked(tr)) return;
   const inp = document.createElement('input');
   inp.type = 'file';
@@ -165,7 +174,7 @@ function resolveWhoLabel(tr, forWho, viewerId, zh) {
  * Full-Screen High-Contrast Japan Store Staff Card ("問店員").
  * Designed to hand straight to a Japanese clerk — big photo + polite Japanese ask + huge Japanese product name.
  */
-export function openStaffCard(item, zh = isZhLang()) {
+export function openStaffCard(item, zh = isZhLang(), opts = {}) {
   document.getElementById('tp-staff-overlay')?.remove();
   let phraseKey = 'find';
   let zoomed = false;
@@ -222,6 +231,7 @@ export function openStaffCard(item, zh = isZhLang()) {
   ov.addEventListener('click', e => {
     if (e.target === ov || e.target.closest('[data-staff-close]')) {
       ov.remove();
+      opts?.onClose?.();
       return;
     }
     if (e.target.closest('[data-staff-zoom]')) {
@@ -440,25 +450,39 @@ export function renderShoppingTab() {
   const host = document.querySelector('main[data-panel="shop"]');
   if (!tr || !host) return;
 
-  if (SHOP_UI.tripId !== tr.id) {
+  const curClearedAt = Number(tr.clearedAt || 0);
+  if (SHOP_UI.tripId !== tr.id || SHOP_UI.clearedAt !== curClearedAt) {
     SHOP_UI.tripId = tr.id;
-    SHOP_UI.expandedId = '';
-    SHOP_UI.storeFilter = 'all';
-    SHOP_UI.whoFilter = 'all';
-    SHOP_UI.dayFilter = 'all';
+    SHOP_UI.clearedAt = curClearedAt;
+    resetShoppingUi();
   }
   if (!Array.isArray(tr.shopping)) tr.shopping = [];
 
   const zh = isZhLang();
   const { viewerId } = orderedMembersForViewer(tr);
   const allItems = tr.shopping;
+  if (!allItems.length) {
+    resetShoppingUi();
+  }
   const stores = [...new Set(allItems.map(x => x.store || '').filter(Boolean))];
   const whoTags = [...new Set(allItems.map(x => x.forWho || '').filter(Boolean))];
   whoTags.sort((a, b) => (a === viewerId ? -1 : b === viewerId ? 1 : 0));
 
   const validDayIds = new Set((tr.days || []).map(d => d.id));
+  if (SHOP_UI.storeFilter !== 'all' && !stores.includes(SHOP_UI.storeFilter)) {
+    SHOP_UI.storeFilter = 'all';
+  }
+  if (SHOP_UI.whoFilter !== 'all' && !whoTags.includes(SHOP_UI.whoFilter)) {
+    SHOP_UI.whoFilter = 'all';
+  }
   if (SHOP_UI.dayFilter !== 'all' && SHOP_UI.dayFilter !== 'unassigned' && !validDayIds.has(SHOP_UI.dayFilter)) {
     SHOP_UI.dayFilter = 'all';
+  }
+  if (SHOP_UI.dayFilter === 'unassigned' && !allItems.some(it => !it.dayId || !validDayIds.has(it.dayId))) {
+    SHOP_UI.dayFilter = 'all';
+  }
+  if (SHOP_UI.hideBought && !allItems.some(it => it.bought)) {
+    SHOP_UI.hideBought = false;
   }
   const linkedDayIds = (tr.days || [])
     .map(d => d.id)

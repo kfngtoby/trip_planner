@@ -28,27 +28,39 @@ function dayFilter(tr) {
 }
 
 function filteredSpots(tr, ignoreCats = false) {
-  const q = placeQuery.trim().toLowerCase(), dayOk = dayFilter(tr);
-  return tr.spots.filter(s =>
+  const q = placeQuery.trim().toLowerCase(), dayOk = dayFilter(tr), used = getUsedSpotIds(tr);
+  return (tr?.spots || []).filter(s =>
+    s && !s.backup && used.has(s.id) &&
     dayOk(s) &&
-    (ignoreCats || (activeSubs.size ? (s.subs || []).some(x => activeSubs.has(x)) : (!activeCats.size || activeCats.has(s.cat)))) &&
+    (ignoreCats || !activeCats.size || activeCats.has(catBucketOf(s.cat))) &&
     (!q || `${s.name} ${s.jp} ${s.city} ${s.note}`.toLowerCase().includes(q)));
 }
 
 function renderLegend() {
   const tr = trip(), el = $('#cat-legend'); if (!el) return;
-  const base = filteredSpots(tr, true), present = Object.keys(CATS).filter(k => base.some(s => s.cat === k));
-  [...activeCats].forEach(k => { if (!present.includes(k)) activeCats.delete(k); });
+  const zh = typeof language !== 'undefined' && language === 'zh';
+  const base = filteredSpots(tr, true);
+  const counts = new Map();
+  base.forEach(s => {
+    const b = catBucketOf(s.cat);
+    counts.set(b, (counts.get(b) || 0) + 1);
+  });
+  const present = OVERVIEW_BUCKETS.filter(b => counts.get(b.id) > 0);
+  const presentIds = new Set(present.map(b => b.id));
+  [...activeCats].forEach(k => { if (!presentIds.has(k)) activeCats.delete(k); });
   const findIco = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5 13.8 13.8 8.5 15.5 10.2 10.2 15.5 8.5z"/></svg>';
   const addIco = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
-  const zh = typeof language !== 'undefined' && language === 'zh';
   const findBtn = `<button type="button" class="cat-act find-nearby" data-find="shop">${findIco}<span>${zh ? '搜尋附近' : 'Find Nearby'}</span></button>`;
   const addBtn = `<button type="button" class="cat-act add-place" data-add-place>${addIco}<span>${t('Add place')}</span></button>`;
-  el.innerHTML = findBtn + addBtn + present.map(k => {
-    const on = activeCats.has(k);
-    return `<button type="button" class="cat-chip" data-cat="${k}" aria-pressed="${on}" style="--c:${CATS[k].color}">
-      <b class="cat-badge">${catIcon(k, 14)}</b><span class="cat-name">${esc(t(CATS[k].label))}</span><small>${base.filter(s => s.cat === k).length}</small></button>`;
-  }).join('') + `${present.length ? `<button type="button" class="cat-act ghost" data-cat-none ${activeCats.size ? '' : 'disabled'}>${zh ? '清除' : 'Clear'}</button>` : ''}`;
+  const clearBtn = activeCats.size ? `<button type="button" class="cat-act ghost" data-cat-none>${zh ? '清除' : 'Clear'}</button>` : '';
+  const used = getUsedSpotIds(tr);
+  const unusedCount = (tr?.spots || []).filter(s => s && (s.backup || !used.has(s.id))).length;
+  const cleanBtn = unusedCount > 0 ? `<button type="button" class="cat-act ghost" data-clean-unused>${zh ? '清理未使用' : 'Clean unused'} (${unusedCount})</button>` : '';
+  el.innerHTML = findBtn + addBtn + present.map(b => {
+    const on = activeCats.has(b.id);
+    return `<button type="button" class="cat-chip" data-cat="${b.id}" aria-pressed="${on}" style="--c:${b.color}">
+      <b class="cat-badge">${catIcon(b.iconCat, 14)}</b><span class="cat-name">${esc(zh ? b.zh : b.label)}</span><small>${counts.get(b.id)}</small></button>`;
+  }).join('') + clearBtn + cleanBtn;
 }
 
 const spotDayTags = (tr, s) => s.days.map(did => { const i = tr.days.findIndex(d => d.id === did); return i < 0 ? '' : `<span class="tag" style="--c:${dayColor(tr, did)}">${typeof language !== 'undefined' && language === 'zh' ? `第 ${i + 1} 天` : `Day ${i + 1}`}</span>`; }).join('');
@@ -79,42 +91,13 @@ function placeDetail(tr, s) {
 }
 
 function renderFashionGuide() {
-  const el = $('#fashion-guide'); if (!el) return;
-  const tr = trip();
-  if (!activeCats.has('fashion') && !activeSubs.size) {
-    el.innerHTML = ''; el.hidden = true;
-    window.drawRecoMarkers?.(tr);
-    return;
+  // Strict itinerary-only mode: never show the fashion recommendation box or map dots on Overview.
+  const el = $('#fashion-guide');
+  if (el) { el.innerHTML = ''; el.hidden = true; }
+  if (Array.isArray(window.reco?.markers)) {
+    window.reco.markers.forEach(m => { try { m.remove(); } catch {} });
+    window.reco.markers = [];
   }
-  if (typeof window.recoHtml !== 'function') {
-    el.hidden = false;
-    el.innerHTML = `<p class="hint">${t('Searching…')}</p>`;
-    window.__tpEnsureLegacyFashion?.().then(() => {
-      if (typeof window.wireReco === 'function') window.wireReco(el, tr);
-      renderFashionGuide();
-    });
-    return;
-  }
-  el.hidden = false;
-  const zh = typeof language !== 'undefined' && language === 'zh';
-  const count = k => tr.spots.filter(s => (s.subs || []).includes(k)).length;
-  const chips = SUB_GROUPS.map(g => `<div class="fg-group"><h4>${esc(zh ? g.zh : g.en)}</h4><div class="fg-chips">${g.subs.map(k =>
-    `<button type="button" class="fg-chip" data-sub="${k}" aria-pressed="${activeSubs.has(k)}">${esc(subLabel(k))}${count(k) ? `<small>${count(k)}</small>` : ''}</button>`).join('')}</div></div>`).join('');
-  const starters = `<div class="fg-group"><h4>${t('Quick start: pick a vibe')}</h4><div class="fg-chips">${FASHION_STARTERS.map((x, i) =>
-    `<button type="button" class="fg-chip" data-starter="${i}">${esc(zh ? x.zh : x.en)}</button>`).join('')}</div></div>`;
-  const cards = [...activeSubs].map(k => { const v = FASHION_SUBS[k]; if (!v) return '';
-    const q = encodeURIComponent(v.jp.split(' / ')[0]);
-    return `<div class="fg-card"><strong>${esc(subLabel(k))}</strong>
-      <p>${esc(zh ? v.what_zh : v.what)}</p>
-      <p><span>${t('Search in Japanese')}</span>: <b class="user-text">${esc(v.jp)}</b></p>
-      <p><span>${t('Typical brands')}</span>: ${esc(v.brands)}</p>
-      <p><span>${t('Typical price')}</span>: ${esc(v.budget)}</p>
-      ${v.tokyo ? `<p><span>${t('In Tokyo')}</span>: ${esc(zh && v.tokyo_zh ? v.tokyo_zh : v.tokyo)}</p>` : ''}
-      <p class="fg-tip">${esc(zh && v.tip_zh ? v.tip_zh : v.tip)}</p>
-      <a class="btn" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/search/?api=1&query=${q}">${t('Find nearby in Google Maps')}</a></div>`; }).join('');
-  el.innerHTML = `${window.recoHtml(tr)}<h3>${t('Not sure what to look for? Pick a style')}</h3>${starters}${chips}${cards}
-    ${activeSubs.size ? `<button type="button" class="fg-clear" data-sub-clear>${t('Clear styles')}</button>` : ''}`;
-  window.drawRecoMarkers?.(tr);
 }
 
 function overviewDay(tr) {

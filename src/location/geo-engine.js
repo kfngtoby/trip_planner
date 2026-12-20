@@ -148,7 +148,16 @@ export function computeAnchorContext(tr, dayId) {
     const sum = arr.reduce((acc, p) => ({ lat: acc.lat + Number(p.lat), lon: acc.lon + Number(p.lon) }), { lat: 0, lon: 0 });
     return { lat: sum.lat / arr.length, lon: sum.lon / arr.length };
   };
-  const allValid = tr.spots.filter((s) => !s.backup && isValidCoord(s.lat, s.lon));
+  const usedIds = new Set();
+  if (Array.isArray(tr.days)) {
+    for (const d of tr.days) {
+      if (!d || !Array.isArray(d.items)) continue;
+      for (const it of d.items) {
+        if (it?.spotId) usedIds.add(it.spotId);
+      }
+    }
+  }
+  const allValid = tr.spots.filter((s) => usedIds.has(s.id) && !s.backup && isValidCoord(s.lat, s.lon));
   return {
     prevStop,
     dayCentroid: centroidOf(dayCoords),

@@ -48,6 +48,12 @@ function dayLabel(tr, dayId) {
   return zh() ? `第 ${i + 1} 天` : `Day ${i + 1}`;
 }
 
+function imgPrint(url) {
+  const s = String(url || '');
+  if (!s) return '';
+  return `${s.length}:${s.slice(0, 16)}:${s.slice(-16)}`;
+}
+
 function groupsFor(tr, dayId) {
   const map = new Map();
   (tr.shopping || []).filter((it) => it.dayId === dayId).forEach((it) => {
@@ -82,19 +88,27 @@ function blockHtml(tr, dayId) {
   return `<div class="tp-dshop-head"><b>🛍 ${zh() ? '購物' : 'Shopping'}</b><span>${bought} / ${total}</span><button type="button" class="tp-dshop-add" data-dshop-add="${esc(dayId)}" aria-label="Add">+</button></div><div class="tp-dshop-chips">${groups.map((g) => chipHtml(g, dayId)).join('')}</div>`;
 }
 
-function sigFor(tr, dayId) {
+export function sigFor(tr, dayId) {
   const parts = (tr.shopping || []).filter((it) => it.dayId === dayId)
-    .map((it) => [it.id, it.bought ? 1 : 0, (it.imgUrl || '').length, it.store || '', it.qty || 1].join(':'));
+    .map((it) => [
+      it.id,
+      it.bought ? 1 : 0,
+      it.name || '',
+      it.jpName || '',
+      it.store || '',
+      it.qty || 1,
+      it.estPrice || 0,
+      it.estCur || 'JPY',
+      it.forWho || '',
+      it.note || '',
+      imgPrint(it.imgUrl)
+    ].join(':'));
   return `${zh() ? 'z' : 'e'}|${parts.join(',')}`;
 }
 
 function hideLegacy(body) {
-  body.querySelectorAll(':scope > .day-shop-box, :scope > div, :scope > section, :scope > details').forEach((el) => {
+  body.querySelectorAll(':scope > div, :scope > section, :scope > details').forEach((el) => {
     if (el.classList.contains('tp-dshop') || el.classList.contains('tp-dshop-legacy')) return;
-    if (el.classList.contains('day-shop-box')) {
-      el.classList.add('tp-dshop-legacy');
-      return;
-    }
     if (el.querySelector('.compact-stop, .stop-event-card')) return;
     const first = el.firstElementChild;
     if (!first) return;
@@ -140,9 +154,22 @@ function cardHtml(it, dayTag) {
   const sub = jp && it.name && jp !== it.name ? it.name : '';
   const tot = it.estPrice > 0 ? money(it.estPrice * (it.qty || 1), it.estCur) : '';
   const photo = it.imgUrl
-    ? `<img src="${esc(it.imgUrl)}" alt="">`
-    : `<span class="ph">📷<small>${zh() ? '加圖' : 'Add photo'}</small></span>`;
-  return `<article class="tp-dcard${it.bought ? ' is-bought' : ''}" data-card="${esc(it.id)}"><button type="button" class="tp-dcard-chk" data-dshop-buy="${esc(it.id)}" aria-pressed="${Boolean(it.bought)}" aria-label="Bought">${it.bought ? '✓' : ''}</button><button type="button" class="tp-dcard-img" data-dshop-staff="${esc(it.id)}">${photo}<em class="tp-dcard-ask">🙋</em></button><div class="tp-dcard-info"><b>${esc(main)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}${dayTag ? `<small>📅 ${esc(dayTag)}</small>` : ''}<div class="tp-dcard-row"><span>${it.qty > 1 ? '×' + it.qty : ''}</span><span>${esc(tot)}</span></div></div></article>`;
+    ? `<button type="button" class="tp-dcard-img" data-dshop-staff="${esc(it.id)}" aria-label="${esc(zh() ? '放大圖片 / 問店員' : 'Show staff / zoom photo')}"><img src="${esc(it.imgUrl)}" alt=""><em class="tp-dcard-ask">🙋</em></button>`
+    : `<button type="button" class="tp-dcard-img" data-dshop-photo="${esc(it.id)}" aria-label="${esc(zh() ? '加入商品圖片' : 'Add photo')}"><span class="ph">📷<small>${zh() ? '加圖' : 'Add photo'}</small></span></button>`;
+  return `<article class="tp-dcard${it.bought ? ' is-bought' : ''}" data-card="${esc(it.id)}">
+    <button type="button" class="tp-dcard-chk" data-dshop-buy="${esc(it.id)}" aria-pressed="${Boolean(it.bought)}" aria-label="Bought">${it.bought ? '✓' : ''}</button>
+    ${photo}
+    <div class="tp-dcard-info">
+      <b>${esc(main)}</b>
+      ${sub ? `<small>${esc(sub)}</small>` : ''}
+      ${dayTag ? `<small>📅 ${esc(dayTag)}</small>` : ''}
+      <div class="tp-dcard-row"><span>${it.qty > 1 ? '×' + it.qty : ''}</span><span>${esc(tot)}</span></div>
+      <div class="tp-dcard-acts">
+        <button type="button" data-dshop-staff="${esc(it.id)}">🙋 ${zh() ? '問店員' : 'Staff'}</button>
+        <button type="button" data-dshop-edit="${esc(it.id)}">${zh() ? '編輯' : 'Edit'}</button>
+      </div>
+    </div>
+  </article>`;
 }
 
 function paintSheet() {
@@ -152,6 +179,10 @@ function paintSheet() {
   const all = (tr.shopping || []).filter((it) => chainOf(it.store).key === SHEET.key);
   const today = all.filter((it) => it.dayId === SHEET.dayId).sort(byBought);
   const other = all.filter((it) => it.dayId !== SHEET.dayId).sort(byBought);
+  if (!today.length && !other.length) {
+    window.closeSheet?.();
+    return;
+  }
   const nb = today.filter((it) => it.bought).length;
   const rem = remainingText(today);
   const sc = document.getElementById('sheet-body');
@@ -223,10 +254,7 @@ function flushSave() {
 function queueSave(tr) {
   pendingTr = tr;
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    saveTimer = setTimeout(() => {}, 0);
-    flushSave();
-  }, 500);
+  saveTimer = setTimeout(flushSave, 500);
 }
 
 function refreshShopTab() {
@@ -251,29 +279,55 @@ function toggleBought(id) {
   refreshShopTab();
 }
 
+function reopenStoreIfAny(dayId, key) {
+  const tr = getTrip();
+  if (!tr) return;
+  const hasItems = (tr.shopping || []).some((it) => chainOf(it.store).key === key && it.dayId === dayId)
+    || (tr.shopping || []).some((it) => chainOf(it.store).key === key);
+  if (hasItems) openStore(dayId, key);
+}
+
 function openStaff(id) {
   const tr = getTrip();
   const it = (tr?.shopping || []).find((x) => x.id === id);
   if (!it || typeof window.__tpOpenStaffCard !== 'function') return;
   const back = { ...SHEET };
   window.closeSheet?.();
-  window.__tpOpenStaffCard(it);
-  let seen = false;
-  let n = 0;
-  const iv = setInterval(() => {
-    n++;
-    const ov = document.getElementById('tp-staff-overlay');
-    if (ov) seen = true;
-    if ((seen && !ov) || (!seen && n > 12) || n > 2400) {
-      clearInterval(iv);
-      if (seen && !ov) openStore(back.dayId, back.key);
-    }
-  }, 250);
+  window.__tpOpenStaffCard(it, {
+    onClose: () => reopenStoreIfAny(back.dayId, back.key)
+  });
+}
+
+function editItem(id) {
+  const tr = getTrip();
+  const it = (tr?.shopping || []).find((x) => x.id === id);
+  if (!it || typeof window.__tpOpenShopFormForItem !== 'function') return;
+  const back = { ...SHEET };
+  window.closeSheet?.();
+  window.__tpOpenShopFormForItem(tr, it, () => {
+    enhanceDays();
+    refreshShopTab();
+    reopenStoreIfAny(back.dayId, back.key);
+  });
+}
+
+function addPhoto(id) {
+  const tr = getTrip();
+  const it = (tr?.shopping || []).find((x) => x.id === id);
+  if (!it || typeof window.__tpQuickPhotoForShopItem !== 'function') return;
+  window.__tpQuickPhotoForShopItem(tr, it, () => {
+    enhanceDays();
+    paintSheet();
+  });
 }
 
 function onSheetClick(e) {
   const buy = e.target.closest('[data-dshop-buy]');
   if (buy) { toggleBought(buy.dataset.dshopBuy); return; }
+  const ph = e.target.closest('[data-dshop-photo]');
+  if (ph) { addPhoto(ph.dataset.dshopPhoto); return; }
+  const ed = e.target.closest('[data-dshop-edit]');
+  if (ed) { editItem(ed.dataset.dshopEdit); return; }
   const st = e.target.closest('[data-dshop-staff]');
   if (st) openStaff(st.dataset.dshopStaff);
 }
@@ -335,7 +389,7 @@ function ensureStyles() {
     .tp-dchip-txt small { opacity: .65; font-size: 12px; }
     .tp-dsheet-prog { margin: 0 0 10px; font-size: 14px; opacity: .75; }
     .tp-dgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    .tp-dcard { position: relative; border: 1px solid rgba(128,128,128,.25); border-radius: 14px; overflow: hidden; background: rgba(128,128,128,.08); }
+    .tp-dcard { position: relative; border: 1px solid rgba(128,128,128,.25); border-radius: 14px; overflow: hidden; background: rgba(128,128,128,.08); display: flex; flex-direction: column; }
     .tp-dcard.is-bought { opacity: .5; }
     .tp-dcard-img { display: block; position: relative; width: 100%; aspect-ratio: 1 / 1; padding: 0; border: none; background: rgba(128,128,128,.14); color: inherit; }
     .tp-dcard-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -344,10 +398,12 @@ function ensureStyles() {
     .tp-dcard-ask { position: absolute; right: 6px; bottom: 6px; font-style: normal; background: rgba(0,0,0,.55); color: #fff; border-radius: 12px; padding: 2px 7px; font-size: 13px; }
     .tp-dcard-chk { position: absolute; left: 6px; top: 6px; z-index: 2; width: 36px; height: 36px; padding: 0; border-radius: 50%; border: 2px solid #fff; background: rgba(0,0,0,.35); color: #fff; font-size: 18px; display: flex; align-items: center; justify-content: center; }
     .tp-dcard-chk[aria-pressed='true'] { background: #16a34a; }
-    .tp-dcard-info { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 2px; }
+    .tp-dcard-info { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 2px; flex: 1; }
     .tp-dcard-info b { font-size: 14px; line-height: 1.25; }
     .tp-dcard-info small { opacity: .65; font-size: 12px; }
     .tp-dcard-row { display: flex; justify-content: space-between; font-size: 13px; margin-top: 2px; }
+    .tp-dcard-acts { display: flex; gap: 6px; margin-top: auto; padding-top: 6px; }
+    .tp-dcard-acts button { flex: 1; min-height: 32px; padding: 0 6px; border-radius: 9px; border: 1px solid rgba(128,128,128,.28); background: rgba(128,128,128,.12); color: inherit; font-size: 12px; font-weight: 600; }
     .tp-dother { margin: 16px 0 8px; font-size: 13px; opacity: .7; }
   `;
   document.head.appendChild(st);
@@ -379,6 +435,7 @@ function boot() {
   });
   window.addEventListener('pagehide', flushSave);
   window.addEventListener('tp:route-change', (ev) => {
+    flushSave();
     setTimeout(enhanceDays, 80);
     const tab = ev && ev.detail ? ev.detail.tab : '';
     if (shopDirty && (tab === 'shop' || /\/shop$/.test(location.hash))) {

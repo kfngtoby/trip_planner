@@ -37,70 +37,32 @@ const OSM_RASTER_STYLE = {
 const CHEV_UP_SVG = '<svg viewBox="0 0 16 10" width="14" height="9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 8l6-6 6 6"/></svg>';
 const CHEV_DN_SVG = '<svg viewBox="0 0 16 10" width="14" height="9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2l6 6 6-6"/></svg>';
 
-/* 1. Keep seed-research.js spots strictly as Backup spots. */
-(function sanitizeResearchPatches() {
-  if (typeof SEED_PATCHES !== 'undefined' && Array.isArray(SEED_PATCHES)) {
-    SEED_PATCHES.forEach(p => {
-      if (Array.isArray(p.addItems)) p.addItems = [];
-      if (Array.isArray(p.addDays)) p.addDays = [];
-      if (Array.isArray(p.addSpots)) p.addSpots.forEach(s => { s.days = []; s.backup = true; });
-    });
-  }
-  if (typeof applySeedPatches === 'function') {
-    const origApply = applySeedPatches;
-    window.applySeedPatches = function(tr) {
-      let changed = origApply(tr);
-      if (tr && !tr.backupCleanedV1) {
-        const legacyIds = new Set(['x23-1','x23-2','x23-3','x23-4','x24-1','x24-2','x25-1','x25-2','x25-3','x26-1']);
-        (tr.days || []).forEach(d => {
-          const before = d.items.length;
-          d.items = (d.items || []).filter(it => !legacyIds.has(it.id));
-          if (d.items.length !== before) changed = true;
-        });
-        const used = getUsedSpotIds(tr);
-        (tr.spots || []).forEach(s => {
-          if (!used.has(s.id) && !s.backup) { s.backup = true; s.days = []; changed = true; }
-        });
-        tr.backupCleanedV1 = true;
-        changed = true;
-      }
-      return changed;
-    };
-  }
-})();
-
-function getUsedSpotIds(tr) {
-  const used = new Set();
-  (tr?.days || []).forEach(d => (d.items || []).forEach(it => { if (it.spotId) used.add(it.spotId); }));
-  return used;
-}
-
+/* 1. Strict itinerary-only mode: spots are shown on Overview & Find Nearby only when linked in day.items[].spotId. */
 function getUnusedPlannedSpots(tr) {
   const used = getUsedSpotIds(tr);
-  return (tr?.spots || []).filter(s => !s.backup && !used.has(s.id));
+  return (tr?.spots || []).filter(s => s && (s.backup || !used.has(s.id)));
 }
 
-/* 2. Hide backup spots from Overview map & list (surfaced in Find Nearby). */
-if (typeof filteredSpots === 'function') {
-  const origFilteredSpots = filteredSpots;
-  window.filteredSpots = function(tr, ignoreCats = false) {
-    return origFilteredSpots(tr, ignoreCats).filter(s => !s.backup);
-  };
-}
+/* 2. Unified Overview group-by preference (Category / Day / Location — 類別 / 日子 / 地區). */
+let overviewGroupBy = 'cat';
+try {
+  const savedGb = localStorage.getItem('trips.groupby');
+  if (['cat', 'day', 'loc'].includes(savedGb)) overviewGroupBy = savedGb;
+} catch {}
 
-window.__tpBackupSpotsForCatalog = function() {
-  const tr = typeof trip === 'function' ? trip() : null;
-  if (!tr || !Array.isArray(tr.spots)) return [];
-  const label = typeof language !== 'undefined' && language === 'zh' ? '備用地點' : 'Backup spot';
-  const typeOf = s => s.cat === 'pokemon' || s.cat === 'slowpoke' ? 'hobby'
-    : s.cat === 'fashion' ? 'hobby'
-    : s.cat === 'shopping' ? 'shopping'
-    : 'all';
-  return tr.spots.filter(s => s.backup).map(s => ({
-    ...s, source: label, type: typeOf(s),
-    tags: [s.cat, s.city, s.note, 'backup'].filter(Boolean).join(' ')
-  }));
-};
+function renderOverviewGroupByBar() {
+  const bar = $('#overview-groupby');
+  if (!bar) return;
+  const zh = typeof language !== 'undefined' && language === 'zh';
+  const opts = [
+    ['cat', zh ? '類別' : 'Category'],
+    ['day', zh ? '日子' : 'Day'],
+    ['loc', zh ? '地區' : 'Location']
+  ];
+  const html = `<span class="gb-lbl">${zh ? '分組' : 'Group by'}</span>` +
+    opts.map(([k, lbl]) => `<button type="button" class="gb-pill" data-groupby="${k}" aria-pressed="${overviewGroupBy === k}">${lbl}</button>`).join('');
+  if (bar.innerHTML !== html) bar.innerHTML = html;
+}
 
 /* 3. Unified MapLibre GL engine (zero Leaflet CDN requests). */
 
@@ -777,16 +739,43 @@ window.updatePins = function() {
 
 window.refreshPlaces = function(refit = false) {
   if (!glMap) { if (origRefreshPlaces) origRefreshPlaces(refit); return; }
-  const tr = trip(), spots = filteredSpots(tr);
+  const tr = trip(), spots = filteredSpots(tr), zh = typeof language !== 'undefined' && language === 'zh';
   renderLegend();
-  renderFashionGuide();
-  const detail = activeCats.size > 0;
-  const groups = Object.keys(CATS).map(k => [k, spots.filter(s => s.cat === k)]).filter(([, a]) => a.length);
-  $('#place-list').innerHTML = groups.length ? groups.map(([k, arr]) => `
-    <section class="cat-group ${detail ? 'detailed' : ''}" style="--c:${CATS[k].color}">
-      <h3 class="cat-group-head"><b class="cat-badge">${catIcon(k, 20)}</b><span>${esc(t(CATS[k].label))}</span><small>${arr.length}</small></h3>
-      <ul>${arr.map(s => detail ? placeDetail(tr, s) : placeRow(tr, s)).join('')}</ul></section>`).join('')
-    : `<p class="empty">${t('No places match. Clear search or filters.')}</p>`;
+  renderOverviewGroupByBar();
+  const listEl = $('#place-list');
+  if (listEl) {
+    let groups = [];
+    if (overviewGroupBy === 'day') {
+      (tr?.days || []).forEach((d, idx) => {
+        const arr = spots.filter(s => (s.days || []).includes(d.id));
+        if (!arr.length) return;
+        const title = (typeof L === 'function' && (L(d, 'place') || L(d, 'title'))) || '';
+        const head = (zh ? `第 ${idx + 1} 天` : `Day ${idx + 1}`) + (title ? ` · ${title}` : '');
+        groups.push({ head, color: DAY_COLORS[idx % DAY_COLORS.length], iconHtml: `<b class="gb-dot" style="background:${DAY_COLORS[idx % DAY_COLORS.length]}"></b>`, arr });
+      });
+    } else if (overviewGroupBy === 'loc') {
+      const byCity = new Map();
+      spots.forEach(s => {
+        const cityVal = (typeof L === 'function' ? L(s, 'city') : s.city) || '';
+        const key = cityVal.trim() || (zh ? '其他地區' : 'Other location');
+        if (!byCity.has(key)) byCity.set(key, []);
+        byCity.get(key).push(s);
+      });
+      [...byCity.entries()].sort((a, b) => b[1].length - a[1].length).forEach(([head, arr]) => {
+        groups.push({ head, color: '#0e7490', iconHtml: '<b class="gb-dot" style="background:#0e7490"></b>', arr });
+      });
+    } else {
+      groups = OVERVIEW_BUCKETS.map(b => {
+        const arr = spots.filter(s => catBucketOf(s.cat) === b.id);
+        return arr.length ? { head: zh ? b.zh : b.label, color: b.color, iconHtml: `<b class="cat-badge">${catIcon(b.iconCat, 18)}</b>`, arr } : null;
+      }).filter(Boolean);
+    }
+    listEl.innerHTML = groups.length ? groups.map(g => `
+      <section class="cat-group" style="--c:${g.color}">
+        <h3 class="cat-group-head">${g.iconHtml}<span class="user-text">${esc(g.head)}</span><small>${g.arr.length}</small></h3>
+        <ul>${g.arr.map(s => placeRow(tr, s)).join('')}</ul></section>`).join('')
+      : `<p class="empty">${t('No places match. Clear search or filters.')}</p>`;
+  }
   glSyncSources(refit);
   renderRoutePanel();
   const ids = new Set(spots.map(s => s.id));
@@ -826,7 +815,7 @@ window.renderMapTab = function() {
       <div class="week-bar" id="week-bar" role="group" aria-label="${t('Filter by day')}"></div>
       <div class="cat-toggle" id="cat-legend" role="group" aria-label="${t('Categories')}"></div>
       <label class="search"><span class="sr-only">${t('Search')}</span><input id="place-search" type="search" placeholder="${t('Search')}" value="${esc(placeQuery)}" aria-label="${t('Search spots')}"></label>
-      <div class="fashion-guide" id="fashion-guide" hidden></div>
+      <div id="overview-groupby" class="groupby-bar" role="group"></div>
       <div id="place-list" class="place-list"></div>
     </div>`;
 
@@ -836,11 +825,17 @@ window.renderMapTab = function() {
     clearTimeout(sTimer);
     sTimer = setTimeout(() => refreshPlaces(false), 120);
   };
+  $('#overview-groupby').onclick = e => {
+    const b = e.target.closest('[data-groupby]'); if (!b) return;
+    overviewGroupBy = b.dataset.groupby;
+    try { localStorage.setItem('trips.groupby', overviewGroupBy); } catch {}
+    refreshPlaces(false);
+  };
   renderWeekBar();
   $('#week-bar').onclick = e => {
     const b = e.target.closest('[data-week],[data-pos]'); if (!b) return;
-    if (b.dataset.week) { if (mapDay === b.dataset.week) return; mapDay = b.dataset.week; if (window.reco) window.reco.showAll = false; renderWeekBar(); refreshPlaces(true); return; }
-    mapDay = sliderDayAt(tr, +b.dataset.pos); if (window.reco) window.reco.showAll = false; updateSliderMarks(); refreshPlaces(true);
+    if (b.dataset.week) { if (mapDay === b.dataset.week) return; mapDay = b.dataset.week; renderWeekBar(); refreshPlaces(true); return; }
+    mapDay = sliderDayAt(tr, +b.dataset.pos); updateSliderMarks(); refreshPlaces(true);
   };
   $('#week-bar').oninput = e => {
     if (e.target.id !== 'day-range') return;
@@ -851,21 +846,13 @@ window.renderMapTab = function() {
   $('#week-bar').onchange = e => {
     if (e.target.id === 'day-range') refreshPlaces(true);
   };
-  if (typeof window.wireReco === 'function') window.wireReco($('#fashion-guide'), tr);
-  $('#fashion-guide').onclick = e => {
-    const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.starter) { activeSubs.clear(); (window.FASHION_STARTERS?.[+b.dataset.starter]?.subs || []).forEach(k => activeSubs.add(k)); activeCats.add('fashion'); }
-    else if (b.dataset.sub) { activeSubs.has(b.dataset.sub) ? activeSubs.delete(b.dataset.sub) : activeSubs.add(b.dataset.sub); activeCats.add('fashion'); }
-    else if (b.hasAttribute('data-sub-clear')) activeSubs.clear();
-    else return;
-    refreshPlaces(true);
-  };
   $('#cat-legend').onclick = e => {
     const b = e.target.closest('button'); if (!b || b.disabled) return;
-    if (b.dataset.cat) { activeCats.has(b.dataset.cat) ? activeCats.delete(b.dataset.cat) : activeCats.add(b.dataset.cat); if (!activeCats.has('fashion')) activeSubs.clear(); }
+    if (b.dataset.cat) { activeCats.has(b.dataset.cat) ? activeCats.delete(b.dataset.cat) : activeCats.add(b.dataset.cat); }
     else if (b.dataset.find) { const d = overviewDay(tr); if (!d) { toast(t('Add a day first')); return; } window.discover?.(tr, d.id, b.dataset.find); return; }
     else if (b.hasAttribute('data-add-place')) { if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return; simpleAdd(); return; }
-    else if (b.hasAttribute('data-cat-none')) { activeCats.clear(); activeSubs.clear(); }
+    else if (b.hasAttribute('data-clean-unused')) { cleanUnusedSheet(); return; }
+    else if (b.hasAttribute('data-cat-none')) { activeCats.clear(); }
     else return;
     refreshPlaces(true);
   };
@@ -1050,7 +1037,6 @@ function compactDayCard(tr, d, i, isOpen) {
   const isToday = d.date === todayIso(), zh = typeof language !== 'undefined' && language === 'zh';
   const dayShop = (tr.shopping || []).filter(x => x.dayId === d.id);
   const leftShop = dayShop.filter(x => !x.bought);
-  const sortedShop = [...dayShop].sort((a, b) => Number(a.bought) - Number(b.bought) || (b.created || 0) - (a.created || 0));
   const stopItems = d.items.length ? `<ol class="stops compact-stops">${d.items.map((it, ix) => {
     const s = it.spotId && tr.spots.find(x => x.id === it.spotId), k = stopCat(tr, it);
     const key = `${d.id}|${it.id}`;
@@ -1088,28 +1074,6 @@ function compactDayCard(tr, d, i, isOpen) {
     </li>`;
   }).join('')}</ol>` : `<p class="muted">${t('No stops yet')}</p>`;
 
-  const dayShopHtml = sortedShop.length ? `
-    <div class="day-shop-box">
-      <div class="day-shop-head">
-        <span>🛍️ ${zh ? `當日必買 (${leftShop.length} 待買 / ${dayShop.length})` : `Buy today (${leftShop.length} left · ${dayShop.length})`}</span>
-        <button type="button" class="text-btn" data-day-shop-all="${esc(d.id)}">${zh ? '購物清單 →' : 'Open list →'}</button>
-      </div>
-      <ul class="day-shop-list">${sortedShop.map(it => `
-        <li class="day-shop-row ${it.bought ? 'is-bought' : ''}">
-          <button type="button" class="day-shop-chk ${it.bought ? 'is-on' : ''}" data-day-shop-buy="${esc(it.id)}" aria-pressed="${it.bought}" aria-label="${it.bought ? (zh ? '取消已買' : 'Mark unbought') : (zh ? '標記已買' : 'Mark bought')}">${it.bought ? '✓' : ''}</button>
-          ${it.imgUrl
-            ? `<button type="button" class="day-shop-thumb" data-day-shop-staff="${esc(it.id)}" aria-label="${zh ? '放大圖片 / 問店員' : 'Show staff'}"><img src="${esc(it.imgUrl)}" alt="" loading="lazy"></button>`
-            : `<button type="button" class="day-shop-thumb is-empty" data-day-shop-staff="${esc(it.id)}" aria-label="${zh ? '問店員 / 加相' : 'Show staff / add photo'}">📷</button>`}
-          <button type="button" class="day-shop-open" data-day-shop-staff="${esc(it.id)}">
-            <span class="day-shop-name user-text">${esc(it.name)}${it.qty > 1 ? ` ×${it.qty}` : ''}</span>
-            ${it.jpName && it.jpName !== it.name ? `<small class="day-shop-jp">${esc(it.jpName)}</small>` : ''}
-            ${it.store ? `<small class="day-shop-store">🏪 ${esc(it.store)}</small>` : ''}
-          </button>
-          <button type="button" class="day-shop-staff-btn" data-day-shop-staff="${esc(it.id)}" aria-label="${zh ? '問店員' : 'Show Staff'}">🙋 ${zh ? '問店員' : 'Staff'}</button>
-        </li>`).join('')}
-      </ul>
-    </div>` : '';
-
   const shopBadge = dayShop.length
     ? ` <span class="day-shop-pill ${leftShop.length ? '' : 'is-done'}">🛍️ ${leftShop.length ? (zh ? `${leftShop.length} 必買` : `${leftShop.length} to buy`) : (zh ? '已買齊 ✓' : 'Bought ✓')}</span>`
     : '';
@@ -1123,7 +1087,6 @@ function compactDayCard(tr, d, i, isOpen) {
     </button>
     <span class="day-icons"><button type="button" class="icon-btn" data-edit-day="${esc(d.id)}" aria-label="${t('Edit day')}" title="${t('Edit day')}">${PEN}</button></span></div>
     <div class="day-body" id="body-${esc(d.id)}" ${isOpen ? '' : 'hidden'}>
-      ${dayShopHtml}
       ${stopItems}
       <div class="day-actions compact-day-actions">
         <button data-add-item="${esc(d.id)}" class="primary">+ ${t('Stop')}</button>
@@ -1164,7 +1127,7 @@ window.destroyMap = function(force = false) {
 window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTab(); }, { passive: true });
 
 (function installTripPanelsAndCompactDays() {
-  /* Direct DOM stop expand/collapse + Day Shopping checklist actions */
+  /* Direct DOM stop expand/collapse + Day Shopping quick-add action */
   document.addEventListener('click', e => {
     const addShopBtn = e.target.closest?.('[data-add-day-shop]');
     if (addShopBtn) {
@@ -1172,46 +1135,6 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
       const tr = trip();
       if (tr && typeof window.__tpOpenShopFormForDay === 'function') {
         window.__tpOpenShopFormForDay(tr, addShopBtn.dataset.addDayShop);
-      }
-      return;
-    }
-
-    const allShopBtn = e.target.closest?.('[data-day-shop-all]');
-    if (allShopBtn) {
-      e.stopImmediatePropagation();
-      const tr = trip();
-      if (tr && typeof window.__tpJumpToShopDay === 'function') {
-        window.__tpJumpToShopDay(tr, allShopBtn.dataset.dayShopAll);
-      }
-      return;
-    }
-
-    const buyBtn = e.target.closest?.('[data-day-shop-buy]');
-    if (buyBtn) {
-      e.stopImmediatePropagation();
-      const tr = trip();
-      if (!tr || (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr))) return;
-      const it = (tr.shopping || []).find(x => x.id === buyBtn.dataset.dayShopBuy);
-      if (it) {
-        it.bought = !it.bought;
-        it.updatedAt = Date.now();
-        tr.updatedAt = Date.now();
-        if (tr._vaultId && window.__tpVault?.persist) window.__tpVault.persist(tr);
-        saveDb();
-        window.haptic?.();
-        renderDaysTab();
-        window.renderShoppingTab?.();
-      }
-      return;
-    }
-
-    const staffShopBtn = e.target.closest?.('[data-day-shop-staff]');
-    if (staffShopBtn) {
-      e.stopImmediatePropagation();
-      const tr = trip();
-      const it = (tr?.shopping || []).find(x => x.id === staffShopBtn.dataset.dayShopStaff);
-      if (it && typeof window.__tpOpenStaffCard === 'function') {
-        window.__tpOpenStaffCard(it);
       }
       return;
     }
@@ -1485,63 +1408,57 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
   };
 })();
 
-/* 10. Clean unused places sheet & legend button. */
+/* 10. Clean unused (unlinked / legacy backup) places sheet — iOS-safe in-sheet confirmation, no native confirm(). */
 function cleanUnusedSheet() {
   const tr = trip();
   if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
   const zh = typeof language !== 'undefined' && language === 'zh';
   const unused = getUnusedPlannedSpots(tr);
-  const backups = (tr.spots || []).filter(s => s.backup);
   openSheet({
     title: zh ? '清理未排入行程的地點' : 'Clean unused places',
     submit: null,
     body: `${unused.length
-      ? `<p class="field-hint">${zh ? `地圖上有 ${unused.length} 個地點尚未連結到任何行程日。` : `${unused.length} place(s) on your map are not linked to any day in your itinerary.`}</p>
-         <ul class="csv-queue">${unused.map(s => `<li class="csv-row"><span class="q-m"><b class="user-text">${esc(L(s, 'name'))}</b><small class="user-text">${esc(L(s, 'city') || '')}</small></span></li>`).join('')}</ul>
-         <div class="csv-top">
-           <button type="button" class="primary" id="cu-backup">${zh ? '移至備選（搜尋附近）' : 'Move to Backups (Find Nearby)'}</button>
-           <button type="button" class="danger" id="cu-delete">${zh ? '永久刪除' : 'Delete permanently'}</button>
+      ? `<p class="field-hint">${zh ? `找到 ${unused.length} 個未連結到任何行程日的地點（包括舊有備用地點）。這些地點已自動在總覽及搜尋附近隱藏，你可永久刪除。` : `${unused.length} place(s) are not linked to any day in your itinerary (including any legacy backup spots). They are already hidden from Overview and Find Nearby.`}</p>
+         <ul class="csv-queue">${unused.map(s => `<li class="csv-row"><span class="q-m"><b class="user-text">${esc(L(s, 'name'))}</b><small class="user-text">${esc([L(s, 'city') || '', s.backup ? (zh ? '舊備用' : 'Legacy backup') : (zh ? '未排入行程' : 'Unscheduled')].filter(Boolean).join(' · '))}</small></span></li>`).join('')}</ul>
+         <div class="csv-top" id="cu-actions">
+           <button type="button" class="danger wide" id="cu-delete">${zh ? `永久刪除這 ${unused.length} 個地點` : `Delete ${unused.length} unused place(s)`}</button>
+         </div>
+         <div class="csv-top" id="cu-confirm-wrap" hidden>
+           <button type="button" class="danger" id="cu-confirm-yes">${zh ? '確認永久刪除' : 'Confirm delete'}</button>
+           <button type="button" id="cu-confirm-no">${zh ? '取消' : 'Cancel'}</button>
          </div>`
-      : `<p class="field-hint">${zh ? '總覽地圖上的所有地點均已連結到已規劃行程。' : 'All places on your Overview map are linked to your planned itinerary.'}</p>`}
-      <p class="field-hint">${zh ? `已儲存 ${backups.length} 個備選地點供「搜尋附近」使用（不會在總覽或每日行程顯示）。` : `${backups.length} backup place(s) are stored for Find Nearby and hidden from Days & Overview.`}</p>`,
+      : `<p class="field-hint">${zh ? '所有儲存地點均已連結到你的行程日。' : 'Every saved place is linked to your planned itinerary.'}</p>`}`,
     onOpen: root => {
-      const run = del => {
+      const actions = root.querySelector('#cu-actions');
+      const confirmWrap = root.querySelector('#cu-confirm-wrap');
+      const runDelete = () => {
         const snap = snapshot(tr);
         const ids = new Set(unused.map(s => s.id));
-        if (del) tr.spots = tr.spots.filter(s => !ids.has(s.id));
-        else tr.spots.forEach(s => { if (ids.has(s.id)) { s.backup = true; s.days = []; } });
+        if (!tr.deletedIds || typeof tr.deletedIds !== 'object') tr.deletedIds = {};
+        const delAt = Date.now();
+        ids.forEach(id => { tr.deletedIds[id] = delAt; });
+        tr.spots = (tr.spots || []).filter(s => !ids.has(s.id));
+        tr.updatedAt = delAt;
         saveDb(); closeSheet(); refreshPlaces(true);
         const el = $('#toast');
         const msg = zh
-          ? `${del ? '已刪除' : '已移至備選'}：${ids.size} 個地點 `
-          : `${del ? 'Deleted' : 'Moved to Backups'}: ${ids.size} place(s) `;
+          ? `已刪除：${ids.size} 個地點 `
+          : `Deleted: ${ids.size} place(s) `;
         el.replaceChildren(document.createTextNode(msg));
         const b = document.createElement('button'); b.type = 'button'; b.className = 'text-btn'; b.style.cssText = 'color:#fff;text-decoration:underline;padding:0 4px';
         b.textContent = t('Undo'); b.onclick = () => { Object.assign(tr, structuredClone(snap)); saveDb(); el.hidden = true; refreshPlaces(true); };
         el.append(b); el.hidden = false; clearTimeout(toast.timer); toast.timer = setTimeout(() => el.hidden = true, 7000);
       };
-      root.querySelector('#cu-backup')?.addEventListener('click', () => run(false));
       root.querySelector('#cu-delete')?.addEventListener('click', () => {
-        const q = zh ? `確定永久刪除這 ${unused.length} 個未使用的地點？` : `Delete ${unused.length} unused place(s)?`;
-        if (confirm(q)) run(true);
+        if (actions) actions.hidden = true;
+        if (confirmWrap) confirmWrap.hidden = false;
       });
+      root.querySelector('#cu-confirm-no')?.addEventListener('click', () => {
+        if (confirmWrap) confirmWrap.hidden = true;
+        if (actions) actions.hidden = false;
+      });
+      root.querySelector('#cu-confirm-yes')?.addEventListener('click', runDelete);
     }
   });
 }
-
-if (typeof renderLegend === 'function') {
-  const origRenderLegend = renderLegend;
-  window.renderLegend = function() {
-    origRenderLegend();
-    const el = $('#cat-legend'), tr = typeof trip === 'function' ? trip() : null;
-    if (!el || !tr) return;
-    const unused = getUnusedPlannedSpots(tr);
-    if (!unused.length) return;
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'cat-act ghost';
-    btn.textContent = `${typeof language !== 'undefined' && language === 'zh' ? '清理未使用' : 'Clean unused'} (${unused.length})`;
-    btn.onclick = ev => { ev.stopPropagation(); cleanUnusedSheet(); };
-    el.appendChild(btn);
-  };
-}
+window.cleanUnusedSheet = cleanUnusedSheet;

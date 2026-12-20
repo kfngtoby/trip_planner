@@ -12,7 +12,6 @@ function ensureStyles() {
   const st = document.createElement('style');
   st.id = STYLE_ID;
   st.textContent = `
-    .day-body:has(.tp-dshop) .day-shop-box { display: none !important; }
     .shop-filters { scroll-behavior: auto !important; scroll-snap-type: none !important; }
   `;
   document.head.appendChild(st);
@@ -41,12 +40,6 @@ function afterRender(host) {
   });
   if (!tap.at || Date.now() - tap.at > 1500) return;
   if (Math.abs(window.scrollY - tap.y) > 4) window.scrollTo(0, tap.y);
-  const pressed = host.querySelector('[data-shop-day][aria-pressed="true"]');
-  const now = pressed ? pressed.dataset.shopDay : '';
-  if (!tap.reported && tap.day && !tap.wasPressed && tap.day !== now) {
-    tap.reported = true;
-    window.toast?.(`Day filter changed: tapped "${tap.dayText}", now "${pressed ? pressed.textContent.trim() : 'none'}"`);
-  }
 }
 
 function attach() {

@@ -56,105 +56,7 @@
     };
   }
 
-  /* 3. Overview tab Group by switcher (Category / Day / Location — 類別 / 日子 / 地區) */
-  let overviewGroupBy = 'cat';
-  try {
-    const saved = localStorage.getItem('trips.groupby');
-    if (['cat', 'day', 'loc'].includes(saved)) overviewGroupBy = saved;
-  } catch {}
-
-  function renderGroupByBar() {
-    const list = document.getElementById('place-list');
-    if (!list || !list.parentNode) return;
-    let bar = document.getElementById('overview-groupby');
-    if (!bar) {
-      bar = document.createElement('div');
-      bar.id = 'overview-groupby';
-      bar.className = 'groupby-bar';
-      bar.setAttribute('role', 'group');
-      list.parentNode.insertBefore(bar, list);
-      bar.addEventListener('click', e => {
-        const b = e.target.closest('[data-groupby]');
-        if (!b) return;
-        overviewGroupBy = b.dataset.groupby;
-        try { localStorage.setItem('trips.groupby', overviewGroupBy); } catch {}
-        delete list.dataset.gbRendered;
-        if (typeof refreshPlaces === 'function') refreshPlaces(false);
-        else runAllEnhancements();
-      });
-    }
-    const zh = isZh();
-    const opts = [
-      ['cat', zh ? '類別' : 'Category'],
-      ['day', zh ? '日子' : 'Day'],
-      ['loc', zh ? '地區' : 'Location']
-    ];
-    const html = `<span class="gb-lbl">${zh ? '分組' : 'Group by'}</span>` +
-      opts.map(([k, lbl]) => `<button type="button" class="gb-pill" data-groupby="${k}" aria-pressed="${overviewGroupBy === k}">${lbl}</button>`).join('');
-    if (bar.innerHTML !== html) bar.innerHTML = html;
-  }
-
-  function renderGroupedPlaceList() {
-    renderGroupByBar();
-    const list = document.getElementById('place-list');
-    if (!list) return;
-    if (overviewGroupBy === 'cat') {
-      list.dataset.gbRendered = 'cat';
-      return;
-    }
-    const tr = typeof trip === 'function' ? trip() : null;
-    if (!tr || typeof filteredSpots !== 'function') return;
-    const spots = filteredSpots(tr);
-    if (!spots.length) return;
-    const sig = `${overviewGroupBy}:${isZh() ? 'zh' : 'en'}:${spots.map(s => s.id).join(',')}`;
-    if (list.dataset.gbRendered === sig) return;
-    list.dataset.gbRendered = sig;
-
-    const detail = typeof activeCats !== 'undefined' && activeCats.size > 0;
-    const zh = isZh();
-    const groups = [];
-
-    if (overviewGroupBy === 'day') {
-      tr.days.forEach((d, idx) => {
-        const arr = spots.filter(s => (s.days || []).includes(d.id));
-        if (arr.length) {
-          const title = (typeof L === 'function' && (L(d, 'place') || L(d, 'title'))) || '';
-          const head = (zh ? `第 ${idx + 1} 天` : `Day ${idx + 1}`) + (title ? ` · ${title}` : '');
-          groups.push({ head, color: DAY_COLORS[idx % DAY_COLORS.length], arr });
-        }
-      });
-      const unsched = spots.filter(s => !(s.days || []).some(did => tr.days.some(d => d.id === did)));
-      if (unsched.length) groups.push({ head: zh ? '未排日子' : 'Unscheduled', color: '#64748b', arr: unsched });
-    } else if (overviewGroupBy === 'loc') {
-      const map = new Map();
-      spots.forEach(s => {
-        const cityVal = (typeof L === 'function' ? L(s, 'city') : s.city) || '';
-        const key = cityVal.trim() || (zh ? '其他地區' : 'Other location');
-        if (!map.has(key)) map.set(key, []);
-        map.get(key).push(s);
-      });
-      [...map.entries()].sort((a, b) => b[1].length - a[1].length).forEach(([head, arr]) => {
-        groups.push({ head, color: '#0e7490', arr });
-      });
-    }
-
-    list.innerHTML = groups.map(g => `
-      <section class="cat-group ${detail ? 'detailed' : ''}" style="--c:${g.color}">
-        <h3 class="cat-group-head"><b class="gb-dot" style="background:${g.color}"></b><span class="user-text">${esc(g.head)}</span><small>${g.arr.length}</small></h3>
-        <ul>${g.arr.map(s => detail ? placeDetail(tr, s) : placeRow(tr, s)).join('')}</ul>
-      </section>`).join('');
-  }
-
-  if (typeof window.refreshPlaces === 'function') {
-    const origRefresh = window.refreshPlaces;
-    window.refreshPlaces = function () {
-      const list = document.getElementById('place-list');
-      if (list) delete list.dataset.gbRendered;
-      const res = origRefresh.apply(this, arguments);
-      runAllEnhancements();
-      return res;
-    };
-  }
+  /* 3. Overview group-by rendering is consolidated natively inside map-enhancements.js. */
 
   /* 4. Days tab: move Expand/Collapse below D1 D2..., insert "+ Day after", full-width floating time popover */
   function insertDayAfter(dayId) {
@@ -315,7 +217,6 @@
     if (applying) return;
     applying = true;
     try {
-      renderGroupedPlaceList();
       enhanceDaysTab();
     } finally {
       applying = false;

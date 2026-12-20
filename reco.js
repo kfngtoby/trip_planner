@@ -57,8 +57,7 @@ function recoDay(tr) {
 /* ---------- catalogue ---------- */
 function extraCatalog() { try { return JSON.parse(localStorage.getItem(EXTRA_KEY)) || []; } catch { return []; } }
 function allCatalog() {
-  const backups = typeof window.__tpBackupSpotsForCatalog === 'function' ? window.__tpBackupSpotsForCatalog() : [];
-  return [...backups, ...FASHION_CATALOG, ...extraCatalog()];
+  return [...FASHION_CATALOG, ...extraCatalog()];
 }
 const normName = s => String(s || '').toLowerCase().replace(/\s*[(（].*?[)）]/g, '').replace(/[\s　·・\-–_.,'’&]/g, '');
 // Chain key for a live result: brand tag, else the name without the branch part ("ユニクロ 原宿店" → "ユニクロ").

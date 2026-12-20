@@ -586,6 +586,81 @@ async function runUnitTests() {
   assert.equal(enShopGrid[4][2], 'AnyDay Item', 'Shopping export must put unassigned day items last');
   xlCtx.language = 'zh';
   console.log('PASS: Master 3-Tab Excel Workbook 21-Bug Regression Suite + Days↔Shopping Link & EN/ZH Round-Trip');
+
+  // 2k. Overview 6-Bucket Categories, Strict Itinerary-Only Mode, Clean Unused & Shopping Cleanup
+  const storeSrcForBuckets = fs.readFileSync(path.join(ROOT, 'store.js'), 'utf8');
+  const bucketSandbox = { console, Math, Date, Set, Map, Object, Array, String, Number, Boolean, RegExp };
+  const bucketSnippet = storeSrcForBuckets.match(/const CATS = \{[\s\S]*?function getUsedSpotIds\(tr\) \{[\s\S]*?\n\}/);
+  assert.ok(bucketSnippet, 'store.js must define CATS, OVERVIEW_BUCKETS, catBucketOf, and getUsedSpotIds');
+  vm.runInNewContext(bucketSnippet[0] + '\nglobalThis.__out = { CATS, OVERVIEW_BUCKETS, catBucketOf, getUsedSpotIds };', bucketSandbox);
+  const { CATS: bucketCats, OVERVIEW_BUCKETS: ovBuckets, catBucketOf: fnBucket, getUsedSpotIds: fnUsed } = bucketSandbox.__out;
+  assert.equal(ovBuckets.length, 6, 'Overview must have exactly 6 category buckets');
+  for (const k of Object.keys(bucketCats)) {
+    const bId = fnBucket(k);
+    assert.ok(ovBuckets.some(b => b.id === bId), `CATS key "${k}" must map to a valid Overview bucket (got "${bId}")`);
+  }
+  assert.equal(fnBucket('hobby'), 'shopping', 'Legacy hobby key must map to shopping bucket');
+  assert.equal(fnBucket('fashion'), 'shopping', 'fashion must map to shopping bucket');
+  assert.equal(fnBucket('train'), 'transport', 'train must map to transport bucket');
+  assert.equal(fnBucket('base'), 'stay', 'base must map to stay bucket');
+  assert.equal(fnBucket('food'), 'food', 'food must map to food bucket');
+  const usedTest = fnUsed({ days: [{ id: 'd1', items: [{ spotId: 'sp1' }] }], spots: [{ id: 'sp1' }, { id: 'sp2', days: ['d1'] }] });
+  assert.equal(usedTest.has('sp1'), true, 'Linked spot must be in getUsedSpotIds');
+  assert.equal(usedTest.has('sp2'), false, 'Unlinked spot with stale spot.days must NOT be in getUsedSpotIds');
+
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.js'), 'utf8');
+  assert.ok(!mainSrc.includes('winter-shops-patch'), 'src/main.js must not import winter-shops-patch.js');
+  assert.ok(!fs.existsSync(path.join(ROOT, 'src/location/winter-shops-patch.js')), 'winter-shops-patch.js must be deleted');
+
+  const seedResearchSrc = fs.readFileSync(path.join(ROOT, 'seed-research.js'), 'utf8');
+  const srCtx = {};
+  vm.runInNewContext(seedResearchSrc + '\nglobalThis.applySeedPatches = applySeedPatches;', srCtx);
+  const demoCheck = { id: 'trip-tokyo-kyoto-demo', spots: [{ id: 'fushimi_inari', lat: null, lon: null, days: ['d1'] }], days: [{ id: 'd1', items: [{ spotId: 'fushimi_inari' }] }] };
+  srCtx.applySeedPatches(demoCheck);
+  assert.equal(demoCheck.spots.length, 1, 'applySeedPatches must not auto-inject backup spots');
+  assert.ok(Number.isFinite(demoCheck.spots[0].lat), 'applySeedPatches must still backfill coordinates for existing linked landmark spots');
+
+  const fnSrc = fs.readFileSync(path.join(ROOT, 'src/location/find-nearby.js'), 'utf8');
+  for (const forbidden of ['geo.findNearby', 'geo.searchPlaces', 'data-fn-backup', 'asBackup', 'fn-open-now', 'Saved backup']) {
+    assert.ok(!fnSrc.includes(forbidden), `find-nearby.js must not contain "${forbidden}"`);
+  }
+  assert.ok(fnSrc.includes('On D${dayNum} ✓') && fnSrc.includes('+ Add to D${dayNum}'), 'find-nearby.js must keep cross-day On D# / + Add to D# actions');
+
+  const placesSrc = fs.readFileSync(path.join(ROOT, 'places.js'), 'utf8');
+  assert.ok(placesSrc.includes('used.has(s.id)') && placesSrc.includes('catBucketOf(s.cat)'), 'places.js filteredSpots must filter strictly by used.has(s.id) and catBucketOf');
+  assert.ok(!placesSrc.includes('window.recoHtml(') && !placesSrc.includes('window.drawRecoMarkers'), 'places.js must not render fashion reco box or dots on Overview');
+
+  const mapEnhSrc = fs.readFileSync(path.join(ROOT, 'map-enhancements.js'), 'utf8');
+  for (const forbidden of ['Move to Backups', 'confirm(q)', 'day-shop-box', 'origRenderLegend', '__tpBackupSpotsForCatalog', 'fashion-guide']) {
+    assert.ok(!mapEnhSrc.includes(forbidden), `map-enhancements.js must not contain "${forbidden}"`);
+  }
+  assert.ok(mapEnhSrc.includes('cu-confirm-yes') && mapEnhSrc.includes('cu-confirm-no'), 'cleanUnusedSheet must use in-sheet two-step confirmation');
+
+  const dshopMod = await import('../src/shopping/day-store-chips.js');
+  const dshopSrc = fs.readFileSync(path.join(ROOT, 'src/shopping/day-store-chips.js'), 'utf8');
+  assert.ok(!dshopSrc.includes('setInterval('), 'day-store-chips.js must not poll with setInterval');
+  assert.ok(!dshopSrc.includes('setTimeout(() => {}, 0)'), 'day-store-chips.js must not contain dead nested setTimeout');
+  assert.ok(dshopSrc.includes('data-dshop-edit') && dshopSrc.includes('data-dshop-photo'), 'day-store-chips.js must expose Edit and 1-tap photo actions');
+  const prevWindow = globalThis.window;
+  globalThis.window = { language: 'en' };
+  const baseShopTr = { shopping: [{ id: 'sh1', dayId: 'd1', name: 'Matcha', jpName: '抹茶', store: 'Donki', qty: 1, estPrice: 500, estCur: 'JPY', imgUrl: 'data:image/jpeg;base64,AAAA1111ZZZZ' }] };
+  const s0 = dshopMod.sigFor(baseShopTr, 'd1');
+  const sName = dshopMod.sigFor({ shopping: [{ ...baseShopTr.shopping[0], name: 'Hojicha' }] }, 'd1');
+  const sPrice = dshopMod.sigFor({ shopping: [{ ...baseShopTr.shopping[0], estPrice: 800 }] }, 'd1');
+  const sImg = dshopMod.sigFor({ shopping: [{ ...baseShopTr.shopping[0], imgUrl: 'data:image/jpeg;base64,BBBB2222YYYY' }] }, 'd1');
+  globalThis.window = prevWindow;
+  assert.notEqual(s0, sName, 'sigFor must change when name changes');
+  assert.notEqual(s0, sPrice, 'sigFor must change when estPrice changes');
+  assert.notEqual(s0, sImg, 'sigFor must change when imgUrl content changes even at equal length');
+
+  const sdmSrc = fs.readFileSync(path.join(ROOT, 'src/shopping/shop-day-memory.js'), 'utf8');
+  assert.ok(!sdmSrc.includes('Day filter changed'), 'shop-day-memory.js must not emit leftover debug toast');
+  assert.ok(!sdmSrc.includes('day-shop-box'), 'shop-day-memory.js must not reference removed .day-shop-box');
+
+  const shopTabSrc = fs.readFileSync(path.join(ROOT, 'src/shopping/shopping-tab.js'), 'utf8');
+  assert.ok(shopTabSrc.includes('export function resetShoppingUi') && shopTabSrc.includes('export function quickPickPhotoForItem'), 'shopping-tab.js must export resetShoppingUi and quickPickPhotoForItem');
+  assert.ok(shopTabSrc.includes('SHOP_UI.clearedAt') && shopTabSrc.includes('!stores.includes(SHOP_UI.storeFilter)'), 'shopping-tab.js must reset/prune stale SHOP_UI filters');
+  console.log('PASS: Overview 6-Bucket Categories, Strict Itinerary-Only Mode, Clean Unused & Shopping Cleanup Suite');
 }
 
 /* ==========================================================================

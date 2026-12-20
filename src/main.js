@@ -17,7 +17,6 @@ import './vault/trip-vault.js';
 
 // Core + consolidated patches bundled in deterministic dependency order
 import '@legacy-app';
-import './location/winter-shops-patch.js';
 import './shopping/shop-collapse.js';
 
 // Lazy-loaded Expenses + Find Nearby + Excel/CSV IO + Receipt/Photo OCR + Fashion Guide chunks
@@ -66,14 +65,28 @@ if (typeof window !== 'undefined') {
     const mod = await import('./shopping/shopping-tab.js');
     return mod.openShopItemForm(tr, null, { dayId, onSaved });
   };
+  window.__tpOpenShopFormForItem = async (tr, item, onSaved) => {
+    const mod = await import('./shopping/shopping-tab.js');
+    return mod.openShopItemForm(tr, item, { onSaved });
+  };
+  window.__tpQuickPhotoForShopItem = async (tr, item, onDone) => {
+    const mod = await import('./shopping/shopping-tab.js');
+    const zh = typeof window.language !== 'undefined' && window.language === 'zh';
+    return mod.quickPickPhotoForItem(tr, item, zh, onDone);
+  };
+  window.__tpResetShoppingUi = async () => {
+    const mod = await import('./shopping/shopping-tab.js');
+    return mod.resetShoppingUi();
+  };
   window.__tpJumpToShopDay = async (tr, dayId) => {
     const mod = await import('./shopping/shopping-tab.js');
     mod.setShopDayFilter(tr.id, dayId);
     if (typeof window.go === 'function') window.go(`#/trip/${tr.id}/shop`);
   };
-  window.__tpOpenStaffCard = async (item) => {
+  window.__tpOpenStaffCard = async (item, opts) => {
     const mod = await import('./shopping/shopping-tab.js');
-    return mod.openStaffCard(item);
+    const zh = typeof window.language !== 'undefined' && window.language === 'zh';
+    return mod.openStaffCard(item, zh, opts);
   };
   window.renderExpensesTab = lazyExp('renderExpensesTab');
   window.expenseForm = lazyExp('expenseForm');
@@ -125,6 +138,7 @@ if (typeof window !== 'undefined') {
           tr.updatedAt = Date.now();
           if (tr._vaultId && window.__tpVault?.persist) window.__tpVault.persist(tr);
           if (typeof window.saveDb === 'function') window.saveDb();
+          window.__tpResetShoppingUi?.();
           if (typeof window.renderShoppingTab === 'function') window.renderShoppingTab();
         }
       }

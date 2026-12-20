@@ -40,6 +40,25 @@ function catFromText(raw) {
   return hit || Object.keys(CAT_ALIASES).find(k => CAT_ALIASES[k].split('|').includes(v)) || '';
 }
 
+/* Display-level Overview & Find Nearby category buckets (keeps all 13 CATS keys intact for Excel & saved trips). */
+const OVERVIEW_BUCKETS = [
+  { id: 'food',      label: 'Food',              zh: '美食',       color: '#d9692b', iconCat: 'food',     cats: ['food'] },
+  { id: 'sights',    label: 'Sights & Activity', zh: '景點・活動', color: '#2f8a5b', iconCat: 'sights',   cats: ['sights', 'activity'] },
+  { id: 'shopping',  label: 'Shopping',          zh: '購物',       color: '#397f85', iconCat: 'shopping', cats: ['shopping', 'fashion', 'pokemon', 'slowpoke', 'hobby'] },
+  { id: 'transport', label: 'Transport',         zh: '交通',       color: '#2a7ab8', iconCat: 'train',    cats: ['flight', 'train', 'transfer'] },
+  { id: 'stay',      label: 'Stays',             zh: '住宿',       color: '#5b6472', iconCat: 'base',     cats: ['base'] },
+  { id: 'other',     label: 'Other',             zh: '其他',       color: '#8d99a6', iconCat: 'other',    cats: ['free', 'other'] }
+];
+function catBucketOf(cat) {
+  const c = String(cat || '').trim().toLowerCase();
+  return OVERVIEW_BUCKETS.find(b => b.cats.includes(c))?.id || 'other';
+}
+function getUsedSpotIds(tr) {
+  const used = new Set();
+  (tr?.days || []).forEach(d => (d?.items || []).forEach(it => { if (it?.spotId) used.add(it.spotId); }));
+  return used;
+}
+
 /* Guess a stop's type from its words, so nobody has to pick one. First match wins.
    "strong" words (flight, train, transfer, check-in/out, travel phrases, free time) beat the place's own type: a ride that
    ends at a shopping mall is still a train ride. Otherwise a linked place keeps its own type. */

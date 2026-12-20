@@ -163,18 +163,6 @@ function applySeedPatches(tr) {
       changed = true;
     }
   }
-  tr.patches = Array.isArray(tr.patches) ? tr.patches : [];
-  for (const patch of SEED_PATCHES) {
-    if (patch.trip && tr.id !== patch.trip) continue;
-    if (tr.patches.includes(patch.id)) continue;
-    for (const sp of patch.addSpots || []) {
-      if (!tr.spots.some((s) => s.id === sp.id)) {
-        tr.spots.push({ ...sp, days: [], backup: true });
-        changed = true;
-      }
-    }
-    tr.patches.push(patch.id);
-    changed = true;
-  }
+  // Strict itinerary-only mode: never auto-inject unscheduled or backup spots.
   return changed;
 }
