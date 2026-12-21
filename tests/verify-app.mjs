@@ -624,13 +624,13 @@ async function runUnitTests() {
   assert.ok(Number.isFinite(demoCheck.spots[0].lat), 'applySeedPatches must still backfill coordinates for existing linked landmark spots');
 
   const fnSrc = fs.readFileSync(path.join(ROOT, 'src/location/find-nearby.js'), 'utf8');
-  for (const forbidden of ['geo.findNearby', 'geo.searchPlaces', 'data-fn-backup', 'asBackup', 'fn-open-now', 'Saved backup', 'data-fn-dismiss', 'dayStopMarkers', 'scrollIntoView', 'fn-kw', 'fn-go']) {
+  for (const forbidden of ['geo.findNearby', 'geo.searchPlaces', 'data-fn-backup', 'asBackup', 'fn-open-now', 'Saved backup', 'data-fn-dismiss', 'dayStopMarkers', 'scrollIntoView', 'fn-kw', 'fn-go', 'disc-gl-pin', 'fn-num', 'fn-day-strip']) {
     assert.ok(!fnSrc.includes(forbidden), `find-nearby.js must not contain "${forbidden}"`);
   }
-  assert.ok(fnSrc.includes('On D${dayNum} ✓') && fnSrc.includes('+ Add to D${dayNum}'), 'find-nearby.js must keep cross-day On D# / + Add to D# actions');
-  assert.ok(fnSrc.includes('id="fn-selected"') && fnSrc.includes('data-fn-prev') && fnSrc.includes('data-fn-next') && fnSrc.includes('data-fn-details'), 'find-nearby.js must include pinned Selected Stop card with Prev/Next and Details');
+  assert.ok(fnSrc.includes('fn-spots-icons') && fnSrc.includes('fn-spots-labels') && fnSrc.includes("'text-allow-overlap': false"), 'find-nearby.js must render MapLibre GPU category icon + auto-hiding floating label layers');
+  assert.ok(fnSrc.includes('fn-deck') && fnSrc.includes('fn-view-seg') && fnSrc.includes('data-fn-target-day') && fnSrc.includes('data-fn-details'), 'find-nearby.js must include horizontal swipeable card deck, Cards/List toggle, inline target-day selector, and Details');
   assert.ok(fnSrc.includes('let radiusM = 0;'), 'find-nearby.js must default radius to All trip (0)');
-  assert.ok(fnSrc.includes("bucketColor(item.cat)") && fnSrc.includes("bucketColor(it.cat)"), 'find-nearby.js must color pins and badges by 6-bucket color');
+  assert.ok(fnSrc.includes('bucketColor(item.cat)') && fnSrc.includes('bucketColor(it.cat)'), 'find-nearby.js must color pins and badges by 6-bucket color');
 
   const geoSrc = fs.readFileSync(path.join(ROOT, 'src/location/geo-engine.js'), 'utf8');
   for (const forbidden of ['OVERPASS_CLIENT_ENDPOINTS', 'photon.komoot.io', 'nominatim.openstreetmap.org', 'geocode.arcgis.com', 'export async function findNearby', 'export async function searchPlaces']) {
