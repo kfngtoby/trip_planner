@@ -624,11 +624,18 @@ async function runUnitTests() {
   assert.ok(Number.isFinite(demoCheck.spots[0].lat), 'applySeedPatches must still backfill coordinates for existing linked landmark spots');
 
   const fnSrc = fs.readFileSync(path.join(ROOT, 'src/location/find-nearby.js'), 'utf8');
-  for (const forbidden of ['geo.findNearby', 'geo.searchPlaces', 'data-fn-backup', 'asBackup', 'fn-open-now', 'Saved backup']) {
+  for (const forbidden of ['geo.findNearby', 'geo.searchPlaces', 'data-fn-backup', 'asBackup', 'fn-open-now', 'Saved backup', 'data-fn-dismiss', 'dayStopMarkers', 'scrollIntoView', 'fn-kw', 'fn-go']) {
     assert.ok(!fnSrc.includes(forbidden), `find-nearby.js must not contain "${forbidden}"`);
   }
   assert.ok(fnSrc.includes('On D${dayNum} ✓') && fnSrc.includes('+ Add to D${dayNum}'), 'find-nearby.js must keep cross-day On D# / + Add to D# actions');
+  assert.ok(fnSrc.includes('id="fn-selected"') && fnSrc.includes('data-fn-prev') && fnSrc.includes('data-fn-next') && fnSrc.includes('data-fn-details'), 'find-nearby.js must include pinned Selected Stop card with Prev/Next and Details');
+  assert.ok(fnSrc.includes('let radiusM = 0;'), 'find-nearby.js must default radius to All trip (0)');
   assert.ok(fnSrc.includes("bucketColor(item.cat)") && fnSrc.includes("bucketColor(it.cat)"), 'find-nearby.js must color pins and badges by 6-bucket color');
+
+  const geoSrc = fs.readFileSync(path.join(ROOT, 'src/location/geo-engine.js'), 'utf8');
+  for (const forbidden of ['OVERPASS_CLIENT_ENDPOINTS', 'photon.komoot.io', 'nominatim.openstreetmap.org', 'geocode.arcgis.com', 'export async function findNearby', 'export async function searchPlaces']) {
+    assert.ok(!geoSrc.includes(forbidden), `geo-engine.js must not contain dead live-search code "${forbidden}"`);
+  }
 
   const placesSrc = fs.readFileSync(path.join(ROOT, 'places.js'), 'utf8');
   assert.ok(placesSrc.includes('used.has(s.id)') && placesSrc.includes('catBucketOf(s.cat)'), 'places.js filteredSpots must filter strictly by used.has(s.id) and catBucketOf');
