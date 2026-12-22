@@ -312,6 +312,26 @@ function sanitizeTrip(tr) {
   tr.id = String(tr.id || uid('trip')).slice(0, 80);
   tr.name = String(tr.name || 'Untitled trip').slice(0, 120);
   tr.currency = String(tr.currency || 'JPY').trim().toUpperCase().slice(0, 5) || 'JPY';
+  if (typeof tr.destination === 'string') tr.destination = tr.destination.trim().slice(0, 100);
+  if (Array.isArray(tr.center) && tr.center.length === 2 && Number.isFinite(Number(tr.center[0])) && Number.isFinite(Number(tr.center[1]))) {
+    tr.center = [Number(tr.center[0]), Number(tr.center[1])];
+  } else {
+    delete tr.center;
+  }
+  if (Array.isArray(tr.essentials)) {
+    const validEss = new Set(['flight', 'hotel', 'insurance', 'note']);
+    tr.essentials = tr.essentials.filter(x => x && typeof x === 'object').map(x => ({
+      id: String(x.id || uid('ess')).slice(0, 80),
+      type: validEss.has(x.type) ? x.type : 'note',
+      title: String(x.title || '').trim().slice(0, 160),
+      code: String(x.code || '').trim().slice(0, 80),
+      when: String(x.when || '').trim().slice(0, 100),
+      address: String(x.address || '').trim().slice(0, 240),
+      link: safeUrl(x.link),
+      note: String(x.note || '').trim().slice(0, 1000),
+      updatedAt: Number(x.updatedAt) || Date.now()
+    })).filter(x => x.title || x.code || x.note);
+  }
   tr.spots = tr.spots.filter(s => s && typeof s === 'object').map(s => ({
     ...s,
     id: String(s.id || uid('p')).slice(0, 80),
@@ -519,6 +539,11 @@ function loadDb() {
   }
 }
 let _saveTimer = 0;
+function emitSaveState(state) {
+  if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+    window.dispatchEvent(new CustomEvent('tp:save-state', { detail: { state, ts: Date.now() } }));
+  }
+}
 function flushDb() {
   if (_saveTimer) { clearTimeout(_saveTimer); _saveTimer = 0; }
   if (!db) return true;
@@ -533,16 +558,31 @@ function flushDb() {
       publicTrips.push(t);
     }
   }
-  try { localStorage.setItem(STORE_KEY, JSON.stringify({ ...db, trips: publicTrips })); return true; }
-  catch { toast('Could not save. Browser storage is full or blocked (private mode?).'); return false; }
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify({ ...db, trips: publicTrips }));
+    emitSaveState('saved');
+    return true;
+  } catch {
+    toast('Could not save. Browser storage is full or blocked (private mode?).');
+    return false;
+  }
 }
-function saveDb() {
-  if (typeof window !== 'undefined' && db && window.__tpPinSync?.reconcileDatabase) {
-    window.__tpPinSync.reconcileDatabase(db);
+function saveDb(immediate = false) {
+  if (typeof window !== 'undefined' && db) {
+    const activeTr = typeof window.trip === 'function' ? window.trip() : null;
+    if (activeTr && window.__tpPinSync?.reconcileTripPins) {
+      window.__tpPinSync.reconcileTripPins(activeTr);
+    } else if (window.__tpPinSync?.reconcileDatabase) {
+      window.__tpPinSync.reconcileDatabase(db);
+    }
   }
   if (typeof syncHook === 'function') syncHook();
-  if (!_saveTimer) {
-    _saveTimer = setTimeout(() => { _saveTimer = 0; flushDb(); }, 16);
+  if (immediate === true) {
+    flushDb();
+  } else {
+    emitSaveState('saving');
+    if (_saveTimer) clearTimeout(_saveTimer);
+    _saveTimer = setTimeout(() => { _saveTimer = 0; flushDb(); }, 350);
   }
   if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
     window.dispatchEvent(new CustomEvent('tp:trip-updated', { detail: { ts: Date.now() } }));
@@ -772,8 +812,8 @@ function daySpots(trip, day) {
 
 /* ---------- geocoding (prefers GPS/context-ranked Geo Engine + Edge proxy, falls back to Nominatim) ---------- */
 async function geocode(query, ctx = {}) {
+  const tr = ctx.trip || (typeof trip === 'function' ? trip() : null);
   if (typeof window !== 'undefined' && window.__tpGeoEngine?.searchPlaces) {
-    const tr = ctx.trip || (typeof trip === 'function' ? trip() : null);
     const ranked = await window.__tpGeoEngine.searchPlaces(query, {
       trip: tr,
       dayId: ctx.dayId,
@@ -782,13 +822,23 @@ async function geocode(query, ctx = {}) {
     });
     if (ranked.length) return ranked;
   }
-  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=${typeof language !== 'undefined' && language === 'zh' ? 'zh-HK,zh-TW,ja,en' : 'en,ja'}&q=${encodeURIComponent(query)}`;
+  const dest = String(tr?.destination || '').trim();
+  const qNorm = String(query || '').trim();
+  const biasedQ = dest && qNorm && !qNorm.toLowerCase().includes(dest.toLowerCase().split(/[\/,&]/)[0].trim())
+    ? `${qNorm} ${dest.split(/[\/,&]/)[0].trim()}`
+    : qNorm;
+  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=${typeof language !== 'undefined' && language === 'zh' ? 'zh-HK,zh-TW,ja,en' : 'en,ja'}&q=${encodeURIComponent(biasedQ)}`;
   const ac = typeof AbortController === 'function' ? new AbortController() : null;
   const timer = ac ? setTimeout(() => ac.abort(), 5000) : null;
   try {
     const res = await fetch(url, { headers: { Accept: 'application/json' }, signal: ac?.signal });
     if (!res.ok) throw Error('Place search is unavailable right now.');
-    return (await res.json()).map(r => ({ name: r.name || r.display_name.split(',')[0], label: r.display_name, lat: Number(r.lat), lon: Number(r.lon) }));
+    let rows = await res.json();
+    if (!rows.length && biasedQ !== qNorm) {
+      const fb = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=${typeof language !== 'undefined' && language === 'zh' ? 'zh-HK,zh-TW,ja,en' : 'en,ja'}&q=${encodeURIComponent(qNorm)}`, { headers: { Accept: 'application/json' }, signal: ac?.signal });
+      if (fb.ok) rows = await fb.json();
+    }
+    return rows.map(r => ({ name: r.name || r.display_name.split(',')[0], label: r.display_name, lat: Number(r.lat), lon: Number(r.lon) }));
   } finally {
     if (timer) clearTimeout(timer);
   }

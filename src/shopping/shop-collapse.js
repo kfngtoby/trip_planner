@@ -204,63 +204,8 @@ function enhanceShoppingTabGroups() {
   syncToggleAllLabel();
 }
 
-/* Preserve Days tab scroll position across tab switches (never clobbered by route()'s scrollTo(0, 0) or horizontal pill scrolls) */
 function installDaysScrollMemory() {
-  if (window.__tpDaysScrollWired) return;
-  window.__tpDaysScrollWired = true;
-
-  let lastTripId = '';
-  let lastTab = '';
-  let ignoreScrollUntil = 0;
-
-  const saveDaysScroll = (tripId) => {
-    if (!tripId) return;
-    const panel = document.getElementById('panel-days') || document.getElementById('view');
-    const panelTop = panel ? panel.scrollTop : 0;
-    const winTop = window.scrollY || 0;
-    try {
-      sessionStorage.setItem(`${DAYS_SCROLL_KEY}:${tripId}`, JSON.stringify({ panelTop, winTop }));
-    } catch {}
-  };
-
-  const restoreDaysScroll = (tripId) => {
-    if (!tripId) return;
-    let saved = null;
-    try {
-      saved = JSON.parse(sessionStorage.getItem(`${DAYS_SCROLL_KEY}:${tripId}`) || 'null');
-    } catch {}
-    if (!saved) return;
-    ignoreScrollUntil = Date.now() + 300;
-    const apply = () => {
-      const panel = document.getElementById('panel-days') || document.getElementById('view');
-      if (panel && saved.panelTop > 0) panel.scrollTop = saved.panelTop;
-      if (saved.winTop > 0) window.scrollTo(0, saved.winTop);
-    };
-    requestAnimationFrame(() => {
-      apply();
-      setTimeout(apply, 60);
-    });
-  };
-
-  const trackScroll = (ev) => {
-    if (Date.now() < ignoreScrollUntil) return;
-    const t = ev.target;
-    const isMainScroll = t === document || t === window || t === document.documentElement || t === document.body || t?.id === 'panel-days' || t?.id === 'view';
-    if (!isMainScroll) return;
-    const [, view, id, tab] = (location.hash || '').split('/');
-    if (view === 'trip' && id && tab === 'days') saveDaysScroll(id);
-  };
-  window.addEventListener('scroll', trackScroll, { passive: true, capture: true });
-
-  window.addEventListener('tp:route-change', (ev) => {
-    const detail = ev.detail || {};
-    const { tripId, tab } = detail;
-    if (tab === 'days' && tripId && lastTab !== 'days') {
-      restoreDaysScroll(tripId);
-    }
-    lastTripId = tripId || '';
-    lastTab = tab || '';
-  });
+  // Per-tab scroll preservation is now handled natively by map-enhancements.js on tab switches.
 }
 
 function enhanceShoppingCollapsibles() {
@@ -270,30 +215,21 @@ function enhanceShoppingCollapsibles() {
 }
 
 let rafId = 0;
+function scheduleEnhance() {
+  if (rafId) return;
+  rafId = requestAnimationFrame(() => {
+    rafId = 0;
+    enhanceShoppingCollapsibles();
+  });
+}
+
 function boot() {
   installDaysScrollMemory();
-  const app = document.getElementById('app') || document.body;
-  if (!app) return;
-
-  const obs = new MutationObserver(() => {
-    if (rafId) return;
-    rafId = requestAnimationFrame(() => {
-      rafId = 0;
-      obs.disconnect();
-      try {
-        enhanceShoppingCollapsibles();
-      } finally {
-        obs.observe(app, { childList: true, subtree: true });
-      }
-    });
-  });
-
-  obs.disconnect();
-  try {
-    enhanceShoppingCollapsibles();
-  } finally {
-    obs.observe(app, { childList: true, subtree: true });
-  }
+  scheduleEnhance();
+  window.addEventListener('tp:days-list-rendered', scheduleEnhance);
+  window.addEventListener('tp:shop-rendered', scheduleEnhance);
+  window.addEventListener('tp:route-change', scheduleEnhance);
+  window.addEventListener('langchange', scheduleEnhance);
 }
 
 if (typeof window !== 'undefined') {

@@ -794,4 +794,7 @@ export function renderShoppingTab() {
       renderShoppingTab();
     }
   };
+  if (typeof CustomEvent === 'function') {
+    window.dispatchEvent(new CustomEvent('tp:shop-rendered'));
+  }
 }

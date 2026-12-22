@@ -677,7 +677,34 @@ async function runUnitTests() {
   const shopTabSrc = fs.readFileSync(path.join(ROOT, 'src/shopping/shopping-tab.js'), 'utf8');
   assert.ok(shopTabSrc.includes('export function resetShoppingUi') && shopTabSrc.includes('export function quickPickPhotoForItem'), 'shopping-tab.js must export resetShoppingUi and quickPickPhotoForItem');
   assert.ok(shopTabSrc.includes('SHOP_UI.clearedAt') && shopTabSrc.includes('!stores.includes(SHOP_UI.storeFilter)'), 'shopping-tab.js must reset/prune stale SHOP_UI filters');
+  assert.ok(shopTabSrc.includes('tp:shop-rendered'), 'shopping-tab.js must emit tp:shop-rendered');
   console.log('PASS: Overview 6-Bucket Categories, Strict Itinerary-Only Mode, Clean Unused & Shopping Cleanup Suite');
+
+  // 2l. Performance, Glitch Elimination, New Trip From Scratch & Trip Essentials Suite
+  const mapUxV2Src = fs.readFileSync(path.join(ROOT, 'src/location/map-ux-v2.js'), 'utf8');
+  assert.ok(!mapUxV2Src.includes('new MutationObserver'), 'map-ux-v2.js must not use whole-#app MutationObserver');
+  assert.ok(mapUxV2Src.includes('tp:places-rendered'), 'map-ux-v2.js must sync via tp:places-rendered');
+
+  const shopColSrc = fs.readFileSync(path.join(ROOT, 'src/shopping/shop-collapse.js'), 'utf8');
+  assert.ok(!shopColSrc.includes('new MutationObserver'), 'shop-collapse.js must not use whole-#app MutationObserver');
+  assert.ok(!shopColSrc.includes("addEventListener('scroll'"), 'shop-collapse.js must not attach global capture scroll listener');
+
+  const storePerfSrc = fs.readFileSync(path.join(ROOT, 'store.js'), 'utf8');
+  assert.ok(storePerfSrc.includes('flushDb(); }, 350)'), 'store.js must debounce flushDb to 350ms');
+  assert.ok(storePerfSrc.includes('tp:save-state'), 'store.js must emit tp:save-state');
+  assert.ok(storePerfSrc.includes('tr?.destination'), 'store.js geocode() must bias search by trip destination');
+
+  const tufSrc = fs.readFileSync(path.join(ROOT, 'trip-ux-fixes.js'), 'utf8');
+  assert.ok(tufSrc.includes('DEST_PRESETS') && tufSrc.includes('sheet-import-xlsx') && tufSrc.includes('companions'), 'trip-ux-fixes.js must provide 1-screen New Trip with destination chips, companions & Excel import');
+  assert.ok(tufSrc.includes('diffDaysIso') && tufSrc.includes('convertTripCurrency'), 'trip-ux-fixes.js Edit Trip must support Shift Start Date and preserve FX conversion');
+
+  const mePerfSrc = fs.readFileSync(path.join(ROOT, 'map-enhancements.js'), 'utf8');
+  assert.ok(mePerfSrc.includes('tabScrollY') && mePerfSrc.includes('!mountedTabs.shop || tabDirty.shop'), 'map-enhancements.js must preserve per-tab scroll and guard Shop tab re-renders');
+  assert.ok(mePerfSrc.includes('trip-save-pill') && mePerfSrc.includes('days-quickstart') && mePerfSrc.includes('day-quick-add') && mePerfSrc.includes('days-essentials-btn'), 'map-enhancements.js must include save pill, Quick-Start, inline Quick-Add & Essentials button');
+
+  const essSrc = fs.readFileSync(path.join(ROOT, 'src/itinerary/trip-essentials.js'), 'utf8');
+  assert.ok(essSrc.includes('export function openTripEssentialsSheet') && essSrc.includes('data-ess-copy'), 'trip-essentials.js must export openTripEssentialsSheet with 1-tap code copy');
+  console.log('PASS: Performance, Glitch Fixes, New Trip From Scratch, Quick-Add & Trip Essentials Suite');
 }
 
 /* ==========================================================================

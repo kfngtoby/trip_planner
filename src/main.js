@@ -88,6 +88,10 @@ if (typeof window !== 'undefined') {
     const zh = typeof window.language !== 'undefined' && window.language === 'zh';
     return mod.openStaffCard(item, zh, opts);
   };
+  window.openTripEssentialsSheet = async (tr, opts) => {
+    const mod = await import('./itinerary/trip-essentials.js');
+    return mod.openTripEssentialsSheet(tr, opts);
+  };
   window.renderExpensesTab = lazyExp('renderExpensesTab');
   window.expenseForm = lazyExp('expenseForm');
   window.membersSheet = lazyExp('membersSheet');

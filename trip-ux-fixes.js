@@ -265,58 +265,227 @@
     };
   }
 
+  const DEST_PRESETS = [
+    { name: 'Tokyo', zh: '東京', cur: 'JPY', center: [35.6762, 139.6503] },
+    { name: 'Osaka / Kyoto', zh: '大阪 / 京都', cur: 'JPY', center: [34.6937, 135.5023] },
+    { name: 'Taipei', zh: '台北', cur: 'TWD', center: [25.0330, 121.5654] },
+    { name: 'Seoul', zh: '首爾', cur: 'KRW', center: [37.5665, 126.9780] },
+    { name: 'Bangkok', zh: '曼谷', cur: 'THB', center: [13.7563, 100.5018] },
+    { name: 'Singapore', zh: '新加坡', cur: 'SGD', center: [1.3521, 103.8198] },
+    { name: 'London', zh: '倫敦', cur: 'GBP', center: [51.5074, -0.1278] },
+    { name: 'Paris', zh: '巴黎', cur: 'EUR', center: [48.8566, 2.3522] }
+  ];
+
+  function diffDaysIso(a, b) {
+    if (!a || !b) return 0;
+    const da = new Date(a + 'T00:00:00Z');
+    const dbDate = new Date(b + 'T00:00:00Z');
+    if (isNaN(da) || isNaN(dbDate)) return 0;
+    return Math.round((dbDate - da) / 86400000);
+  }
+
   if (typeof window.tripForm === 'function') {
     window.tripForm = function (tr) {
       const editing = !!tr;
       if (editing && typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
       const zh = typeof language !== 'undefined' && language === 'zh';
+      const defaultStart = editing ? (tr.days?.[0]?.date || todayIso()) : todayIso();
+      const defaultCount = editing ? Math.max(1, tr.days?.length || 1) : 4;
+      const defaultEnd = addDays(defaultStart, defaultCount - 1);
+      const signedInName = (typeof SYNC !== 'undefined' && SYNC.user?.displayName) ? SYNC.user.displayName.split(/\s+/)[0] : '';
+
       openSheet({
-        title: editing ? (zh ? '編輯行程' : 'Rename trip') : (zh ? '新增 / 匯入行程' : 'New / Import trip'),
-        submit: editing ? t('Save') : (zh ? '建立行程' : 'Create trip'),
+        title: editing ? (zh ? '編輯旅程設定' : 'Trip settings') : (zh ? '新增 / 匯入旅程' : 'New / Import trip'),
+        submit: editing ? t('Save') : (zh ? '建立旅程' : 'Create trip'),
         body: `
-          <label>${t('Trip name')}<input name="name" required maxlength="80" value="${esc(editing ? L(tr, 'name') : '')}" placeholder="${esc(t('e.g. Kyoto Autumn Trip'))}"></label>
-          ${editing ? `<label>${t('Currency')}<select name="currency">${currencySelectHtml(tr.currency)}</select></label>` : `
+          <label>${t('Trip name')}<input name="name" required maxlength="80" value="${esc(editing ? L(tr, 'name') : '')}" placeholder="${esc(zh ? '例如：大阪京都五日遊' : 'e.g. Kyoto Autumn Trip')}"></label>
+          <label>${zh ? '目的地 / 城市' : 'Destination / City'}
+            <input name="destination" maxlength="100" value="${esc(editing ? (tr.destination || '') : '')}" placeholder="${esc(zh ? '例如：東京、大阪、台北…' : 'e.g. Tokyo, Osaka, Taipei…')}">
+          </label>
+          <input type="hidden" name="center" value="${esc(editing && Array.isArray(tr.center) ? tr.center.join(',') : '')}">
+          ${editing ? `
           <div class="pair">
-            <label>${t('Start date')}<input name="start" type="date" required value="${todayIso()}"></label>
-            <label>${t('Number of days')}<input name="count" type="number" min="1" max="60" value="4" required inputmode="numeric"></label>
+            <label>${zh ? '開始日期（自動順移全部日子）' : 'Start date (shifts all days)'}<input name="start" type="date" value="${esc(defaultStart)}"></label>
+            <label>${t('Currency')}<select name="currency">${currencySelectHtml(tr.currency)}</select></label>
+          </div>` : `
+          <div class="dest-chips" id="dest-chips" role="group" aria-label="${esc(zh ? '熱門目的地' : 'Popular destinations')}">
+            ${DEST_PRESETS.map((p, i) => `<button type="button" class="dest-chip" data-dest-idx="${i}">${esc(zh ? p.zh : p.name)}</button>`).join('')}
           </div>
-          <label>${t('Currency')}<select name="currency">${currencySelectHtml('JPY')}</select></label>
-          <div class="import-divider"><span>${zh ? '或者' : 'or'}</span></div>
-          <button type="button" id="sheet-import-trip" class="wide import-in-sheet">${zh ? '匯入行程備份 (.json)' : 'Import trip backup (.json)'}</button>`}`,
+          <div class="pair">
+            <label>${t('Start date')}<input name="start" type="date" required value="${esc(defaultStart)}"></label>
+            <label>${zh ? '結束日期' : 'End date'}<input name="end" type="date" required value="${esc(defaultEnd)}"></label>
+          </div>
+          <div class="pair">
+            <label>${t('Number of days')}<input name="count" type="number" min="1" max="60" value="${defaultCount}" required inputmode="numeric"></label>
+            <label>${t('Currency')}<select name="currency">${currencySelectHtml('JPY')}</select></label>
+          </div>
+          <label>${zh ? '同行成員（選填，逗號分隔）' : 'Companions (optional, comma-separated)'}
+            <input name="companions" maxlength="240" value="${esc(signedInName)}" placeholder="${esc(zh ? '例如：Toby, Yume' : 'e.g. Toby, Yume')}">
+          </label>
+          <div class="import-divider"><span>${zh ? '或者直接匯入' : 'or start by importing'}</span></div>
+          <div class="new-trip-imports">
+            <button type="button" id="sheet-import-xlsx" class="import-in-sheet">📊 ${zh ? '匯入 Excel / 下載範本' : 'Import Excel / Template'}</button>
+            <button type="button" id="sheet-import-trip" class="import-in-sheet">📦 ${zh ? '匯入備份 (.json)' : 'Import backup (.json)'}</button>
+          </div>`}
+        `,
         onOpen: root => {
           upgradeCurrencySelects(root);
-          root.querySelector('[name=name]')?.focus();
-          root.querySelector('#sheet-import-trip')?.addEventListener('click', () => {
-            const inp = document.getElementById('import-file');
-            if (inp) {
+          const nameIn = root.querySelector('[name=name]');
+          const destIn = root.querySelector('[name=destination]');
+          const centerIn = root.querySelector('[name=center]');
+          const startIn = root.querySelector('[name=start]');
+          const endIn = root.querySelector('[name=end]');
+          const countIn = root.querySelector('[name=count]');
+          const curSel = root.querySelector('select[name=currency]');
+
+          nameIn?.focus();
+
+          if (!editing) {
+            // Sync Start Date <-> End Date <-> Days Count
+            startIn?.addEventListener('change', () => {
+              const cnt = Math.min(60, Math.max(1, parseInt(countIn?.value, 10) || 1));
+              if (startIn.value && endIn) endIn.value = addDays(startIn.value, cnt - 1);
+            });
+            endIn?.addEventListener('change', () => {
+              if (startIn?.value && endIn.value && countIn) {
+                const d = diffDaysIso(startIn.value, endIn.value) + 1;
+                const clamped = Math.min(60, Math.max(1, d));
+                countIn.value = String(clamped);
+                if (d < 1) endIn.value = startIn.value;
+              }
+            });
+            countIn?.addEventListener('input', () => {
+              const cnt = Math.min(60, Math.max(1, parseInt(countIn.value, 10) || 1));
+              if (startIn?.value && endIn) endIn.value = addDays(startIn.value, cnt - 1);
+            });
+
+            // Destination quick chips
+            root.querySelector('#dest-chips')?.addEventListener('click', e => {
+              const btn = e.target.closest('[data-dest-idx]');
+              if (!btn) return;
+              const preset = DEST_PRESETS[Number(btn.dataset.destIdx)];
+              if (!preset) return;
+              root.querySelectorAll('.dest-chip').forEach(b => b.classList.toggle('on', b === btn));
+              if (destIn) destIn.value = zh ? preset.zh : preset.name;
+              if (centerIn) centerIn.value = preset.center.join(',');
+              if (curSel) {
+                curSel.value = preset.cur;
+                curSel.dispatchEvent(new Event('change', { bubbles: true }));
+              }
+              if (nameIn && !nameIn.value.trim()) {
+                nameIn.value = zh ? `${preset.zh}之旅` : `${preset.name} Trip`;
+              }
+            });
+
+            // Direct Import Excel / Template shortcut
+            root.querySelector('#sheet-import-xlsx')?.addEventListener('click', () => {
+              const nm = (nameIn?.value || '').trim() || (zh ? '新旅程' : 'New Trip');
+              const cur = (curSel?.value || 'JPY').trim().toUpperCase() || 'JPY';
+              const st = startIn?.value || todayIso();
+              const cnt = Math.min(60, Math.max(1, parseInt(countIn?.value, 10) || 4));
+              const rawComp = String(root.querySelector('[name=companions]')?.value || '').split(/[,，、]+/).map(s => s.trim()).filter(Boolean);
+              const members = (rawComp.length ? rawComp : [t('You')]).slice(0, 20).map((mName, idx) => ({ id: uid('m'), name: mName.slice(0, 40), role: idx === 0 ? 'owner' : 'guest' }));
+              const nt = {
+                id: uid('trip'), name: nm, currency: cur,
+                destination: (destIn?.value || '').trim(),
+                members, spots: [], expenses: [], settlements: [], shopping: [], essentials: [],
+                days: Array.from({ length: cnt }, (_, i) => ({ id: uid('d' + (i + 1)), date: addDays(st, i), title: '', place: '', items: [] }))
+              };
+              const cParts = String(centerIn?.value || '').split(',').map(Number);
+              if (cParts.length === 2 && Number.isFinite(cParts[0]) && Number.isFinite(cParts[1])) nt.center = cParts;
+              db.trips.push(nt);
+              saveDb();
+              resetTripViewState();
               closeSheet();
-              inp.click();
-            }
-          });
+              go(`#/trip/${nt.id}/days`);
+              setTimeout(() => window.tripXlsxImportSheet?.(nt), 120);
+            });
+
+            root.querySelector('#sheet-import-trip')?.addEventListener('click', () => {
+              const inp = document.getElementById('import-file');
+              if (inp) {
+                closeSheet();
+                inp.click();
+              }
+            });
+          }
         },
-        onSubmit: f => {
+        onSubmit: async f => {
           const name = f.get('name').trim();
           if (!name) return sheetError('A name is required.');
           const currency = (f.get('currency') || 'JPY').trim().toUpperCase() || 'JPY';
+          const destination = String(f.get('destination') || '').trim().slice(0, 100);
+          const cParts = String(f.get('center') || '').split(',').map(Number);
+          const parsedCenter = (cParts.length === 2 && Number.isFinite(cParts[0]) && Number.isFinite(cParts[1])) ? cParts : null;
+
           if (editing) {
+            const snap = typeof snapshot === 'function' ? snapshot(tr) : null;
             if (typeof setL === 'function') setL(tr, 'name', name);
             else tr.name = name;
-            tr.currency = currency;
+            tr.destination = destination;
+            if (parsedCenter) tr.center = parsedCenter;
+
+            // Shift all day dates proportionally when Start Date changes
+            const newStart = String(f.get('start') || '').trim();
+            const oldStart = tr.days?.[0]?.date || '';
+            let shiftedDays = 0;
+            if (newStart && oldStart && newStart !== oldStart) {
+              const delta = diffDaysIso(oldStart, newStart);
+              if (delta !== 0) {
+                tr.days.forEach(d => { if (d.date) d.date = addDays(d.date, delta); });
+                shiftedDays = delta;
+              }
+            }
+
+            // Preserve FX conversion when editing currency on a trip with expenses/budget
+            const oldCur = String(tr.currency || 'JPY').toUpperCase();
+            const hasMoney = (tr.expenses || []).length > 0 || (tr.settlements || []).length > 0 || (tr.budget || 0) > 0;
+            if (currency !== oldCur && hasMoney && typeof convertTripCurrency === 'function') {
+              const live = typeof fxLive === 'function' ? await fxLive(oldCur, currency) : null;
+              const rate = live?.rate || (typeof fxLast === 'function' ? fxLast(oldCur, currency)?.rate : 0) || 0;
+              if (!(rate > 0)) {
+                return sheetError(zh
+                  ? `未能取得 ${oldCur} → ${currency} 匯率，請先連線再變更旅程幣別。`
+                  : `Could not fetch ${oldCur} → ${currency} rate. Connect online to convert existing expenses.`);
+              }
+              convertTripCurrency(tr, currency, rate);
+              toast(zh
+                ? `已按匯率將所有開支由 ${oldCur} 換算為 ${currency}`
+                : `Converted all trip expenses from ${oldCur} to ${currency}`);
+            } else {
+              tr.currency = currency;
+            }
+            tr.updatedAt = Date.now();
             saveDb();
             closeSheet();
+            if (window.tabDirty) window.tabDirty.map = window.tabDirty.days = window.tabDirty.expenses = window.tabDirty.shop = true;
             route();
+            if (shiftedDays && snap && typeof undoToast === 'function') {
+              undoToast(zh ? `已將全部日子順移 ${shiftedDays > 0 ? '+' : ''}${shiftedDays} 天` : `Shifted all trip dates by ${shiftedDays > 0 ? '+' : ''}${shiftedDays}d`, snap);
+            }
             return;
           }
+
           const count = Math.min(60, Math.max(1, parseInt(f.get('count'), 10) || 1));
           const start = f.get('start') || todayIso();
+          const rawComp = String(f.get('companions') || '').split(/[,，、]+/).map(s => s.trim()).filter(Boolean);
+          const members = (rawComp.length ? rawComp : [t('You')]).slice(0, 20).map((mName, idx) => ({
+            id: uid('m'),
+            name: mName.slice(0, 40),
+            role: idx === 0 ? 'owner' : 'guest'
+          }));
           const nt = {
             id: uid('trip'),
             name,
             currency,
-            members: [{ id: uid('m'), name: 'You' }],
+            destination,
+            ...(parsedCenter ? { center: parsedCenter } : {}),
+            members,
             spots: [],
             expenses: [],
             settlements: [],
+            shopping: [],
+            essentials: [],
             days: Array.from({ length: count }, (_, i) => ({
               id: uid('d' + (i + 1)),
               date: addDays(start, i),

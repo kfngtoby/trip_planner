@@ -771,11 +771,15 @@ window.refreshPlaces = function(refit = false) {
       }).filter(Boolean);
     }
     const colorMode = overviewGroupBy === 'day' ? 'day' : 'category';
+    const hasAnySpots = (tr?.spots || []).length > 0;
+    const emptyHtml = hasAnySpots
+      ? `<p class="empty">${t('No places match. Clear search or filters.')}</p>`
+      : `<div class="tp-empty-card"><p>${zh ? '旅程暫未有地點，加入第一個行程點即可在地圖顯示。' : 'No stops pinned yet. Add your first stop to see it on the map.'}</p><button type="button" class="primary" data-empty-add-stop="1">${zh ? '+ 新增第一個行程點' : '+ Add first stop'}</button></div>`;
     listEl.innerHTML = groups.length ? groups.map(g => `
       <section class="cat-group" style="--c:${g.color}">
         <h3 class="cat-group-head">${g.iconHtml}<span class="user-text">${esc(g.head)}</span><small>${g.arr.length}</small></h3>
         <ul>${g.arr.map(s => placeRow(tr, s, colorMode)).join('')}</ul></section>`).join('')
-      : `<p class="empty">${t('No places match. Clear search or filters.')}</p>`;
+      : emptyHtml;
   }
   glSyncSources(refit);
   renderRoutePanel();
@@ -783,6 +787,9 @@ window.refreshPlaces = function(refit = false) {
   if (activeSpotId && !ids.has(activeSpotId)) glHideSpotCard();
   else if (activeSpotId) glShowSpotCard(activeSpotId);
   tabDirty.map = false;
+  if (typeof CustomEvent === 'function') {
+    window.dispatchEvent(new CustomEvent('tp:places-rendered'));
+  }
 };
 
 window.renderMapTab = function() {
@@ -858,6 +865,11 @@ window.renderMapTab = function() {
     refreshPlaces(true);
   };
   $('#place-list').onclick = e => {
+    if (e.target.closest('[data-empty-add-stop]')) {
+      if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
+      if (typeof itemForm === 'function' && tr.days?.[0]) itemForm(tr.days[0].id);
+      return;
+    }
     const more = e.target.closest('[data-place-more]'); if (more) return placeSheet(more.dataset.placeMore);
     const b = e.target.closest('[data-open-place]');
     if (b) {
@@ -903,7 +915,10 @@ window.renderMapTab = function() {
   glStyleHandledEpoch = -1;
 
   const initSpots = filteredSpots(tr).filter(hasCoords);
-  const initCenter = initSpots.length ? [initSpots[0].lon, initSpots[0].lat] : [139.7022, 35.6584];
+  const trCenter = Array.isArray(tr.center) && tr.center.length === 2 && Number.isFinite(tr.center[0]) && Number.isFinite(tr.center[1])
+    ? [tr.center[1], tr.center[0]]
+    : null;
+  const initCenter = initSpots.length ? [initSpots[0].lon, initSpots[0].lat] : (trCenter || [139.7022, 35.6584]);
 
   glMap = new maplibregl.Map({
     container: 'map',
@@ -1089,6 +1104,10 @@ function compactDayCard(tr, d, i, isOpen) {
     <span class="day-icons"><button type="button" class="icon-btn" data-edit-day="${esc(d.id)}" aria-label="${t('Edit day')}" title="${t('Edit day')}">${PEN}</button></span></div>
     <div class="day-body" id="body-${esc(d.id)}" ${isOpen ? '' : 'hidden'}>
       ${stopItems}
+      <form class="day-quick-add" data-quick-add-day="${esc(d.id)}" autocomplete="off">
+        <input type="text" name="q" maxlength="260" enterkeyhint="done" placeholder="${esc(zh ? '快速新增：「09:30 拉麵」或貼上地圖連結…' : 'Quick add: “09:30 Ramen” or paste Maps link…')}" aria-label="${esc(zh ? '快速新增行程點' : 'Quick add stop')}">
+        <button type="submit" aria-label="${esc(t('Add stop'))}">+</button>
+      </form>
       <div class="day-actions compact-day-actions">
         <button data-add-item="${esc(d.id)}" class="primary">+ ${t('Stop')}</button>
         <button type="button" data-add-day-shop="${esc(d.id)}">+ 🛍️ ${zh ? '必買' : 'Buy'}</button>
@@ -1155,6 +1174,75 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
     if (willOpen) openStops.add(key); else openStops.delete(key);
   }, true);
 
+  /* Inline Quick-Add stop submission inside any open Day card */
+  document.addEventListener('submit', async e => {
+    const form = e.target.closest?.('[data-quick-add-day]');
+    if (!form) return;
+    e.preventDefault();
+    const tr = trip();
+    if (!tr || (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr))) return;
+    const dayId = form.dataset.quickAddDay;
+    const d = tr.days.find(x => x.id === dayId);
+    const input = form.querySelector('input[name="q"]');
+    const raw = String(input?.value || '').trim();
+    if (!d || !raw) return;
+
+    const zh = typeof language !== 'undefined' && language === 'zh';
+    let time = '';
+    let title = raw;
+    let spotId = '';
+
+    const isMapLike = /^https?:\/\/|^\s*-?\d{1,2}\.\d{3,}\s*,\s*-?\d{1,3}\.\d{3,}\s*$/i.test(raw);
+    if (isMapLike && typeof parseGmapsLink === 'function') {
+      if (input) input.disabled = true;
+      let parsed = parseGmapsLink(raw);
+      if (!Number.isFinite(parsed.lat) && (parsed.isShort || parsed.provider === 'apple') && window.__tpGeoEngine?.resolveMapLink) {
+        try {
+          const res = await window.__tpGeoEngine.resolveMapLink(raw);
+          if (res && Number.isFinite(res.lat) && Number.isFinite(res.lon)) parsed = { ...parsed, ...res, url: res.url || raw };
+        } catch {}
+      }
+      if (input) input.disabled = false;
+      title = (parsed.name || (zh ? '地圖地點' : 'Pinned place')).slice(0, 160);
+      if (Number.isFinite(parsed.lat) && Number.isFinite(parsed.lon)) {
+        const sp = {
+          id: uid('p'), name: title, jp: '', city: tr.destination || '',
+          cat: typeof guessStopCat === 'function' ? guessStopCat(title, null, '') : 'sights',
+          lat: parsed.lat, lon: parsed.lon, note: '', hours: '', link: '',
+          gmaps: safeUrl(parsed.url || raw), days: [d.id], updatedAt: Date.now()
+        };
+        tr.spots.push(sp);
+        spotId = sp.id;
+      }
+    } else {
+      const m = raw.match(/^(\d{1,2}:\d{2})\s+(.+)$/);
+      if (m) {
+        time = m[1].padStart(5, '0');
+        title = m[2].trim();
+      }
+    }
+
+    const it = {
+      id: uid('i'),
+      time,
+      title: title.slice(0, 160),
+      note: '',
+      spotId,
+      updatedAt: Date.now()
+    };
+    d.items.push(it);
+    d.updatedAt = Date.now();
+    if (window.__tpPinSync?.reconcileTripPins) window.__tpPinSync.reconcileTripPins(tr);
+    openSet().add(d.id);
+    if (window.tabDirty) window.tabDirty.map = true;
+    saveDb();
+    renderDaysTab();
+    toast(zh ? `已新增「${title}」` : `Added “${title}”`);
+    setTimeout(() => {
+      document.querySelector(`[data-quick-add-day="${CSS.escape(d.id)}"] input[name="q"]`)?.focus();
+    }, 30);
+  }, true);
+
   if (typeof renderDaysTab === 'function') {
     window.renderDaysTab = function() {
       const tr = trip(), open = openSet(), zh = typeof language !== 'undefined' && language === 'zh';
@@ -1166,6 +1254,11 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
         ? `${zh ? `第 ${selIdx} 天` : `Day ${selIdx}`} · ${fmtDate(selDay.date)}`
         : `${t('All')} (${tr.days.length} ${zh ? '天' : 'days'})`;
       const sliderSub = selDay ? (L(selDay, 'title') || L(selDay, 'place') || '') : '';
+      const essCount = Array.isArray(tr.essentials) ? tr.essentials.length : 0;
+      const totalStops = (tr.days || []).reduce((sum, d) => sum + (d.items?.length || 0), 0);
+      if (totalStops === 0 && tr.days.length && open.size === 0) {
+        open.add(tr.days[0].id);
+      }
 
       const renderDayBodyList = () => {
         const vis = daysFilter === 'all'
@@ -1180,6 +1273,19 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
         }
       };
 
+      const quickStartHtml = totalStops === 0 ? `
+        <section class="days-quickstart" id="days-quickstart">
+          <div class="dqs-head">
+            <strong>${zh ? '開始規劃你的旅程' : 'Start building your trip'}</strong>
+            <small>${tr.destination ? esc(tr.destination) : (zh ? '可手動輸入、貼上 Google 地圖連結，或匯入 Excel' : 'Type a stop, paste a Maps link, or import Excel')}</small>
+          </div>
+          <div class="dqs-actions">
+            <button type="button" class="primary" data-qs-add="1">${zh ? '+ 新增第一個行程點' : '+ Add first stop'}</button>
+            <button type="button" data-qs-xlsx="1">📊 ${zh ? '匯入 Excel / 範本' : 'Import Excel'}</button>
+            <button type="button" data-qs-ess="1">✈️ ${zh ? '航班 / 酒店' : 'Flight / Hotel'}</button>
+          </div>
+        </section>` : '';
+
       $('#view').innerHTML = `
         <div class="days-head-stack">
           ${tr.days.length ? `<div class="days-slider-wrap" style="--c:${selColor}">
@@ -1188,23 +1294,32 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
                 <span id="days-slider-label">${esc(sliderTitle)}</span>
                 <small id="days-slider-sub" class="user-text">${esc(sliderSub)}</small>
               </div>
-              <div class="days-inline-actions">
-                ${todayDay(tr) ? `<button id="jump-today" class="text-btn">${t('Today')}</button>` : ''}
-                <button id="exp-all" class="text-btn">${t('Expand all')}</button>
-                <button id="col-all" class="text-btn">${t('Collapse all')}</button>
-              </div>
+              <button type="button" id="days-essentials-btn" class="ess-pill-btn">✈️ ${zh ? '航班・酒店' : 'Essentials'}${essCount ? ` (${essCount})` : ''}</button>
             </div>
             <input id="days-range" class="days-range sr-only" type="range" min="0" max="${tr.days.length}" step="1" value="${selIdx}" aria-label="${t('Filter by day')}">
             <div class="days-ticks" id="days-ticks">
               <button type="button" class="days-tick ${selIdx === 0 ? 'on' : ''}" data-day-idx="0">${t('All')}</button>
               ${tr.days.map((d, i) => `<button type="button" class="days-tick ${selIdx === i + 1 ? 'on' : ''}" style="--c:${DAY_COLORS[i % DAY_COLORS.length]}" data-day-idx="${i + 1}">${zh ? `第${i + 1}天` : `D${i + 1}`}</button>`).join('')}
             </div>
+            <div class="days-inline-actions">
+              ${todayDay(tr) ? `<button id="jump-today" class="text-btn">${t('Today')}</button>` : ''}
+              <button id="exp-all" class="text-btn">${t('Expand all')}</button>
+              <button id="col-all" class="text-btn">${t('Collapse all')}</button>
+            </div>
           </div>` : `<div class="days-inline-actions" hidden><button id="exp-all" class="text-btn">${t('Expand all')}</button><button id="col-all" class="text-btn">${t('Collapse all')}</button></div>`}
+          ${quickStartHtml}
         </div>
         <div id="days-list-host"></div>
         <div class="add-day-row"><button id="add-day" class="text-btn">+ ${t('Add day')}</button></div>`;
 
       renderDayBodyList();
+
+      $('#days-essentials-btn')?.addEventListener('click', () => window.openTripEssentialsSheet?.(tr));
+      $('#days-quickstart')?.addEventListener('click', ev => {
+        if (ev.target.closest('[data-qs-add]')) { if (tr.days[0] && typeof itemForm === 'function') itemForm(tr.days[0].id); }
+        else if (ev.target.closest('[data-qs-xlsx]')) { window.tripXlsxImportSheet?.(tr); }
+        else if (ev.target.closest('[data-qs-ess]')) { window.openTripEssentialsSheet?.(tr, { openAdd: true, defaultType: 'flight' }); }
+      });
 
       $('#jump-today')?.addEventListener('click', () => {
         const td = todayDay(tr);
@@ -1252,13 +1367,69 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
         tr.days.push(d); open.add(d.id); daysFilter = d.id; saveDb(); renderDaysTab();
       };
     };
+
+    if (!window.__tpEssBadgeWired) {
+      window.__tpEssBadgeWired = true;
+      window.addEventListener('tp:essentials-updated', (ev) => {
+        const btn = document.getElementById('days-essentials-btn');
+        if (!btn) return;
+        const zhNow = typeof language !== 'undefined' && language === 'zh';
+        const c = Number(ev.detail?.count || 0);
+        btn.textContent = `✈️ ${zhNow ? '航班・酒店' : 'Essentials'}${c ? ` (${c})` : ''}`;
+      });
+    }
   }
 
   if (typeof renderTrip !== 'function') return;
 
+  let activeTabKey = '';
+  let tabScrollY = { map: 0, days: 0, shop: 0, expenses: 0 };
+  let savePillTimer = 0;
+
+  const updateSavePill = (state) => {
+    const pill = document.getElementById('trip-save-pill');
+    if (!pill) return;
+    const zh = typeof language !== 'undefined' && language === 'zh';
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      pill.textContent = zh ? '離線' : 'Offline';
+      pill.dataset.state = 'offline';
+      pill.hidden = false;
+      clearTimeout(savePillTimer);
+      return;
+    }
+    if (state === 'saving') {
+      pill.textContent = zh ? '儲存中…' : 'Saving…';
+      pill.dataset.state = 'saving';
+      pill.hidden = false;
+      clearTimeout(savePillTimer);
+    } else if (state === 'saved') {
+      pill.textContent = zh ? '已儲存' : 'Saved';
+      pill.dataset.state = 'saved';
+      pill.hidden = false;
+      clearTimeout(savePillTimer);
+      savePillTimer = setTimeout(() => {
+        if (pill.dataset.state === 'saved') pill.hidden = true;
+      }, 1800);
+    } else {
+      pill.hidden = true;
+    }
+  };
+
+  if (!window.__tpSavePillWired) {
+    window.__tpSavePillWired = true;
+    window.addEventListener('tp:save-state', ev => updateSavePill(ev.detail?.state));
+    window.addEventListener('offline', () => updateSavePill('offline'));
+    window.addEventListener('online', () => updateSavePill('saved'));
+  }
+
   const activatePanel = tab => {
     const wrap = $('#trip-panels');
     if (!wrap) return null;
+    if (activeTabKey && activeTabKey !== tab) {
+      tabScrollY[activeTabKey] = window.scrollY || 0;
+    }
+    const prevTab = activeTabKey;
+    activeTabKey = tab;
     let active = null;
     wrap.querySelectorAll('[data-panel]').forEach(p => {
       const on = p.dataset.panel === tab;
@@ -1270,6 +1441,10 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
       const k = a.getAttribute('href')?.split('/').pop();
       a.setAttribute('aria-selected', String(k === tab));
     });
+    if (prevTab && prevTab !== tab) {
+      const targetY = tabScrollY[tab] || 0;
+      requestAnimationFrame(() => window.scrollTo(0, targetY));
+    }
     return active;
   };
 
@@ -1282,6 +1457,8 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
     if (needShell) {
       window.destroyMap(true);
       mountedTripId = tr.id;
+      activeTabKey = '';
+      tabScrollY = { map: 0, days: 0, shop: 0, expenses: 0 };
       mountedTabs = { map: false, days: false, shop: false, expenses: false };
       tabDirty.map = tabDirty.days = tabDirty.shop = tabDirty.expenses = true;
       daysFilter = 'all';
@@ -1293,6 +1470,7 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
         <header class="bar trip-bar">
           <a class="icon-btn back" href="#/" aria-label="${t('All trips')}">${ICO_BACK}</a>
           <div class="title-wrap" id="title-wrap"><button class="bar-title trip-title user-text" id="trip-title" aria-label="${t('Rename trip')}">${esc(L(tr, 'name'))}</button></div>
+          <span class="save-pill" id="trip-save-pill" role="status" aria-live="polite" hidden></span>
           ${canShare ? `<button class="icon-btn act-bell-btn" id="trip-activity-btn" aria-label="${t('Activity & changes')}">${bellIco}<span class="act-badge" ${unread > 0 ? '' : 'hidden'}>${unread > 9 ? '9+' : unread}</span></button>` : ''}
           ${canShare ? `<button class="icon-btn" id="trip-share-btn" data-trip-share="${esc(tr.id)}" aria-label="${t('Share trip')}">${ICO_SHARE}</button>` : ''}
           <button class="icon-btn" data-trip-menu="${esc(tr.id)}" aria-label="${t('Trip options')}">${ICO_MORE}</button>
@@ -1310,6 +1488,7 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
       $('#trip-title').onclick = inlineRename;
       $('#trip-activity-btn')?.addEventListener('click', () => { if (typeof openActivitySheet === 'function') openActivitySheet(tr.id); });
       $('#trip-share-btn')?.addEventListener('click', () => { if (typeof shareTripSheet === 'function') shareTripSheet(tr.id); });
+      updateSavePill('');
     }
 
     activatePanel(current.tab);
@@ -1345,9 +1524,11 @@ window.addEventListener('resize', () => { if (!headerCollapsed) syncHeaderPullTa
         tabDirty.days = false;
       }
     } else if (current.tab === 'shop') {
-      window.renderShoppingTab?.();
-      mountedTabs.shop = true;
-      tabDirty.shop = false;
+      if (!mountedTabs.shop || tabDirty.shop) {
+        window.renderShoppingTab?.();
+        mountedTabs.shop = true;
+        tabDirty.shop = false;
+      }
     } else if (current.tab === 'expenses') {
       if (!mountedTabs.expenses || tabDirty.expenses) {
         window.renderExpensesTab?.();

@@ -13,11 +13,12 @@ function go(hash) { if (location.hash === hash) route(); else location.hash = ha
 function route() {
   closeSheet();
   destroyMap?.();
+  const prevTripId = current.tripId;
   const [, view, id, tab] = location.hash.split('/');
   const trip = view === 'trip' && getTrip(id);
   if (trip) { current = { tripId: id, tab: ['map', 'days', 'shop', 'expenses'].includes(tab) ? tab : 'map' }; renderTrip(); }
   else { current = { tripId: null, tab: 'map' }; renderHome(); }
-  window.scrollTo(0, 0);
+  if (!trip || prevTripId !== id) window.scrollTo(0, 0);
   if (typeof CustomEvent === 'function') {
     window.dispatchEvent(new CustomEvent('tp:route-change', { detail: { ...current } }));
   }
@@ -384,32 +385,90 @@ function itemForm(dayId, itemId) {
   const tr = trip(), d = tr.days.find(x => x.id === dayId) || tr.days[0], pending = { spot: null };
   if (typeof guardTripUnlocked === 'function' && !guardTripUnlocked(tr)) return;
   if (!d) return;
+  const zh = typeof language !== 'undefined' && language === 'zh';
   const it = itemId ? d.items.find(x => x.id === itemId) : { time: '', title: '', note: '', spotId: '' };
-  openSheet({
-    title: itemId ? t('Edit stop') : t('Add stop'), submit: t('Save'),
-    body: `<div class="pair pair-time"><label>${t('Time')}<input name="time" maxlength="40" value="${esc(it.time)}" placeholder="09:00"></label>
-      <label>${t('Title')}<input name="title" required maxlength="160" value="${esc(itemId ? L(it, 'title') : it.title)}"></label></div>
-      <label>${t('Notes')}<textarea name="note" rows="3" maxlength="1500">${esc(itemId ? L(it, 'note') : it.note)}</textarea></label>
-      <label>${t('Type')}<select name="cat"><option value="">${t('Auto')}</option>${Object.entries(CATS).map(([k, c]) => `<option value="${k}" ${k === it.cat ? 'selected' : ''}>${esc(t(c.label))}</option>`).join('')}</select></label>
-      <div class="place-pick" id="place-pick"><label for="pp-q">${t('Map place')}</label>
+  const placePickBlock = `
+      <div class="place-pick" id="place-pick"><label for="pp-q">${itemId ? t('Map place') : (zh ? '快速搜尋地點 / 貼上 Google 或 Apple 地圖連結' : 'Quick-fill: search place or paste Maps link')}</label>
         <input type="hidden" name="spotId" value="${esc(it.spotId || '')}">
         <div class="pp-chip" id="pp-chip" hidden></div>
-        <input id="pp-q" class="pp-q" type="search" autocomplete="off" autocapitalize="off" enterkeyhint="search" placeholder="${esc(t('Search saved places, or type a new one'))}">
+        <input id="pp-q" class="pp-q" type="search" autocomplete="off" autocapitalize="off" enterkeyhint="search" placeholder="${esc(itemId ? t('Search saved places, or type a new one') : (zh ? '搜尋地點，或貼上 maps.app.goo.gl / Apple 地圖連結…' : 'Search a place, or paste a Google / Apple Maps link…'))}">
         <ul class="pp-list" id="pp-list" role="listbox" hidden></ul>
-        <small class="field-hint">${t('Links this stop to a pin on the map. Leave empty for a plain stop.')}</small></div>
-      <label>${t('Day')}<select name="dayId">${tr.days.map((x, i) => `<option value="${esc(x.id)}" ${x.id === d.id ? 'selected' : ''}>${typeof language !== 'undefined' && language === 'zh' ? `第 ${i + 1} 天` : `Day ${i + 1}`} · ${esc(fmtDate(x.date))}</option>`).join('')}</select></label>
+        <small class="field-hint" id="pp-hint">${itemId ? t('Links this stop to a pin on the map. Leave empty for a plain stop.') : (zh ? '貼上連結或揀選地點會自動填入標題、座標同分類。' : 'Pasting a link or picking a place auto-fills title, map pin & category.')}</small></div>`;
+  openSheet({
+    title: itemId ? t('Edit stop') : t('Add stop'), submit: t('Save'),
+    body: `${itemId ? '' : placePickBlock}
+      <div class="pair pair-time"><label>${t('Time')}<input name="time" maxlength="40" value="${esc(it.time)}" placeholder="09:00"></label>
+      <label>${t('Title')}<input name="title" required maxlength="160" value="${esc(itemId ? L(it, 'title') : it.title)}" placeholder="${esc(zh ? '例如：一蘭拉麵、淺草寺' : 'e.g. Ichiran Ramen, Senso-ji')}"></label></div>
+      <label>${t('Notes')}<textarea name="note" rows="3" maxlength="1500">${esc(itemId ? L(it, 'note') : it.note)}</textarea></label>
+      <label>${t('Type')}<select name="cat"><option value="">${t('Auto')}</option>${Object.entries(CATS).map(([k, c]) => `<option value="${k}" ${k === it.cat ? 'selected' : ''}>${esc(t(c.label))}</option>`).join('')}</select></label>
+      ${itemId ? placePickBlock : ''}
+      <label>${t('Day')}<select name="dayId">${tr.days.map((x, i) => `<option value="${esc(x.id)}" ${x.id === d.id ? 'selected' : ''}>${zh ? `第 ${i + 1} 天` : `Day ${i + 1}`} · ${esc(fmtDate(x.date))}</option>`).join('')}</select></label>
       <p class="field-hint">${itemId ? t('Swipe left on a stop to remove (with Undo) or swipe right to quick-edit.') : ''}</p>`,
     onOpen: root => {
-      placePicker(root, tr, pending); if (!itemId) root.querySelector('[name=title]').focus();
+      placePicker(root, tr, pending);
+      const titleIn = root.querySelector('[name=title]');
+      const qIn = root.querySelector('#pp-q');
+      const hintEl = root.querySelector('#pp-hint');
+      if (!itemId) (qIn || titleIn)?.focus();
+
+      // 1-step Maps URL paste right in #pp-q
+      let resolvingUrl = false;
+      const tryParseUrl = async (raw) => {
+        const v = String(raw || '').trim();
+        if (!v || resolvingUrl) return;
+        const isMapLike = /^https?:\/\/|^\s*-?\d{1,2}\.\d{3,}\s*,\s*-?\d{1,3}\.\d{3,}\s*$/i.test(v);
+        if (!isMapLike || typeof parseGmapsLink !== 'function') return;
+        let parsed = parseGmapsLink(v);
+        if (!Number.isFinite(parsed.lat) && (parsed.isShort || parsed.provider === 'apple') && window.__tpGeoEngine?.resolveMapLink) {
+          resolvingUrl = true;
+          if (hintEl) hintEl.textContent = zh ? '正在解析地圖連結…' : 'Resolving map link…';
+          try {
+            const res = await window.__tpGeoEngine.resolveMapLink(v);
+            if (res && Number.isFinite(res.lat) && Number.isFinite(res.lon)) {
+              parsed = { ...parsed, ...res, url: res.url || v };
+            }
+          } catch {}
+          resolvingUrl = false;
+        }
+        if (Number.isFinite(parsed.lat) && Number.isFinite(parsed.lon)) {
+          const nm = (parsed.name || titleIn?.value || '').trim() || (zh ? '地圖地點' : 'Pinned place');
+          const catGuess = typeof guessStopCat === 'function' ? guessStopCat(nm, null, '') : 'sights';
+          pending.spot = {
+            id: uid('p'), name: nm.slice(0, 160), jp: '', city: tr.destination || '',
+            cat: catGuess, lat: parsed.lat, lon: parsed.lon,
+            note: '', hours: '', link: '', gmaps: safeUrl(parsed.url || v), days: []
+          };
+          const hid = root.querySelector('[name=spotId]');
+          if (hid) hid.value = pending.spot.id;
+          if (titleIn && !titleIn.value.trim()) titleIn.value = nm;
+          if (qIn) qIn.value = '';
+          root.querySelector('#pp-list')?.setAttribute('hidden', '');
+          const chip = root.querySelector('#pp-chip');
+          if (chip) {
+            chip.hidden = false;
+            if (qIn) qIn.hidden = true;
+            chip.innerHTML = `<button type="button" class="pp-main" data-pp="change"><span class="pp-ico" style="--c:${CATS[pending.spot.cat]?.color || '#5b6472'}">${catIcon(pending.spot.cat, 16)}</span><span class="pp-txt"><strong class="user-text">${esc(pending.spot.name)}</strong><small>${parsed.lat.toFixed(4)}, ${parsed.lon.toFixed(4)}</small></span></button><button type="button" class="pp-x" data-pp="clear" aria-label="${esc(t('Clear place'))}">✕</button>`;
+          }
+          if (hintEl) hintEl.textContent = zh ? '✓ 已自動擷取座標同標題' : '✓ Coordinates & title auto-filled';
+          scheduleUpd();
+        }
+      };
+      qIn?.addEventListener('paste', () => setTimeout(() => tryParseUrl(qIn.value), 0));
+      qIn?.addEventListener('change', () => tryParseUrl(qIn.value));
+
       const sel = root.querySelector('[name=cat]'), auto = sel?.options?.[0];
       const val = n => root.querySelector(`[name=${n}]`)?.value || '';
       const upd = () => {
         if (!auto || !root.querySelector('[name=spotId]')) return;
         const id = val('spotId'), sp = (pending.spot && pending.spot.id === id ? pending.spot : tr.spots.find(x => x.id === id)) || null;
+        if (sp && titleIn && !titleIn.value.trim()) titleIn.value = L(sp, 'name') || sp.name || '';
         auto.textContent = `${t('Auto')}: ${t(CATS[guessStopCat(val('title'), sp, val('note'))].label)}`;
       };
+      let updTimer = 0;
+      const scheduleUpd = () => { clearTimeout(updTimer); updTimer = setTimeout(upd, 80); };
       const opts = root._signal ? { signal: root._signal } : undefined;
-      ['input', 'change', 'click'].forEach(ev => root.addEventListener(ev, () => setTimeout(upd, 0), opts));
+      ['input', 'change'].forEach(ev => root.addEventListener(ev, scheduleUpd, opts));
+      root.querySelector('#pp-list')?.addEventListener('click', () => setTimeout(upd, 20), opts);
       upd();
     },
     onSubmit: f => {

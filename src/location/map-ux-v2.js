@@ -288,15 +288,12 @@ function bootMapUxV2() {
   installSpotCardSwipe();
   renderCityJumpBar();
 
-  const root = document.getElementById('app') || document.body;
-  const mo = new MutationObserver((mutations) => {
-    for (const m of mutations) {
-      if (m.target && (m.target.id === BAR_ID || m.target.closest?.(`#${BAR_ID}`))) continue;
-      scheduleSync();
-      return;
-    }
-  });
-  mo.observe(root, { childList: true, subtree: true });
+  const trigger = () => scheduleSync();
+  window.addEventListener('tp:route-change', trigger);
+  window.addEventListener('tp:places-rendered', trigger);
+  window.addEventListener('tp:trip-updated', trigger);
+  window.addEventListener('langchange', trigger);
+  window.addEventListener('hashchange', trigger);
 }
 
 if (typeof window !== 'undefined') {
