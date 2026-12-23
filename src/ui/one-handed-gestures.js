@@ -373,10 +373,11 @@ function attachSheetPullDismiss(dialogEl, headSelector, bodySelector, closeFn) {
   dialogEl.addEventListener('touchstart', (e) => {
     if (!dialogEl.open || e.touches.length !== 1) return;
     const inHead = Boolean(e.target.closest(headSelector));
+    const isMapSheet = Boolean(dialogEl.querySelector('.discover, .disc-map, .maplibregl-map'));
     const bodyEl = dialogEl.querySelector(bodySelector);
-    const atBodyTop = bodyEl && e.target.closest(bodySelector) && bodyEl.scrollTop <= 1;
+    const atBodyTop = !isMapSheet && bodyEl && e.target.closest(bodySelector) && bodyEl.scrollTop <= 1;
     if (!inHead && !atBodyTop) return;
-    if (e.target.closest('button,input,select,textarea,a')) return;
+    if (e.target.closest('button,input,select,textarea,a,canvas,.disc-map,.maplibregl-map,.fn-deck,.disc-chips,.dest-chips,[data-no-sheet-dismiss]')) return;
 
     drag = {
       y0: e.touches[0].clientY,

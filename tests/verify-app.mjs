@@ -711,7 +711,9 @@ async function runUnitTests() {
   assert.ok(splitSrc.includes('function dealSettlementFor') && splitSrc.includes('function payDealSheet'), 'splitter.js must implement dealSettlementFor and payDealSheet');
   assert.ok(splitSrc.includes('data-pay-deal') && splitSrc.includes('data-partial-tx') && splitSrc.includes('exp-bydeal-wrap') && splitSrc.includes('exp-batch-submit'), 'splitter.js must expose per-deal Pay/Partial, Partial transfer, and multi-deal batch settle');
   assert.ok(storePerfSrc.includes('s.dealAlloc') && storePerfSrc.includes('out.expenseId'), 'store.js must sanitize and FX-convert deal-linked settlements');
-  console.log('PASS: Partial & By-Deal Expense Settlement Suite');
+  const gestSrc = fs.readFileSync(path.join(ROOT, 'src/ui/one-handed-gestures.js'), 'utf8');
+  assert.ok(gestSrc.includes('.disc-map') && gestSrc.includes('.maplibregl-map') && gestSrc.includes('.fn-deck'), 'one-handed-gestures.js must not dismiss sheet when swiping on Find Nearby map or card deck');
+  console.log('PASS: Partial & By-Deal Expense Settlement + Find Nearby Gesture Guard Suite');
 }
 
 /* ==========================================================================

@@ -4590,7 +4590,7 @@ dialog#sheet.tp-sheet-settling {
 .discover .disc-chips button[aria-pressed="true"] { background: var(--c, var(--accent)); border-color: var(--c, var(--accent)); color: #ffffff; }
 .fn-chip-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--accent)); flex: none; }
 .discover .disc-chips button[aria-pressed="true"] .fn-chip-dot { background: #ffffff; }
-.disc-map { position: relative; height: 43dvh; min-height: 248px; max-height: 420px; border-radius: var(--r-card); overflow: hidden; border: 1px solid var(--line); }
+.disc-map { position: relative; height: 43dvh; min-height: 248px; max-height: 420px; border-radius: var(--r-card); overflow: hidden; border: 1px solid var(--line); touch-action: none; }
 .disc-map.disc-map-big { height: 60dvh; max-height: none; }
 .disc-map-toggle { position: absolute; top: 8px; right: 8px; z-index: 4; min-height: 36px; padding: 0 12px; border-radius: var(--r-pill); font-size: 12px; font-weight: 600; background: var(--surface); border: 1px solid var(--line); color: var(--ink); box-shadow: var(--shadow-card); }
 .disc-gl-anchor { width: 12px; height: 12px; border-radius: 50%; border: 2.5px solid #ffffff; background: #2563eb; box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.25); }
