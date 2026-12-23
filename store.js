@@ -430,7 +430,8 @@ function sanitizeTrip(tr) {
   tr.settlements = (Array.isArray(tr.settlements) ? tr.settlements : []).filter(s => s && typeof s === 'object').map(s => {
     const amt = Math.round(Number(s.amount));
     if (!Number.isFinite(amt) || amt <= 0 || !s.from || !s.to) return null;
-    return {
+    const alloc = cleanCentsMap(s.dealAlloc);
+    const out = {
       ...s,
       id: String(s.id || uid('s')).slice(0, 80),
       from: String(s.from).slice(0, 80),
@@ -441,6 +442,14 @@ function sanitizeTrip(tr) {
       created: Number.isFinite(Number(s.created)) ? Number(s.created) : Date.now(),
       updatedAt: Number.isFinite(Number(s.updatedAt)) ? Number(s.updatedAt) : Number(s.created) || Date.now()
     };
+    if (s.expenseId) out.expenseId = String(s.expenseId).slice(0, 80); else delete out.expenseId;
+    if (s.expenseName) out.expenseName = String(s.expenseName).trim().slice(0, 120); else delete out.expenseName;
+    if (Array.isArray(s.expenseIds)) {
+      const ids = s.expenseIds.map(x => String(x || '').slice(0, 80)).filter(Boolean);
+      if (ids.length) out.expenseIds = ids; else delete out.expenseIds;
+    } else delete out.expenseIds;
+    if (Object.keys(alloc).length) out.dealAlloc = alloc; else delete out.dealAlloc;
+    return out;
   }).filter(Boolean);
 
   tr.shopping = (Array.isArray(tr.shopping) ? tr.shopping : []).filter(x => x && typeof x === 'object').map(x => {
@@ -646,7 +655,14 @@ const convertTripCurrency = (tr, nextCur, rate) => {
     }
     return next;
   });
-  tr.settlements = (tr.settlements || []).map(s => ({ ...s, amount: Math.max(step, convAmt(s.amount)) }));
+  tr.settlements = (tr.settlements || []).map(s => {
+    const nextAmt = Math.max(step, convAmt(s.amount));
+    const next = { ...s, amount: nextAmt };
+    if (s.dealAlloc && typeof s.dealAlloc === 'object' && Object.keys(s.dealAlloc).length) {
+      next.dealAlloc = convMap(s.dealAlloc, nextAmt);
+    }
+    return next;
+  });
   if (tr.budget > 0) tr.budget = Math.max(step, convAmt(tr.budget));
   tr.currency = dstCur;
   return true;

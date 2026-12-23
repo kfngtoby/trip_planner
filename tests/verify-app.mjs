@@ -705,6 +705,13 @@ async function runUnitTests() {
   const essSrc = fs.readFileSync(path.join(ROOT, 'src/itinerary/trip-essentials.js'), 'utf8');
   assert.ok(essSrc.includes('export function openTripEssentialsSheet') && essSrc.includes('data-ess-copy'), 'trip-essentials.js must export openTripEssentialsSheet with 1-tap code copy');
   console.log('PASS: Performance, Glitch Fixes, New Trip From Scratch, Quick-Add & Trip Essentials Suite');
+
+  // 2m. Partial & By-Deal Expense Settlement Suite
+  const splitSrc = fs.readFileSync(path.join(ROOT, 'splitter.js'), 'utf8');
+  assert.ok(splitSrc.includes('function dealSettlementFor') && splitSrc.includes('function payDealSheet'), 'splitter.js must implement dealSettlementFor and payDealSheet');
+  assert.ok(splitSrc.includes('data-pay-deal') && splitSrc.includes('data-partial-tx') && splitSrc.includes('exp-bydeal-wrap') && splitSrc.includes('exp-batch-submit'), 'splitter.js must expose per-deal Pay/Partial, Partial transfer, and multi-deal batch settle');
+  assert.ok(storePerfSrc.includes('s.dealAlloc') && storePerfSrc.includes('out.expenseId'), 'store.js must sanitize and FX-convert deal-linked settlements');
+  console.log('PASS: Partial & By-Deal Expense Settlement Suite');
 }
 
 /* ==========================================================================
